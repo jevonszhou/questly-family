@@ -1,0 +1,41 @@
+{% if current_user and current_user.role == 'parent' %}
+<header class="topbar">
+  <div class="topbar__inner">
+    <a class="brand" href="{{ url_for('parent.dashboard') }}"{% if pilot_scope %} data-partial-link="parent.dashboard"{% endif %}>
+      <img class="brand__mark" src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="34" height="34">
+      <span class="brand__name">{{ app_name }}</span>
+    </a>
+
+    <nav class="topnav" id="parent-navigation" aria-label="{{ _('菜单') }}">
+      <a href="{{ url_for('parent.dashboard') }}" class="{{ 'is-active' if request.endpoint == 'parent.dashboard' }}"{% if pilot_scope %} data-partial-link="parent.dashboard"{% endif %}{% if request.endpoint == 'parent.dashboard' %} aria-current="page"{% endif %}>{{ _('首页') }}</a>
+      <a href="{{ url_for('parent.approvals') }}" class="{{ 'is-active' if request.endpoint == 'parent.approvals' }}"{% if pilot_scope %} data-partial-link="parent.approvals"{% endif %}{% if request.endpoint == 'parent.approvals' %} aria-current="page"{% endif %}>
+        {{ _('待审批') }}
+        {% if approvals_waiting or pilot_scope %}<span class="pip" data-navigation-approvals{% if not approvals_waiting %} hidden{% endif %}>{{ approvals_waiting }}</span>{% endif %}
+      </a>
+      <a href="{{ url_for('parent.rewards') }}" class="{{ 'is-active' if request.endpoint == 'parent.rewards' }}"{% if pilot_scope %} data-partial-link="parent.rewards"{% endif %}{% if request.endpoint == 'parent.rewards' %} aria-current="page"{% endif %}>{{ _('奖励商城') }}</a>
+      <a href="{{ url_for('parent.quests') }}" class="{{ 'is-active' if request.endpoint == 'parent.quests' }}"{% if pilot_scope %} data-partial-link="parent.quests"{% endif %}{% if request.endpoint == 'parent.quests' %} aria-current="page"{% endif %}>{{ _('任务') }}</a>
+      <a href="{{ url_for('parent.family') }}" class="{{ 'is-active' if request.endpoint == 'parent.family' }}">{{ _('家庭成员') }}</a>
+      <a href="{{ url_for('parent.settings') }}" class="{{ 'is-active' if request.endpoint in ['parent.settings', 'parent.pet_rules'] }}">{{ _('设置') }}</a>
+      <div class="topnav__language">{% include 'partials/language_picker.html' %}</div>
+      <div class="topnav__account">{% include 'partials/parent_account_controls.html' %}</div>
+    </nav>
+
+    <a class="whoami" href="{{ url_for('parent.account') }}" title="{{ _('我的账户') }}"><span class="whoami__face">{{ current_user.avatar or '🧑' }}</span><span class="whoami__name">{{ current_user.name }}</span></a>
+
+    <a class="bell {{ 'has-new' if unread_news }}" href="{{ url_for('parent.news') }}"
+       title="{{ _('通知') }}" aria-label="{{ _('通知') }}">
+      <span class="bell__ico">&#128276;</span>
+      {% if unread_news or pilot_scope %}<span class="pip" data-navigation-unread{% if not unread_news %} hidden{% endif %}>{{ unread_news }}</span>{% endif %}
+    </a>
+
+    <div class="topbar__language">{% include 'partials/language_picker.html' %}</div>
+
+    <div class="topbar__account">{% include 'partials/parent_account_controls.html' %}</div>
+    <button class="topbar__menu btn btn--ghost btn--sm" type="button"
+            aria-label="{{ _('菜单') }}" aria-controls="parent-navigation" aria-expanded="false"
+            data-nav-toggle>
+      <span aria-hidden="true">&#9776;</span>
+    </button>
+  </div>
+</header>
+{% endif %}

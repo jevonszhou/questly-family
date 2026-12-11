@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}{{ member.name }} · {{ family_name }}{% endblock %}
+{% block body_class %}gate{% endblock %}
+{% block chrome %}{% endblock %}
+
+{% block content %}
+<div class="gate__wrap gate__wrap--narrow" {% if member.color %}style="--kid:{{ member.color }}"{% endif %}>
+  <div class="gate__logo">
+    <span class="picker__face picker__face--xl">{{ member.avatar }}</span>
+    <h1 class="gate__title">你好，{{ member.name }}！</h1>
+  </div>
+
+  {% if setup %}
+    <form method="post" class="card card--form formgrid">
+      {{ csrf_field() }}
+      <label class="field field--full"><span>Questly 登录密码</span><input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
+      <label class="field field--full"><span>设置家长 PIN（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      <button type="submit" class="btn btn--primary">保存并进入</button>
+    </form>
+  {% elif member.pin_hash %}
+  <p class="gate__sub">{{ _('请输入你的 PIN') }}</p>
+  <form class="pinpad" method="post" id="pinform">
+    {{ csrf_field() }}
+    <input type="hidden" name="pin" id="pin-value">
+    <div class="pinpad__dots" id="pin-dots">
+      {% for _ in range(member.pin_length or 6) %}<span></span>{% endfor %}
+    </div>
+    <div class="pinpad__keys">
+      {% for n in ['1','2','3','4','5','6','7','8','9'] %}
+        <button type="button" class="key" data-key="{{ n }}">{{ n }}</button>
+      {% endfor %}
+      <button type="button" class="key key--soft" data-key="clear">{{ _('清除') }}</button>
+      <button type="button" class="key" data-key="0">0</button>
+      <button type="submit" class="key key--go" id="pin-go">{{ _('进入') }}</button>
+    </div>
+  </form>
+  {% else %}
+    <div class="card card--form"><p>请让家庭主账户为你设置 PIN。</p></div>
+  {% endif %}
+
+  <a class="gate__back" href="{{ url_for('public.who') }}">&larr; 返回选择</a>
+</div>
+{% endblock %}

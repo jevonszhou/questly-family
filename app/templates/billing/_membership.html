@@ -1,0 +1,19 @@
+<section class="card card--form" id="family-membership">
+  <h2 class="card__title">{{ _('家庭会员') }}</h2>
+  {% if end %}<p>当前家庭会员有效至 {{ end|datetime }}。</p>{% endif %}
+  {% if can_analyze %}<p><a href="{{ url_for('billing.analysis') }}">{{ _('查看家庭数据分析') }}</a></p>{% endif %}
+  {% for price in prices %}
+  <h3>{{ price.name }}</h3>
+  <p>{{ price.days }} 天 · {{ amount(price.amount) }} · 家庭家长共享</p>
+  <p class="card__note">支持申请整单退款，退款进度可在订单页查询。</p>
+  <form method="post" action="{{ url_for('billing.order_create') }}">
+    {{ csrf_field() }}{{ idempotency_field() }}
+    <input type="hidden" name="price_id" value="{{ price._id }}">
+    <button class="btn btn--primary">{{ _('微信支付购买') }}</button>
+  </form>
+  {% else %}<p>{{ _('当前没有可购买的会员方案。') }}</p>{% endfor %}
+  <h3>{{ _('我的订单') }}</h3>
+  {% for order in orders %}
+  <p><a href="{{ url_for('billing.order_detail', order_id=order._id) }}">{{ order.name }} · {{ amount(order.amount) }} · {{ order.created_at|datetime }}</a></p>
+  {% else %}<p>{{ _('暂无订单。') }}</p>{% endfor %}
+</section>

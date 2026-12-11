@@ -1,0 +1,21 @@
+<nav class="tabbar">
+  <a href="{{ url_for('kid.home') }}" class="{{ 'is-active' if request.endpoint == 'kid.home' }}"{% if pilot_scope %} data-partial-link="kid.home"{% endif %}{% if request.endpoint == 'kid.home' %} aria-current="page"{% endif %}>
+    <span class="tabbar__ico">&#127968;</span><span>{{ _('首页') }}</span>
+  </a>
+  <a href="{{ url_for('kid.shop') }}" class="{{ 'is-active' if request.endpoint == 'kid.shop' }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}{% if request.endpoint == 'kid.shop' %} aria-current="page"{% endif %}>
+    <span class="tabbar__ico">&#128717;&#65039;</span><span>{{ _('商城') }}</span>
+  </a>
+  <a href="{{ url_for('kid.stuff') }}" class="{{ 'is-active' if request.endpoint == 'kid.stuff' }}"{% if pilot_scope %} data-partial-link="kid.stuff"{% endif %}{% if request.endpoint == 'kid.stuff' %} aria-current="page"{% endif %}>
+    <span class="tabbar__ico">&#127942;</span><span>{{ _('我的') }}</span>
+  </a>
+  <a href="{{ url_for('kid.theme') }}" class="{{ 'is-active' if request.endpoint == 'kid.theme' }}">
+    <span class="tabbar__ico">&#127912;</span><span>{{ _('外观') }}</span>
+  </a>
+  <a href="{{ url_for('kid.pet') }}" class="{{ 'is-active' if request.endpoint == 'kid.pet' }}"{% if pilot_scope %} data-partial-link="kid.pet"{% endif %}{% if request.endpoint == 'kid.pet' %} aria-current="page"{% endif %}>
+    <span class="tabbar__ico">&#128054;</span><span>{{ _('宠物') }}</span>
+  </a>
+  <form method="post" action="{{ url_for('auth.switch_identity') }}">
+    {{ csrf_field() }}
+    <button type="submit"><span class="tabbar__ico">&#128075;</span><span>{{ _('退出') }}</span></button>
+  </form>
+</nav>

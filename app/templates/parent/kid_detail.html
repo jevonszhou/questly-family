@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block title %}{{ kid.name }} &middot; {{ family_name }}{% endblock %}
+
+{% block content %}
+<a class="backlink" href="{{ url_for('parent.dashboard') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 所有孩子</a>
+
+<section class="card hero" style="--kid:{{ kid.color }}">
+  <span class="hero__face">{{ kid.avatar }}</span>
+  <div class="hero__text">
+    <h1>{{ kid.name }}</h1>
+    <p>{{ kid.points }} 当前积分 &middot; 累计获得 {{ kid.lifetime_points or 0 }}</p>
+  </div>
+</section>
+
+{% if pet %}
+<section class="card pet-summary">
+  <span class="pet-face">{{ {'cat':'🐱','dog':'🐶','rabbit':'🐰','dinosaur':'🦖'}.get(pet.species, '🐾') }}</span>
+  <div><strong>{{ pet.name }}</strong><p>{{ {'healthy':'健康','good':'良好','care':'需要照顾','weak':'虚弱','recover':'需要恢复'}.get(pet.status, '健康') }} · {{ pet.hp }}/{{ pet.max_hp }} HP</p></div>
+  <a class="btn btn--ghost btn--sm" href="{{ url_for('parent.kid_pet', kid_id=kid._id) }}">管理宠物</a>
+</section>
+{% else %}
+<p><a class="btn btn--ghost btn--sm" href="{{ url_for('parent.kid_pet', kid_id=kid._id) }}">设置宠物</a></p>
+{% endif %}
+
+<section class="card card--form">
+  <h2 class="card__title">奖励或扣除积分</h2>
+  <form class="award" method="post" action="{{ url_for('parent.award') }}">
+    {{ csrf_field() }}{{ idempotency_field() }}
+    <input type="hidden" name="kid_id" value="{{ kid._id }}">
+    <input type="hidden" name="next" value="{{ url_for('parent.kid_detail', kid_id=kid._id) }}">
+    <input class="award__reason" name="reason" maxlength="240" placeholder="{{ _('原因（必填）') }}" required>
+    <div class="award__row">
+      {% for n in quick %}
+        <button class="btn btn--pill" type="submit" name="amount" value="{{ n }}">+{{ n }}</button>
+      {% endfor %}
+    </div>
+    <div class="award__custom">
+      <input type="number" name="amount" min="1" max="1000" placeholder="0" inputmode="numeric">
+      <button class="btn btn--sm btn--primary" type="submit">{{ _('奖励') }}</button>
+      <button class="btn btn--sm btn--danger" type="submit" name="negate" value="1">{{ _('扣除') }}</button>
+    </div>
+  </form>
+</section>
+
+<section class="section">
+  <div class="section__head"><h2>奖励兑换记录</h2></div>
+  <div class="card feed">
+    {% for r in redemptions %}
+      <div class="feed__row">
+        <span class="feed__emoji">{{ r.reward_emoji }}</span>
+        <div class="feed__text">
+          <p>{{ r.reward_title }}</p>
+          <span class="feed__when">{{ r.created_at | datetime }} &middot; {{ r.cost }} &#11088;</span>
+        </div>
+        {% if r.status == 'pending' %}
+          {% include 'parent/_decide_redemption.html' %}
+        {% else %}
+          <span class="stamp stamp--{{ 'done' if r.status == 'approved' else 'out' }}">
+            {{ '已兑换' if r.status == 'approved' else '已退回' }}
+          </span>
+        {% endif %}
+      </div>
+    {% else %}
+      <div class="empty"><p>还没有兑换记录。</p></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section__head"><h2>积分完整流水</h2></div>
+  <div class="card feed">
+    {% for t in history %}
+      <div class="feed__row">
+        <span class="feed__delta {{ 'is-up' if t.delta > 0 else 'is-down' }}">{{ t.delta | signed }}</span>
+        <div class="feed__text">
+          <p>{{ t.reason }}</p>
+          <span class="feed__when">余额 {{ t.balance_before if t.balance_before is defined else '—' }} → {{ t.balance_after }} · {{ t.created_at | datetime }} · 操作人：{{ t.actor_name }}</span>
+        </div>
+        <span class="feed__bal">{{ t.balance_after }} &#11088;</span>
+      </div>
+    {% else %}
+      <div class="empty"><p>还没有积分流水。</p></div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

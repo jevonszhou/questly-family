@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}{{ _('通知') }} · {{ family_name }}{% endblock %}
+{% block body_class %}kidview{% endblock %}
+{% block chrome %}{% include 'partials/kidhead.html' %}{% endblock %}
+{% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
+
+{% block content %}
+<div class="section__head section__head--page"><h2>最新消息</h2></div>
+
+<div class="card feed">
+  {% for n in items %}
+    <div class="feed__row {{ 'is-fresh' if not n.read }}">
+      <span class="feed__emoji">{{ event_icon(n.event) }}</span>
+      <div class="feed__text">
+        <p>{{ n.title }}</p>
+        <span class="feed__when">{{ n.body }} &middot; {{ n.created_at | ago }}</span>
+      </div>
+    </div>
+  {% else %}
+    <div class="empty">
+      <div class="empty__emoji">&#128276;</div>
+      <p>暂时没有新消息，有新动态时会在这里告诉你！</p>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

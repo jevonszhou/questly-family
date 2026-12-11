@@ -1,0 +1,143 @@
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% block title %}{{ kid.name }}'s home &middot; {{ family_name }}{% endblock %}
+{% block body_class %}kidview{% endblock %}
+{% block chrome %}{% include 'partials/kidhead.html' %}{% endblock %}
+{% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
+
+{% block content %}
+
+{% if pet %}
+  <a class="card pet-summary" href="{{ url_for('kid.pet') }}"{% if pilot_scope %} data-partial-link="kid.pet"{% endif %}>
+    <span class="pet-face">{{ {'cat':'🐱','dog':'🐶','rabbit':'🐰','dinosaur':'🦖'}.get(pet.species, '🐾') }}</span>
+    <div class="pet-summary__text"><strong>{{ pet.name }}</strong>
+      <span>{{ {'healthy':'健康','good':'良好','care':'需要照顾','weak':'虚弱','recover':'需要恢复'}.get(pet.status, '健康') }} · {{ pet.hp }}/{{ pet.max_hp }} HP</span>
+      <div class="bar"><div class="bar__fill" style="width: {{ (pet.hp / pet.max_hp * 100) | round(0, 'floor') }}%"></div></div>
+    </div>
+    <span aria-hidden="true">›</span>
+  </a>
+{% endif %}
+
+{% if goal %}
+  {% set pct = (kid.points / goal.cost * 100) | round(0, 'floor') if goal.cost else 100 %}
+  <section class="card goal {{ 'goal--ready' if goal_reached }}">
+    <div class="goal__top">
+      <span class="goal__emoji">{{ goal.emoji }}</span>
+      <div class="goal__text">
+        <p class="goal__label">{{ '正在为它存积分' if goal_chosen else '下一项奖励' }}</p>
+        <h2 class="goal__title">{{ goal.title }}</h2>
+      </div>
+      {% if goal_reached %}
+        <a class="btn btn--buy btn--sm" href="{{ url_for('kid.shop') }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}>{{ _('去用积分换奖励吧！') }}</a>
+      {% else %}
+        <span class="goal__togo">还差 {{ goal.cost - kid.points }} 积分</span>
+      {% endif %}
+    </div>
+    <div class="bar"><div class="bar__fill" style="width: {{ [pct, 100] | min }}%"></div></div>
+    <div class="goal__foot">
+      <span>{{ kid.points }} of {{ goal.cost }} &#11088;</span>
+      {% if goal_chosen %}
+        <form method="post" action="{{ url_for('kid.set_goal', reward_id='clear') }}">
+          {{ csrf_field() }}
+          <input type="hidden" name="next" value="{{ url_for('kid.home') }}">
+          <button class="linkbtn" type="submit">{{ _('取消为它存积分') }}</button>
+        </form>
+      {% else %}
+        <a class="linkbtn" href="{{ url_for('kid.shop') }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}>{{ _('选定一个目标，为它存积分') }}</a>
+      {% endif %}
+    </div>
+  </section>
+{% elif affordable %}
+  <section class="card goal goal--ready">
+    <div class="goal__top">
+      <span class="goal__emoji">&#127881;</span>
+      <div class="goal__text">
+        <p class="goal__label">你很有钱哦！</p>
+        <h2 class="goal__title">你的积分可以换 {{ affordable | length }} 奖励 {{ '' if affordable|length == 1 else '' }}</h2>
+      </div>
+      <a class="btn btn--primary btn--sm" href="{{ url_for('kid.shop') }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}>{{ _('去兑换奖励') }}</a>
+    </div>
+  </section>
+{% endif %}
+
+<section class="section">
+  <div class="section__head">
+    <h2>{{ _('今天的任务') }}</h2>
+    <span class="section__hint">剩下 {{ open_quests | length }} 个</span>
+  </div>
+
+  <div class="quests">
+    {% for q in quests %}
+      <article class="quest quest--{{ q.state }}" id="quest-{{ q._id }}">
+        <span class="quest__emoji">{{ q.emoji }}</span>
+        <div class="quest__body">
+          <h3>{{ q.title }}</h3>
+          {% if q.description %}<p class="quest__desc">{{ q.description }}</p>{% endif %}
+          <p class="quest__meta">
+            <span class="chip chip--pts">+{{ q.points }} &#11088;</span>
+            <span class="chip">{{ q.repeat }}</span>
+            {% if q.limit > 1 %}
+              <span class="chip chip--reps">{{ q.used }} of {{ q.limit }} done</span>
+            {% endif %}
+          </p>
+        </div>
+        {% if q.state == 'open' and q.steps_left %}
+          <span class="stamp stamp--steps">{{ q.steps_left }} step{{ '' if q.steps_left == 1 else 's' }} left</span>
+        {% elif q.state == 'open' %}
+          <form method="post" action="{{ url_for('kid.finish_quest', quest_id=q._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+            {{ csrf_field() }}{{ idempotency_field() }}
+            <button class="btn btn--go" type="submit">{{ _('申请完成') }}</button>
+          </form>
+        {% elif q.state == 'pending' %}
+          <span class="stamp stamp--wait">Waiting&nbsp;&#9203;</span>
+        {% else %}
+          <span class="stamp stamp--done">Done&nbsp;&#9989;</span>
+        {% endif %}
+        {% if q.steps_total and q.state != 'done' %}
+          <details class="steps" {{ 'open' if q.steps_left }}>
+            <summary>Steps &middot; {{ q.steps_done }} of {{ q.steps_total }}</summary>
+            <ul class="steplist">
+              {% for t in q.subtasks %}
+                <li>
+                  <form method="post"
+                        action="{{ url_for('kid.tick_step', quest_id=q._id, subtask_id=t.id) }}">
+                    {{ csrf_field() }}
+                    <button type="submit" class="step {{ 'is-done' if t.id in q.ticked }}">
+                      <span class="step__box">{{ '&#10003;' | safe if t.id in q.ticked }}</span>
+                      <span class="step__text">{{ t.text }}</span>
+                    </button>
+                  </form>
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        {% endif %}
+      </article>
+    {% else %}
+      <div class="empty">
+        <div class="empty__emoji">&#127807;</div>
+        <p>{{ _('目前没有任务。先休息一下吧！') }}</p>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section__head">
+    <h2>{{ _('最近获得积分') }}</h2>
+    <a class="section__link" href="{{ url_for('kid.stuff') }}"{% if pilot_scope %} data-partial-link="kid.stuff"{% endif %}>{{ _('查看所有') }}</a>
+  </div>
+  <div class="card feed">
+    {% for t in history %}
+      <div class="feed__row">
+        <span class="feed__delta {{ 'is-up' if t.delta > 0 else 'is-down' }}">{{ t.delta | signed }}</span>
+        <div class="feed__text">
+          <p>{{ t.reason }}</p>
+          <span class="feed__when">{{ t.created_at | ago }}{% if t.actor_name %} &middot; {{ t.actor_name }}{% endif %}</span>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty"><p>{{ _('还没有获得积分——去赚取一些积分吧！') }}</p></div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

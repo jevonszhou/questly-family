@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="{{ locale|replace('_', '-') }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover{% if 'QuestlyHarmony' in request.user_agent.string %}, maximum-scale=1, user-scalable=no{% endif %}">
+  <meta name="theme-color" content="#7c4dff">
+  <title>{% block title %}{{ family_name }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='19') }}">
+  {% block styles %}{% endblock %}
+  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='2') }}">{% endif %}
+
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+
+  {# Installed to a home screen, iOS runs this full-bleed: the CSS pads for
+     the status bar with env(safe-area-inset-top). #}
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Questly">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+</head>
+<body class="{% block body_class %}{% endblock %}"
+      {% if current_user and current_user.role == 'kid' %}data-theme="{{ current_user.theme or 'grape' }}"{% endif %}>
+  <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  {% block chrome %}{% include 'partials/topbar.html' %}{% endblock %}
+
+  <main class="page"{% if pilot_scope %} data-partial-scope="{{ pilot_scope }}" data-partial-shell="{{ current_user.role }}"{% endif %}>
+    {% if not current_user %}
+      <div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div>
+    {% endif %}
+    {% include 'partials/flashes.html' %}
+    {% block content %}{% endblock %}
+  </main>
+  {% if pilot_scope %}
+  <div class="partial-navigation-status">
+    <span role="status" data-navigation-status data-loading="{{ _('正在加载…') }}" data-error="{{ _('页面加载失败，请重试。') }}"
+          data-refresh-error="{{ _('提交结果尚未确认，请先刷新状态。') }}"></span>
+    <button class="btn btn--ghost btn--sm" type="button" data-navigation-retry data-retry="{{ _('重试') }}" data-refresh="{{ _('刷新状态') }}" hidden>{{ _('重试') }}</button>
+  </div>
+  {% endif %}
+
+  {% block bottomnav %}{% endblock %}
+
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  {% if celebrate %}<div class="toast-pop" data-celebrate>{{ celebrate }}</div>{% endif %}
+
+  <script src="{{ url_for('static', filename='js/app.js', v='3') }}" defer></script>
+  {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='2') }}" defer></script>{% endif %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

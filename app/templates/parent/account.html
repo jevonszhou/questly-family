@@ -1,0 +1,146 @@
+{% extends 'base.html' %}
+{% block title %}{{ _('我的账号') }} &middot; {{ family_name }}{% endblock %}
+
+{% block content %}
+{% if me %}
+<a class="backlink" href="{{ url_for('parent.family') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 家庭</a>
+
+<section class="card hero">
+  <span class="hero__face">{{ me.avatar }}</span>
+  <div class="hero__text">
+    <h1>{{ me.name }}</h1>
+    {% if account and account.email %}<p>{{ account.email }}</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card card--form" id="account-info">
+  {% if me %}
+  <h2 class="card__title">{{ _('账号信息') }}</h2>
+  <form method="post" action="{{ url_for('parent.update_profile') }}" class="formgrid">
+    {{ csrf_field() }}
+    {% if account %}
+    <div class="field field--grow">
+      <span>用户名</span>
+      <strong class="account-readonly">{{ account.username }}</strong>
+    </div>
+    {% endif %}
+    <label class="field field--grow">
+      <span>称呼</span>
+      <input name="name" value="{{ me.name }}" maxlength="40" required>
+    </label>
+    {% if account and not account.onboarding_required and not account.phone_verified_at and not account.email_verified_at %}
+    <label class="field field--grow">
+      <span>手机号（选填）</span>
+      <input name="phone" type="tel" maxlength="40" autocomplete="tel" value="{{ '+' ~ account.phone if account.phone else '' }}">
+    </label>
+    <label class="field field--grow">
+      <span>邮箱地址（选填）</span>
+      <input name="email" type="email" maxlength="254" autocomplete="email" value="{{ account.email or '' }}">
+    </label>
+    <label class="field field--grow">
+      <span>当前密码（修改手机号或邮箱时填写）</span>
+      <input name="password" type="password" maxlength="128" autocomplete="current-password">
+    </label>
+    {% endif %}
+    <fieldset class="field field--full">
+      <span>头像</span>
+      <div class="avatarpick">
+        {% for a in avatars %}
+          <label>
+            <input type="radio" name="avatar" value="{{ a }}" {{ 'checked' if (me.avatar if me.avatar in avatars else avatars[0]) == a }}>
+            <span>{{ a }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit" class="btn btn--primary">{{ _('保存') }}</button>
+  </form>
+  {% else %}
+  <h1 class="card__title">{{ _('账号信息') }}</h1>
+  {% endif %}
+
+  {% if account %}
+  <details class="section"{% if not me %} open{% endif %}>
+    <summary>{{ _('修改用户名') }}</summary>
+    <form method="post" class="formgrid">
+      {{ csrf_field() }}
+      <label class="field field--grow"><span>{{ _('用户名') }}</span><input name="username" value="{{ account.username or '' }}" required minlength="3" maxlength="40" autocomplete="username"></label>
+      <button class="btn btn--primary" name="action" value="username">{{ _('保存用户名') }}</button>
+    </form>
+  </details>
+  <div class="section">
+    <h3>{{ _('联系方式') }}</h3>
+    {% if not profile_complete %}<p>验证手机号后即可创建或加入家庭。邮箱选填。</p>{% endif %}
+    {% set phone = account.phone or account.pending_phone %}
+    {% set email = account.email or account.pending_email %}
+    <p>手机号 {{ '+' ~ phone if phone else '待设置' }} · {{ '已验证' if account.phone_verified_at else '待验证' }}</p>
+    {% if sms_available %}<form method="post" class="formgrid">{{ csrf_field() }}
+      <label class="field field--grow"><span>验证手机号</span><input name="phone" type="tel" required value="{{ '+' ~ phone if phone else '' }}" autocomplete="tel"></label>
+      <button class="btn btn--primary" name="action" value="phone">发短信</button>
+    </form>{% endif %}
+    {% if pending_phone %}<form method="post" class="formgrid">{{ csrf_field() }}
+      <label class="field field--grow"><span>短信验证码</span><input name="code" inputmode="numeric" required autocomplete="one-time-code"></label>
+      <button class="btn btn--primary" name="action" value="verify-phone">验证</button>
+    </form>{% endif %}
+    <p>邮箱 {{ email or '未设置' }} · {{ '已验证' if account.email_verified_at else ('待验证' if email else '选填') }}</p>
+    {% if email_available %}<form method="post" class="formgrid">{{ csrf_field() }}
+      <label class="field field--grow"><span>验证邮箱</span><input name="email" type="email" required value="{{ email or '' }}" autocomplete="email"></label>
+      <button class="btn btn--primary" name="action" value="email">发送验证链接</button>
+    </form>{% endif %}
+  </div>
+  <div class="section">
+    <h3>{{ _('登录方式') }}</h3>
+    {% if 'huawei' in linked %}<p>已关联华为账号。</p>{% elif huawei_web_enabled and not harmony_client %}
+      <form method="post" action="{{ url_for('cloud.web_start') }}">{{ csrf_field() }}<input type="hidden" name="bind" value="yes"><button class="btn btn--ghost">关联华为账号</button></form>
+    {% endif %}
+    {% if 'wechat' in linked %}<p>已关联微信账号。</p>{% elif wechat_web_enabled and not harmony_client %}
+      <form method="post" action="{{ url_for('identities.wechat_start') }}">{{ csrf_field() }}<button class="btn btn--ghost">关联微信账号</button></form>
+    {% endif %}
+    {% if linked %}<form method="post" class="formgrid">{{ csrf_field() }}
+      {% if 'wechat' in linked %}<button class="btn btn--ghost" name="action" value="unlink-wechat">解除微信关联</button>{% endif %}
+      {% if 'huawei' in linked %}<button class="btn btn--ghost" name="action" value="unlink-huawei">解除华为关联</button>{% endif %}
+    </form>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% if account and me %}
+<section class="card card--form">
+  <h2 class="card__title">{{ _('修改密码') }}</h2>
+  <form method="post" action="{{ url_for('parent.change_password') }}" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--grow">
+      <span>{{ _('当前密码') }}</span>
+      <input name="current_password" type="password" maxlength="128" required autocomplete="current-password">
+    </label>
+    <label class="field field--grow">
+      <span>{{ _('新密码') }}</span>
+      <input name="new_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+    </label>
+    <label class="field field--grow">
+      <span>{{ _('确认密码') }}</span>
+      <input name="confirm_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+    </label>
+    <button class="btn btn--primary" type="submit">{{ _('修改密码') }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if me %}
+<section class="card card--form">
+  <h2 class="card__title">{{ _('你的通知将发送到哪里') }}</h2>
+  <p class="card__note">你始终可以在应用内看到这些通知。添加通知渠道后，也可在手机上接收。</p>
+  {% set owner = me %}
+  {% include 'partials/channels.html' %}
+</section>
+
+{% endif %}
+
+{% if not me %}
+<div class="formgrid">
+  {% if profile_complete %}<a class="btn btn--primary" href="{{ url_for('public.who') }}">继续使用 Questly</a>{% endif %}
+  {% include 'partials/system_logout.html' %}
+</div>
+{% endif %}
+{% endblock %}

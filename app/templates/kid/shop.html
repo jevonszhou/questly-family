@@ -1,0 +1,65 @@
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% block title %}Shop &middot; {{ family_name }}{% endblock %}
+{% block body_class %}kidview{% endblock %}
+{% block chrome %}{% include 'partials/kidhead.html' %}{% endblock %}
+{% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
+
+{% block content %}
+{% if pending %}
+  <section class="card notice">
+    <span class="notice__ico">&#9203;</span>
+    <div>
+      <strong>等待家长审批</strong>
+      <p>{% for p in pending %}{{ p.reward_emoji }} {{ p.reward_title }}{{ ', ' if not loop.last }}{% endfor %}</p>
+    </div>
+  </section>
+{% endif %}
+
+<div class="section__head section__head--page">
+  <h2>{{ _('奖励商城') }}</h2>
+  <span class="section__hint">你有 {{ kid.points }} &#11088;</span>
+</div>
+
+<div class="grid-rewards">
+  {% for r in rewards %}
+    {% set afford = kid.points >= r.cost %}
+    {% set is_goal = goal_id and r._id == goal_id %}
+    <article class="reward {{ 'is-locked' if not afford or r.sold_out }} {{ 'is-goal' if is_goal }}">
+      {% if is_goal %}<span class="reward__flag">正在为此存积分</span>{% endif %}
+      <div class="reward__emoji">{{ r.emoji }}</div>
+      <h3 class="reward__title">{{ r.title }}</h3>
+      {% if r.description %}<p class="reward__desc">{{ r.description }}</p>{% endif %}
+      {% if r.stock_text %}<p class="reward__stock">{{ r.stock_text }}</p>{% endif %}
+      <div class="reward__foot">
+        <span class="price">{{ r.cost }} &#11088;</span>
+        {% if r.sold_out %}
+          <span class="stamp stamp--out">已兑完</span>
+        {% elif afford %}
+          <form method="post" action="{{ url_for('kid.buy', reward_id=r._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+            {{ csrf_field() }}{{ idempotency_field() }}
+            <button class="btn btn--buy" type="submit"
+                    data-confirm="确定花费 {{ r.cost }} 积分兑换「{{ r.title }}」吗？">兑换</button>
+          </form>
+        {% else %}
+          <span class="stamp stamp--lock">还差 {{ r.cost - kid.points }} 积分</span>
+        {% endif %}
+      </div>
+      {% if not afford and not r.sold_out %}
+        <form method="post" class="reward__goal"
+              action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else r._id) }}">
+          {{ csrf_field() }}
+          <input type="hidden" name="next" value="{{ url_for('kid.shop') }}">
+          <button class="linkbtn" type="submit">
+            {{ '取消存积分目标' if is_goal else '设为存积分目标' }}
+          </button>
+        </form>
+      {% endif %}
+    </article>
+  {% else %}
+    <div class="empty empty--big">
+      <div class="empty__emoji">&#128230;</div>
+      <p>商城还没有奖励，请让家长添加一些奖励。</p>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

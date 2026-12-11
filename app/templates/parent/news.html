@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}{{ _('通知') }} &middot; {{ family_name }}{% endblock %}
+
+{% block content %}
+<div class="section__head section__head--page">
+  <h2>{{ _('通知') }}</h2>
+  <a class="section__link" href="{{ url_for('parent.account') }}">这些通知的去向</a>
+</div>
+
+<div class="card feed">
+  {% for n in items %}
+    <div class="feed__row {{ 'is-fresh' if not n.read }}">
+      <span class="feed__emoji">{{ event_icon(n.event) }}</span>
+      <div class="feed__text">
+        <p>{{ n.title }}</p>
+        <span class="feed__when">{{ n.body }} &middot; {{ n.created_at | ago }}</span>
+      </div>
+    </div>
+  {% else %}
+    <div class="empty">
+      <div class="empty__emoji">&#128276;</div>
+      <p>暂时没有通知。</p>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}{{ '创建家庭' if members is none else '选择身份' }} · {{ family_name }}{% endblock %}
+{% block body_class %}gate{% endblock %}
+{% block chrome %}{% endblock %}
+
+{% block content %}
+<div class="gate__wrap">
+  <div class="gate__logo">
+    <h1 class="gate__title">{{ family_name }}</h1>
+  </div>
+  {% if members is none and not g.family_unavailable %}
+  <section class="card card--form">
+    <h2>创建家庭</h2>
+    <form method="post" action="{{ url_for('public.new_family') }}" class="formgrid">
+      {{ csrf_field() }}
+      <label class="field"><span>家庭名称</span><input name="name" required maxlength="80"></label>
+      <label class="field"><span>你的称呼</span><input name="display_name" required maxlength="40"></label>
+      <label class="field"><span>家长 PIN（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      <label class="field"><span>家庭时区</span><input name="timezone" value="Asia/Shanghai" required></label>
+      <button type="submit" class="btn btn--primary">创建</button>
+    </form>
+  </section>
+  {% if invitations_enabled %}
+  <section class="card card--form">
+    <h2>加入家庭</h2>
+    <form method="post" action="{{ url_for('public.join') }}" class="formgrid">
+      {{ csrf_field() }}
+      <label class="field"><span>一次性邀请码</span><input name="code" required maxlength="24" autocomplete="off" autocapitalize="none"></label>
+      <button type="submit" class="btn btn--primary">继续</button>
+    </form>
+  </section>
+  {% endif %}
+  {% elif members is none %}
+  <p class="gate__q">当前家庭无法访问。</p>
+  {% else %}
+  <h2 class="gate__q">请选择你的身份</h2>
+  <div class="pickers">
+    {% for member in members %}
+      <a class="picker" href="{{ url_for('auth.member_login', user_id=member._id) }}"
+         {% if member.color %}style="--kid:{{ member.color }}"{% endif %}>
+        <span class="picker__face">{{ member.avatar }}</span>
+        <span class="picker__name">{{ member.name }}</span>
+        <span class="picker__pts">{{ '家长' if member.role == 'parent' else '儿童' }}</span>
+      </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% include 'partials/system_logout.html' %}
+</div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}手机短信登录 · Questly{% endblock %}
+{% block body_class %}gate{% endblock %}
+{% block chrome %}{% endblock %}
+{% block content %}
+<div class="gate__wrap gate__wrap--narrow">
+  <h1 class="gate__title">手机短信登录</h1>
+  <form method="post" class="card card--form">
+    {{ csrf_field() }}
+    <label class="field"><span>手机号码</span><input name="phone" type="tel" autocomplete="tel" required maxlength="40"></label>
+    <button class="btn btn--primary" name="action" value="send">发送验证码</button>
+  </form>
+  {% if sent %}
+  <form method="post" class="card card--form">
+    {{ csrf_field() }}
+    <label class="field"><span>短信验证码</span><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
+    <button class="btn btn--primary" name="action" value="verify">登录或注册</button>
+  </form>
+  {% endif %}
+  <a href="{{ url_for('auth.parent_login') }}">返回登录</a>
+</div>
+{% endblock %}

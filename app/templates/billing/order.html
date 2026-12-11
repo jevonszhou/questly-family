@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}会员订单 · Questly{% endblock %}
+{% block content %}
+<a class="backlink" href="{{ url_for('billing.membership') }}">← 家庭会员</a>
+<section class="card card--form">
+  <h1>{{ order.name }}</h1>
+  <p>{{ amount(order.amount) }} · {{ order.days }} 天</p><p>订单号 <code>{{ order._id }}</code></p>
+  <p>订单状态 {{ '已退款' if order.refunded_at else {'pending':'待支付', 'paid':'已支付', 'closed':'已关闭'}[order.status] }}</p>
+  {% if refund %}<p>退款状态 {{ {'requested':'待处理','processing':'处理中','succeeded':'已退款','failed':'退款异常'}[refund.status] }}</p>{% endif %}
+  {% if qr %}<p>请在微信中扫码完成支付，然后刷新订单状态。</p><div style="width:min(260px,100%)">{{ qr|safe }}</div>
+  {% elif order.status == 'pending' and can_pay %}
+  <form method="post" action="{{ url_for('billing.order_qr', order_id=order._id) }}">{{ csrf_field() }}<button class="btn btn--primary">显示微信付款码</button></form>
+  {% endif %}
+  <form method="post" action="{{ url_for('billing.refresh', order_id=order._id) }}">{{ csrf_field() }}<button class="btn btn--ghost">刷新订单状态</button></form>
+  {% if order.status == 'paid' and not refund and not order.refunded_at %}
+  <form method="post" action="{{ url_for('billing.refund_request', order_id=order._id) }}" class="formgrid">{{ csrf_field() }}
+    <label class="field field--grow"><span>退款原因</span><input name="reason" required maxlength="200"></label>
+    <button class="btn btn--ghost">申请整单退款</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

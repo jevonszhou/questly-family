@@ -1,0 +1,79 @@
+name: questly-multifamily
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    command: ["--quiet", "--logpath", "/dev/null", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-37001}:8000"
+    environment:
+      SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in .env before starting Questly}"
+      # Defaults to the bundled mongo service; override in .env to point
+      # at a MongoDB container you run yourself.
+      MONGO_URI: "${MONGO_URI:-mongodb://mongo:27017/?replicaSet=rs0}"
+      MONGO_DB: "${MONGO_DB:-questly_multi}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      SUPPORT_QQ_GROUP: "${SUPPORT_QQ_GROUP:-}"
+      SUPPORT_TELEGRAM_URL: "${SUPPORT_TELEGRAM_URL:-}"
+      SUPPORT_EMAIL: "${SUPPORT_EMAIL:-}"
+      HUAWEI_WEB_ID: "${HUAWEI_WEB_ID:-}"
+      HUAWEI_WEB_SECRET: "${HUAWEI_WEB_SECRET:-}"
+      HUAWEI_APP_ID: "${HUAWEI_APP_ID:-}"
+      HUAWEI_APP_SECRET: "${HUAWEI_APP_SECRET:-}"
+      ACCOUNT_ONBOARDING_V2: "${ACCOUNT_ONBOARDING_V2:-false}"
+      PARTIAL_NAVIGATION: "${PARTIAL_NAVIGATION:-off}"
+      KID_PARTIAL_NAVIGATION: "${KID_PARTIAL_NAVIGATION:-off}"
+      PARTIAL_FORMS: "${PARTIAL_FORMS:-false}"
+      SMS_DELIVERY_URL: "${SMS_DELIVERY_URL:-}"
+      EMAIL_DELIVERY_URL: "${EMAIL_DELIVERY_URL:-}"
+      CONTACT_DELIVERY_TOKEN: "${CONTACT_DELIVERY_TOKEN:-}"
+      EMAIL_SMTP_HOST: "${EMAIL_SMTP_HOST:-}"
+      EMAIL_SMTP_PORT: "${EMAIL_SMTP_PORT:-587}"
+      EMAIL_SMTP_USERNAME: "${EMAIL_SMTP_USERNAME:-}"
+      EMAIL_SMTP_PASSWORD: "${EMAIL_SMTP_PASSWORD:-}"
+      EMAIL_SMTP_FROM: "${EMAIL_SMTP_FROM:-}"
+      WECHAT_WEB_ID: "${WECHAT_WEB_ID:-}"
+      WECHAT_WEB_SECRET: "${WECHAT_WEB_SECRET:-}"
+      WECHAT_PLATFORM_NAMESPACE: "${WECHAT_PLATFORM_NAMESPACE:-}"
+      OPS_PASSWORD_HASH: "${OPS_PASSWORD_HASH:-}"
+      OPS_TOTP_SECRET: "${OPS_TOTP_SECRET:-}"
+      OPS_ROLE: "${OPS_ROLE:-admin}"
+      OPS_OPERATOR_NAME: "${OPS_OPERATOR_NAME:-operator}"
+      WECHAT_PAY_APP_ID: "${WECHAT_PAY_APP_ID:-}"
+      WECHAT_PAY_MERCHANT_ID: "${WECHAT_PAY_MERCHANT_ID:-}"
+      WECHAT_PAY_CERT_SERIAL: "${WECHAT_PAY_CERT_SERIAL:-}"
+      WECHAT_PAY_PRIVATE_KEY_FILE: "${WECHAT_PAY_PRIVATE_KEY_FILE:-}"
+      WECHAT_PAY_PUBLIC_KEY_ID: "${WECHAT_PAY_PUBLIC_KEY_ID:-}"
+      WECHAT_PAY_PUBLIC_KEY_FILE: "${WECHAT_PAY_PUBLIC_KEY_FILE:-}"
+      WECHAT_PAY_API_V3_KEY: "${WECHAT_PAY_API_V3_KEY:-}"
+      NOTIFY_ALLOWED_PRIVATE_ORIGINS: "${NOTIFY_ALLOWED_PRIVATE_ORIGINS:-}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  mongo-init:
+    image: mongo:7
+    restart: "no"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./scripts/init-replica-set.js:/scripts/init-replica-set.js:ro
+    entrypoint: ["mongosh", "mongodb://mongo:27017/admin", "--quiet", "/scripts/init-replica-set.js"]
+
+volumes:
+  mongo-data:

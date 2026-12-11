@@ -1,0 +1,10 @@
+<form method="post" action="{{ url_for('public.language') }}" class="language-picker">
+  {{ csrf_field() }}
+  <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+  <select name="locale" aria-label="{{ _('语言') }}" data-language-select>
+    <option value="">{{ _('默认语言') }}</option>
+    {% for code, name in languages.items() %}
+      <option value="{{ code }}" {{ 'selected' if request.cookies.get('questly_locale') == code }}>{{ name }}</option>
+    {% endfor %}
+  </select>
+</form>

@@ -1,0 +1,163 @@
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% block title %}{{ _('奖励商城') }} · {{ family_name }}{% endblock %}
+
+{% block content %}
+<div class="section__head section__head--page">
+  <h2>{{ _('奖励商城') }}</h2>
+  <span class="section__hint">{{ rewards | selectattr('active') | list | length }} {{ _('项上架中') }}</span>
+</div>
+
+<section class="card card--form">
+  <h2 class="card__title">{{ _('添加奖励') }}</h2>
+  <form method="post" action="{{ url_for('parent.create_reward') }}" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--emoji">
+      <span>{{ _('图标') }}</span>
+      <input name="emoji" maxlength="4" value="&#127873;" class="emoji-input">
+    </label>
+    <label class="field field--grow">
+      <span>{{ _('名称') }}</span>
+      <input name="title" required maxlength="80" placeholder="{{ _('额外屏幕时间') }}">
+    </label>
+    <label class="field field--num">
+      <span>{{ _('积分') }}</span>
+      <input name="cost" type="number" min="1" max="100000" value="20" inputmode="numeric" required>
+    </label>
+    <label class="field field--full">
+      <span>{{ _('说明') }} <em>{{ _('（可选）') }}</em></span>
+      <input name="description" maxlength="240" placeholder="可自选使用的设备，时长 30 分钟">
+    </label>
+    <fieldset class="field field--full stockbox">
+      <span>{{ _('库存设置') }}</span>
+      <div class="radiorow">
+        <label><input type="radio" name="stock_mode" value="unlimited" checked><span>{{ _('不限量') }}</span></label>
+        <label><input type="radio" name="stock_mode" value="fixed" ><span>{{ _('固定库存') }}</span></label>
+        <label><input type="radio" name="stock_mode" value="periodic" ><span>{{ _('周期限量') }}</span></label>
+      </div>
+
+      <div class="stockbox__row" data-when="fixed">
+        <label class="field field--num">
+          <span>{{ _('总库存') }}</span>
+          <input type="number" name="stock" min="0" max="9999" value="1">
+        </label>
+        <p class="card__note">{{ _('兑换后库存会减少，拒绝兑换时会恢复。') }}</p>
+      </div>
+
+      <div class="stockbox__row" data-when="periodic">
+        <label class="field field--num">
+          <span>{{ _('每周期数量') }}</span>
+          <input type="number" name="stock_limit" min="1" max="999" value="1">
+        </label>
+        <label class="field field--num">
+          <span>{{ _('周期') }}</span>
+          <select name="stock_period">
+            <option value="daily" >{{ _('每天') }}</option>
+            <option value="weekly" >{{ _('每周') }}</option>
+            <option value="monthly" >{{ _('每月') }}</option>
+          </select>
+        </label>
+        <label class="field field--num">
+          <span>{{ _('适用范围') }}</span>
+          <select name="stock_scope">
+            <option value="child" >{{ _('每个孩子') }}</option>
+            <option value="family" >{{ _('全家共享') }}</option>
+          </select>
+        </label>
+        <p class="card__note">{{ _('库存会按周期自动重置。') }}</p>
+      </div>
+    </fieldset>
+
+    <button class="btn btn--primary" type="submit">{{ _('上架奖励') }}</button>
+  </form>
+</section>
+
+<div class="stacklist">
+  {% for r in rewards %}
+    <details class="rowcard {{ 'is-off' if not r.active }}">
+      <summary>
+        <span class="rowcard__emoji">{{ r.emoji }}</span>
+        <span class="rowcard__title">
+          {{ r.title }}
+          {% if not r.active %}<em class="tag">{{ _('已下架') }}</em>{% endif %}
+          {% if r.stock_text %}<em class="tag">{{ r.stock_text }}</em>{% endif %}
+        </span>
+        <span class="price">{{ r.cost }} &#11088;</span>
+        <span class="rowcard__chev">&#9662;</span>
+      </summary>
+
+      <form method="post" action="{{ url_for('parent.update_reward', reward_id=r._id) }}" class="formgrid">
+        {{ csrf_field() }}
+        <label class="field field--emoji">
+          <span>{{ _('图标') }}</span>
+          <input name="emoji" maxlength="4" value="{{ r.emoji }}" class="emoji-input">
+        </label>
+        <label class="field field--grow">
+          <span>{{ _('名称') }}</span>
+          <input name="title" value="{{ r.title }}" maxlength="80" required>
+        </label>
+        <label class="field field--num">
+          <span>{{ _('积分') }}</span>
+          <input name="cost" type="number" min="1" max="100000" value="{{ r.cost }}" required>
+        </label>
+        <label class="field field--full">
+          <span>{{ _('说明') }}</span>
+          <input name="description" value="{{ r.description or '' }}" maxlength="240">
+        </label>
+    <fieldset class="field field--full stockbox">
+      <span>{{ _('库存设置') }}</span>
+      <div class="radiorow">
+        <label><input type="radio" name="stock_mode" value="unlimited" {{ 'checked' if r.mode == 'unlimited' }}><span>{{ _('不限量') }}</span></label>
+        <label><input type="radio" name="stock_mode" value="fixed" {{ 'checked' if r.mode == 'fixed' }}><span>{{ _('固定库存') }}</span></label>
+        <label><input type="radio" name="stock_mode" value="periodic" {{ 'checked' if r.mode == 'periodic' }}><span>{{ _('周期限量') }}</span></label>
+      </div>
+
+      <div class="stockbox__row" data-when="fixed">
+        <label class="field field--num">
+          <span>{{ _('总库存') }}</span>
+          <input type="number" name="stock" min="0" max="9999" value="{{ r.stock or 1 }}">
+        </label>
+        <p class="card__note">{{ _('兑换后库存减少，拒绝兑换时会恢复。') }}</p>
+      </div>
+
+      <div class="stockbox__row" data-when="periodic">
+        <label class="field field--num">
+          <span>{{ _('每周期数量') }}</span>
+          <input type="number" name="stock_limit" min="1" max="999" value="{{ r.stock_limit or 1 }}">
+        </label>
+        <label class="field field--num">
+          <span>{{ _('周期') }}</span>
+          <select name="stock_period">
+            <option value="daily" {{ 'selected' if r.stock_period == 'daily' }}>{{ _('每天') }}</option>
+            <option value="weekly" {{ 'selected' if r.stock_period == 'weekly' }}>{{ _('每周') }}</option>
+            <option value="monthly" {{ 'selected' if r.stock_period == 'monthly' }}>{{ _('每月') }}</option>
+          </select>
+        </label>
+        <label class="field field--num">
+          <span>{{ _('适用范围') }}</span>
+          <select name="stock_scope">
+            <option value="child" {{ 'selected' if r.stock_scope == 'child' }}>{{ _('每个孩子') }}</option>
+            <option value="family" {{ 'selected' if r.stock_scope == 'family' }}>{{ _('全家共享') }}</option>
+          </select>
+        </label>
+        <p class="card__note">{{ _('库存会按周期自动重置。') }}</p>
+      </div>
+    </fieldset>
+
+        <div class="rowcard__actions">
+          <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
+          <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">
+            {{ _('重新上架') if not r.active else _('下架') }}
+          </button>
+          <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
+                  data-confirm="{{ _('确定从商城删除「{0}」吗？').format(r.title) }}">{{ _('删除') }}</button>
+        </div>
+      </form>
+    </details>
+  {% else %}
+    <div class="empty empty--big">
+      <div class="empty__emoji">&#128717;&#65039;</div>
+      <p>{{ _('还没有奖励，请在上方添加。') }}</p>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

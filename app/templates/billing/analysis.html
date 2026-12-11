@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}家庭数据分析 · Questly{% endblock %}
+{% block content %}
+<a class="backlink" href="{{ url_for('billing.membership') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 家庭会员</a>
+<h1>家庭数据分析</h1>
+<section class="card card--form">
+  <p>{{ start }} 至 {{ today }}（家庭时区）</p>
+  <p>获得积分 {{ totals.earned }}</p><p>使用积分 {{ totals.spent }}</p>
+  <p>通过审批的任务 {{ quests }}</p>
+  {% if pass_rate is not none %}<p>任务申报通过率 {{ pass_rate }}%</p>{% endif %}
+  <p>通过审批的兑换 {{ rewards }}</p>
+</section>
+{% endblock %}

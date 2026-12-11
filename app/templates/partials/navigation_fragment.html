@@ -1,0 +1,12 @@
+{% set main_html %}{% include 'partials/flashes.html' %}{% block content %}{% endblock %}{% endset %}
+{% set page_title %}{% block title %}{% endblock %}{% endset %}
+{{ {
+  'schema': pilot_schema,
+  'shell': current_user.role,
+  'scope': pilot_scope,
+  'title': page_title|striptags,
+  'mainHtml': main_html,
+  'nav': {'page': request.endpoint, 'approvals': approvals_waiting, 'unread': unread_news,
+          'points': current_user.points|default(0)},
+  'celebrate': celebrate,
+}|tojson }}

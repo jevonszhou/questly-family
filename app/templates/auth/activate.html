@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}邮箱激活 · Questly{% endblock %}
+{% block content %}
+<h1>激活 Questly 账号</h1>
+<section class="card card--form">
+  {% if link_account and link_token %}
+  <form method="post" action="{{ url_for('auth.email_activation') }}" class="formgrid">
+    {{ csrf_field() }}
+    <input type="hidden" name="account" value="{{ link_account }}">
+    <input type="hidden" name="token" value="{{ link_token }}">
+    <button class="btn btn--primary" name="action" value="confirm-link">激活账号</button>
+  </form>
+  {% else %}
+  <p>请打开注册邮件中的链接激活账号。若邮件未到达或链接已失效，可重新发送。</p>
+  {% if email_available %}
+  <form method="post" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--grow"><span>注册时填写的邮箱</span><input name="email" type="email" required maxlength="254" autocomplete="email" value="{{ request.form.get('email', '') }}"></label>
+    <button class="btn btn--primary" name="action" value="resend">重发激活链接</button>
+  </form>
+  {% endif %}
+  <details>
+    <summary>使用之前收到的激活验证码</summary>
+    <form method="post" class="formgrid">
+      {{ csrf_field() }}
+      <label class="field field--grow"><span>注册时填写的邮箱</span><input name="email" type="email" required maxlength="254" autocomplete="email" value="{{ request.form.get('email', '') }}"></label>
+      <label class="field field--grow"><span>邮件验证码（6 位数字）</span><input name="code" inputmode="numeric" required maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code"></label>
+      <button class="btn btn--primary" name="action" value="activate">激活账号</button>
+    </form>
+  </details>
+  {% endif %}
+  <div class="subform"><a href="{{ url_for('auth.parent_login') }}">返回登录</a></div>
+</section>
+{% endblock %}

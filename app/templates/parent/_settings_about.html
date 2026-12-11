@@ -1,0 +1,83 @@
+{% set icons = {
+  'releases': 'M8 3h7l4 4v14H5V3zm7 0v5h4M8 12h8m-8 4h6',
+  'info': 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-8v.01',
+  'privacy': 'M12 3l8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6zm-3 8 2 2 4-4',
+  'group': 'M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m18 0v-2a4 4 0 0 0-3-4M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm3-3a3.5 3.5 0 0 1 0 7',
+  'telegram': 'M21 4 3 11l7 2 3 7 8-16ZM10 13l6-5',
+  'mail': 'M3 6h18v12H3zm0 1 9 6 9-6',
+} %}
+{% macro icon(name) %}
+<span class="about-icon" aria-hidden="true">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{{ icons[name] }}"/></svg>
+</span>
+{% endmacro %}
+{% macro sheet_header(id, title) %}
+<header class="about-sheet__head">
+  <h2 id="{{ id }}">{{ _(title) }}</h2>
+  <button class="about-sheet__close" type="button" data-close-sheet aria-label="{{ _('关闭') }}" autofocus>&times;</button>
+</header>
+{% endmacro %}
+
+<section class="settings-about" aria-labelledby="settings-about-title">
+  <h2 id="settings-about-title">{{ _('关于') }}</h2>
+  <ul class="card settings-about__menu">
+    <li><button class="settings-about__row" type="button" data-open-sheet="release-sheet" aria-haspopup="dialog" aria-controls="release-sheet">
+      {{ icon('releases') }}<span>{{ _('更新日志') }}</span><span class="settings-about__chevron" aria-hidden="true"></span>
+    </button></li>
+    <li><button class="settings-about__row" type="button" data-open-sheet="about-sheet" aria-haspopup="dialog" aria-controls="about-sheet">
+      {{ icon('info') }}<span>{{ _('关于应用') }}</span><span class="settings-about__version">{{ app_version }}</span><span class="settings-about__chevron" aria-hidden="true"></span>
+    </button></li>
+    <li><a class="settings-about__row" href="{{ url_for('public.privacy') }}">
+      {{ icon('privacy') }}<span>{{ _('隐私政策') }}</span><span class="settings-about__chevron" aria-hidden="true"></span>
+    </a></li>
+  </ul>
+</section>
+
+<dialog class="about-sheet" id="release-sheet" aria-labelledby="release-sheet-title">
+  <div class="about-sheet__frame">
+    {{ sheet_header('release-sheet-title', '更新日志') }}
+    <div class="about-sheet__body">
+      <div class="release-timeline" role="group" aria-label="{{ _('应用版本') }}">
+        {% for version, released_on, notes in releases %}
+        <button class="release-timeline__item" type="button" aria-controls="release-{{ loop.index }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+          <span>v{{ version }}</span>
+        </button>
+        {% endfor %}
+      </div>
+      {% for version, released_on, notes in releases %}
+      <article class="release-notes" id="release-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
+        <h3>{{ app_name }} {{ version }}</h3>
+        <h4>{{ _('{0}年{1}月{2}日').format(released_on.year, released_on.month, released_on.day) }}</h4>
+        <ul>{% for note in notes %}<li>{{ _(note) }}</li>{% endfor %}</ul>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</dialog>
+
+<dialog class="about-sheet" id="about-sheet" aria-labelledby="about-sheet-title">
+  <div class="about-sheet__frame">
+    {{ sheet_header('about-sheet-title', '关于') }}
+    <div class="about-sheet__body">
+      <div class="about-sheet__brand">
+        <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="88" height="88">
+        <h3>{{ app_name }}</h3>
+        <p>{{ _('版本') }} <strong>{{ app_version }}</strong></p>
+      </div>
+      <dl class="about-sheet__contacts">
+        <div>
+          <dt>{{ icon('group') }}{{ _('QQ群') }}</dt>
+          <dd>{{ config.SUPPORT_QQ_GROUP or _('未配置') }}</dd>
+        </div>
+        <div>
+          <dt>{{ icon('telegram') }}{{ _('Telegram 群组') }}</dt>
+          <dd>{% if config.SUPPORT_TELEGRAM_URL.startswith('https://t.me/') %}<a href="{{ config.SUPPORT_TELEGRAM_URL }}">{{ config.SUPPORT_TELEGRAM_URL.removeprefix('https://') }}</a>{% else %}{{ _('未配置') }}{% endif %}</dd>
+        </div>
+        <div>
+          <dt>{{ icon('mail') }}{{ _('联系邮箱') }}</dt>
+          <dd>{% if config.SUPPORT_EMAIL %}<a href="mailto:{{ config.SUPPORT_EMAIL }}">{{ config.SUPPORT_EMAIL }}</a>{% else %}{{ _('未配置') }}{% endif %}</dd>
+        </div>
+      </dl>
+    </div>
+  </div>
+</dialog>

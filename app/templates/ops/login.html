@@ -1,0 +1,13 @@
+{% extends 'ops/_layout.html' %}
+{% block title %}运营后台认证 · Questly{% endblock %}
+{% block content %}
+<div class="ops-signin">
+<img src="{{ url_for('static', filename='icons/icon.svg') }}" width="48" height="48" alt="">
+<h1>运营后台认证</h1>
+<form method="post" class="card card--form">{{ csrf_field() }}
+  <label class="field"><span>后台密码</span><input name="password" type="password" required autocomplete="current-password"></label>
+  <label class="field"><span>动态验证码</span><input name="code" inputmode="numeric" pattern="[0-9]{6}" required autocomplete="one-time-code"></label>
+  <button class="btn btn--primary">进入后台</button>
+</form>
+</div>
+{% endblock %}

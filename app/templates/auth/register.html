@@ -1,0 +1,24 @@
+{% extends 'auth/_form_layout.html' %}
+{% block title %}注册 · Questly{% endblock %}
+{% block auth_form %}
+    {% if not email_available %}<p role="status">邮箱验证码服务暂不可用，注册需等待恢复。</p>{% endif %}
+    <form method="post" action="{{ url_for('auth.register') }}" class="formgrid" data-registration-form>
+      {{ csrf_field() }}
+      <label class="field field--full"><span>邮箱账号</span><input name="email" type="email" required maxlength="254" autocomplete="email" value="{{ request.form.get('email', '') }}"></label>
+      <div class="field field--full">
+        <span><label for="registration-code">邮箱验证码</label></span>
+        <div class="registration__code">
+          <input name="code" id="registration-code" inputmode="numeric" required maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code">
+          <button type="submit" name="action" value="send-code" formnovalidate {% if not email_available %}disabled{% endif %}>获取验证码</button>
+        </div>
+        <p class="registration__status" role="status" data-registration-status></p>
+      </div>
+      <label class="field field--full"><span>登录密码（至少 8 个字符）</span><input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+      <label class="field field--full"><span>确认登录密码</span><input name="confirm_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+      <div class="field--full login-actions">
+        <button type="submit" class="btn btn--primary" {% if not email_available %}disabled{% endif %}>立即注册</button>
+      </div>
+    </form>
+    <span class="form-link">已有账号？<a href="{{ url_for('auth.parent_login') }}" class="backlink">点击登录</a></span>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/register.js') }}" defer></script>{% endblock %}

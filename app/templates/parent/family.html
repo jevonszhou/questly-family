@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% block title %}{{ _('家庭成员') }} · {{ family_name }}{% endblock %}
+
+{% block content %}
+<div class="section__head section__head--page">
+  <h2>{{ _('家庭成员') }}</h2>
+</div>
+
+{% if family_owner %}
+<section class="card settings-about__menu">
+  <a class="settings-about__row" href="{{ url_for('public.invitations') }}">
+    <span class="rowcard__emoji" >👨‍👩‍👦‍👦</span>
+    <span> {{ _('家庭邀请与解绑') }}</span><span class="settings-about__chevron" aria-hidden="true"></span>
+  </a>
+</section>
+{% endif %}
+
+{% if family_owner %}
+<section class="card card--form">
+  <h2 class="card__title">{{ _('添加孩子') }}</h2>
+  <form method="post" action="{{ url_for('parent.add_kid') }}" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--grow">
+      <span>{{ _('姓名') }}</span>
+      <input name="name" required maxlength="40" placeholder="小明">
+    </label>
+    <label class="field field--num">
+      <span>{{ _('初始积分') }}</span>
+      <input name="points" type="number" min="0" max="100000" value="0" inputmode="numeric">
+    </label>
+    <label class="field field--num">
+      <span>{{ _('登录 PIN <em>（必填）</em>') | safe }}</span>
+      <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+             placeholder="{{ _('4 至 6 位数字') }}" autocomplete="off" required>
+    </label>
+
+    <fieldset class="field field--full">
+      <span>{{ _('选择头像') }}</span>
+      <div class="avatarpick">
+        {% for a in avatars %}
+          <label>
+            <input type="radio" name="avatar" value="{{ a }}" {{ 'checked' if loop.first }}>
+            <span>{{ a }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="field field--full">
+      <span>{{ _('选择颜色') }}</span>
+      <div class="colourpick">
+        {% for name, hex in colors %}
+          <label title="{{ name }}">
+            <input type="radio" name="color" value="{{ hex }}" {{ 'checked' if loop.first }}>
+            <span style="--swatch:{{ hex }}"></span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <button class="btn btn--primary" type="submit">{{ _('添加孩子') }}</button>
+  </form>
+</section>
+{% endif %}
+
+<div class="stacklist">
+  {% for kid in kids %}
+    <details class="rowcard" id="kid-{{ kid._id }}" style="--kid:{{ kid.color }}">
+      <summary>
+        <span class="rowcard__emoji">{{ kid.avatar }}</span>
+        <span class="rowcard__title">
+          {{ kid.name }}
+          <em class="tag">{{ _('已设置 PIN') if kid.pin_hash else _('尚未设置 PIN') }}</em>
+        </span>
+        <span class="price">{{ kid.points }} &#11088;</span>
+        <span class="rowcard__chev">&#9662;</span>
+      </summary>
+
+      {% if family_owner %}
+      <form method="post" action="{{ url_for('parent.update_kid', kid_id=kid._id) }}" class="formgrid">
+        {{ csrf_field() }}
+        <label class="field field--grow">
+          <span>{{ _('姓名') }}</span>
+          <input name="name" value="{{ kid.name }}" maxlength="40" required>
+        </label>
+        <fieldset class="field field--full">
+          <span>{{ _('头像') }}</span>
+          <div class="avatarpick">
+            {% for a in avatars %}
+              <label>
+                <input type="radio" name="avatar" value="{{ a }}" {{ 'checked' if kid.avatar == a }}>
+                <span>{{ a }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <fieldset class="field field--full">
+          <span>{{ _('颜色') }}</span>
+          <div class="colourpick">
+            {% for name, hex in colors %}
+              <label title="{{ name }}">
+                <input type="radio" name="color" value="{{ hex }}" {{ 'checked' if kid.color == hex }}>
+                <span style="--swatch:{{ hex }}"></span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <div class="rowcard__actions">
+          <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
+        </div>
+      </form>
+
+      <form method="post" action="{{ url_for('parent.update_kid', kid_id=kid._id) }}" class="subform">
+        {{ csrf_field() }}
+        <input type="hidden" name="action" value="pin">
+        <label class="field field--num">
+          <span>{{ _('重置 PIN') }}</span>
+          <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+                 placeholder="{{ _('4 至 6 位数字') }}" autocomplete="off" required>
+        </label>
+        <button class="btn btn--ghost" type="submit">{{ _('更新 PIN') }}</button>
+      </form>
+
+      <form method="post" action="{{ url_for('parent.update_kid', kid_id=kid._id) }}" class="subform subform--danger">
+        {{ csrf_field() }}
+        <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
+                data-confirm="停用 {{ kid.name }} 的账户？积分与历史记录会保留。">
+          停用 {{ kid.name }}
+        </button>
+      </form>
+      {% else %}
+      <a class="btn btn--ghost" href="{{ url_for('parent.kid_detail', kid_id=kid._id) }}">查看孩子</a>
+      {% endif %}
+    </details>
+  {% else %}
+    <div class="empty empty--big">
+      <div class="empty__emoji">&#128118;</div>
+      <p>{{ _('还没有添加孩子。') }}</p>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="section__head"><h2>{{ _('家长') }}</h2></div>
+<div class="stacklist">
+  {% for p in parents %}
+  <section class="card card--form">
+    <strong>{{ p.avatar or '🧑' }} {{ p.name }}</strong>
+    {% if p._id == current_user._id %}
+    <a href="{{ url_for('parent.account') }}">我的账号</a>
+    {% endif %}
+    {% if family_owner and (p._id == current_user._id or p.managed_parent) %}
+    <form method="post" class="subform" action="{{ url_for('parent.update_parent_access', user_id=p._id) }}">
+      {{ csrf_field() }}
+      {% if p._id == current_user._id %}
+      <label class="field field--num"><span>{{ _('当前 PIN') }}</span><input name="current_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      {% endif %}
+      <label class="field field--num"><span>{{ _('新 PIN') }}</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      <button class="btn btn--ghost" name="action" value="pin" type="submit">{{ _('更新 PIN') }}</button>
+    </form>
+    {% endif %}
+    {% if family_owner and p._id != current_user._id %}
+    <form method="post" action="{{ url_for('parent.update_parent_access', user_id=p._id) }}">
+      {{ csrf_field() }}
+      <button class="btn btn--danger btn--sm" name="action" value="remove" type="submit" data-confirm="{{ _('确定移除「{0}」吗？').format(p.name) }}">{{ _('移除') }} {{ p.name }}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

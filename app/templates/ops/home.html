@@ -1,0 +1,164 @@
+{% extends 'ops/_layout.html' %}
+{% block title %}运营后台 · Questly{% endblock %}
+{% block content %}
+<div class="ops-workspace">
+  <aside class="ops-sidebar">
+    <a class="ops-brand" href="{{ url_for('ops.home') }}"><img src="{{ url_for('static', filename='icons/icon.svg') }}" width="32" height="32" alt="">Questly 运营后台</a>
+    <nav aria-label="运营后台">
+      <a href="#overview">运营概览</a>
+      {% if role in ('admin', 'support') %}<a href="#accounts">注册账号</a>{% endif %}
+      <a href="#families">家庭清单</a>
+      {% if role in ('admin', 'billing') %}
+      <a href="#membership">会员管理</a>
+      <a href="#refunds">整单退款</a>
+      <a href="#payment-review">交易待核对</a>
+      {% endif %}
+      {% if role == 'admin' %}<a href="#audit">近期操作</a><a href="#configuration">功能配置</a>{% endif %}
+    </nav>
+  </aside>
+  <div class="ops-main">
+    <header class="ops-header">
+      <h1 id="overview">运营概览</h1>
+      <form method="post" action="{{ url_for('ops.logout') }}">{{ csrf_field() }}<button class="btn btn--ghost">退出后台</button></form>
+    </header>
+    <dl class="ops-metrics">
+      <div><dt>注册用户</dt><dd>{{ overview.accounts }}</dd><small>累计注册账号</small></div>
+      <div><dt>家庭数</dt><dd>{{ overview.families }}</dd><small>{{ overview.active_families }} 个可用家庭</small></div>
+      <div><dt>会员家庭</dt><dd>{{ overview.members }}</dd><small>权益当前有效</small></div>
+      <div><dt>活跃用户</dt><dd>{{ overview.active_users }}</dd><small>近 7 天登录或使用系统</small></div>
+    </dl>
+    <section class="card card--form ops-health" aria-labelledby="ops-health-title">
+      <h2 id="ops-health-title">关键指标</h2>
+      <dl>
+        <div><dt>近 7 天新增注册</dt><dd>{{ overview.recent }}</dd></div>
+        <div><dt>待邮箱激活</dt><dd>{{ overview.pending }}</dd></div>
+        <div><dt><label for="ops-active-rate">近 7 天活跃率</label></dt><dd>
+          {% set active_rate = (100 * overview.active_users / overview.accounts)|round(1) if overview.accounts else 0 %}
+          {{ active_rate }}% <meter id="ops-active-rate" max="100" value="{{ active_rate }}">{{ active_rate }}%</meter>
+        </dd></div>
+        <div><dt><label for="ops-member-rate">可用家庭会员覆盖率</label></dt><dd>
+          {% set member_rate = (100 * overview.members / overview.active_families)|round(1) if overview.active_families else 0 %}
+          {{ member_rate }}% <meter id="ops-member-rate" max="100" value="{{ member_rate }}">{{ member_rate }}%</meter>
+        </dd></div>
+      </dl>
+    </section>
+{% if role == 'admin' %}
+<section class="card card--form" id="configuration"><h2>功能配置</h2>
+  <form method="post" action="{{ url_for('ops.configuration') }}" class="formgrid">{{ csrf_field() }}
+    <label class="field"><span>功能</span><select name="feature">{% for key, name in features.items() %}<option value="{{ key }}">{{ name }} · {{ '启用' if flags.get(key, true) else '暂停' }}</option>{% endfor %}</select></label>
+    <label class="field"><span>状态</span><select name="enabled"><option value="yes">启用</option><option value="no">暂停</option></select></label>
+    <label class="field"><span>分析访问方式（仅适用于家庭数据分析）</span><select name="access"><option value="">保留{{ '免费' if analysis_access == 'free' else '会员专享' }}</option><option value="membership">会员专享</option><option value="free">免费</option></select></label>
+    <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label><button class="btn btn--primary">保存</button>
+  </form>
+</section>
+{% endif %}
+{% if role in ('admin','support') %}
+<section class="card card--form" id="accounts"><h2>注册账号</h2>
+  <form method="get" action="{{ url_for('ops.home') }}#accounts" class="formgrid"><label class="field"><span>用户名或邮箱</span><input name="q" value="{{ request.args.get('q','') }}"></label><button class="btn btn--ghost">搜索</button></form>
+  {% for user in users %}
+  <details><summary>{{ user.username or '待完善' }} · {{ mask(user.phone) }} · {{ mask(user.email) }} · {{ '停用' if user.status == 'disabled' else ('待邮箱激活' if user.email_activation_pending else '可用') }}</summary>
+  {% if role == 'admin' %}
+  <form method="post" action="{{ url_for('ops.account_update', account_id=user._id) }}" class="subform">
+    {{ csrf_field() }}
+    <label class="field"><span>用户名</span><input name="username" value="{{ user.username or '' }}" required minlength="3" maxlength="40"></label>
+    <label class="field"><span>补充或更新手机号（留空保留）</span><input name="phone" type="tel" maxlength="40"></label>
+    <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label>
+    <button class="btn btn--primary" name="action" value="profile">保存资料</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('ops.account_update', account_id=user._id) }}" class="formgrid">{{ csrf_field() }}
+    <label class="field"><span>操作</span><select name="action"><option value="sessions">撤销会话</option><option value="disable">停用</option><option value="restore">恢复</option></select></label>
+    <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label><button class="btn btn--ghost">执行</button>
+  </form></details>
+  {% else %}<p class="ops-empty">暂无匹配账号。</p>
+  {% endfor %}
+</section>
+{% endif %}
+{% if role in ('admin','support','billing') %}
+<section class="card card--form" id="families"><h2>家庭清单</h2>
+  <div class="ops-table-scroll" tabindex="0" role="region" aria-label="家庭清单">
+  <table class="ops-table"><thead><tr><th scope="col">家庭</th><th scope="col">状态</th><th scope="col">账号绑定</th><th scope="col">创建时间</th><th scope="col">会员有效期</th><th scope="col">操作</th></tr></thead><tbody>
+  {% for family in families %}
+  <tr>
+    <th scope="row">{{ family_labels[family._id] }}<small>{{ family._id }}</small></th>
+    <td><span class="ops-status" data-status="{{ family.status or 'active' }}">{{ {'active':'有效', 'archived':'已归档', 'frozen':'已冻结'}.get(family.status, '有效') }}</span></td>
+    <td>{{ family.members|rejectattr('status','equalto','left')|list|length }}</td>
+    <td>{{ family.created_at|datetime or '—' }}</td>
+    <td>{{ membership_ends.get(family._id)|datetime or '—' }}</td>
+    <td><details><summary>管理</summary>
+    <p>创建账号 {{ family.created_by_account_id or '旧家庭' }}</p>
+    {% if role in ('admin','support') %}
+    <form method="post" action="{{ url_for('ops.family_update', family_id=family._id) }}" class="formgrid">{{ csrf_field() }}
+      <label class="field"><span>家庭状态</span><select name="status"><option value="active">有效</option><option value="frozen">冻结</option><option value="archived">归档</option></select></label>
+      <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label><button class="btn btn--ghost">更新状态</button>
+    </form>{% endif %}
+    {% if role == 'admin' %}
+    <form method="post" action="{{ url_for('ops.family_analysis', family_id=family._id) }}" class="formgrid">{{ csrf_field() }}
+      <label class="field"><span>此家庭的分析功能</span><select name="access"><option value="default" {% if family.analysis_policy == 'default' %}selected{% endif %}>遵循系统设置</option><option value="free" {% if family.analysis_policy == 'free' %}selected{% endif %}>免费开通</option><option value="disabled" {% if family.analysis_policy == 'disabled' %}selected{% endif %}>暂停</option></select></label>
+      <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label><button class="btn btn--ghost">保存权限</button>
+    </form>{% endif %}
+    {% if role in ('admin','billing') %}
+    <form method="post" action="{{ url_for('ops.grant', family_id=family._id) }}" class="formgrid">{{ csrf_field() }}
+      <label class="field"><span>天数</span><input name="days" type="number" min="1" max="3660" value="30"></label>
+      <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label>
+      <button class="btn btn--ghost" name="action" value="grant">手动发放权益</button>
+      <button class="btn btn--ghost" name="action" value="revoke">撤销手动权益</button>
+    </form>{% endif %}
+    </details></td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="ops-empty">暂无家庭。</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+{% if role in ('admin','billing') %}
+<section class="card card--form" id="membership"><h2>会员管理</h2>
+  <div class="ops-table-scroll" tabindex="0" role="region" aria-label="有效会员家庭">
+  <table class="ops-table"><thead><tr><th scope="col">有效会员家庭</th><th scope="col">权益到期时间</th></tr></thead><tbody>
+  {% for family_id, expires in membership_rows %}
+    <tr><th scope="row">{{ family_labels[family_id] }}<small>{{ family_id }}</small></th><td>{{ expires|datetime }}</td></tr>
+  {% else %}<tr><td colspan="2" class="ops-empty">暂无有效会员家庭。</td></tr>{% endfor %}
+  </tbody></table></div>
+  <h3>会员价格</h3>
+  <form method="post" action="{{ url_for('ops.price_create') }}" class="formgrid">{{ csrf_field() }}
+    <label class="field"><span>方案编号</span><input name="plan" required maxlength="24"></label>
+    <label class="field"><span>方案名称</span><input name="name" required maxlength="40"></label>
+    <label class="field"><span>有效天数</span><input name="days" type="number" min="1" max="3660" required></label>
+    <label class="field"><span>金额（分）</span><input name="amount" type="number" min="1" max="1000000" required></label>
+    <label class="field"><span>生效时间（服务器时区，留空立即生效）</span><input name="effective_at" type="datetime-local"></label>
+    <label class="field"><span>是否可购</span><select name="active"><option value="yes">上架</option><option value="no">下架</option></select></label>
+    <label class="field"><span>原因</span><input name="reason" required maxlength="200"></label><button class="btn btn--primary">发布价格版本</button>
+  </form>
+  <div class="ops-table-scroll" tabindex="0" role="region" aria-label="会员价格">
+  <table class="ops-table"><thead><tr><th scope="col">方案</th><th scope="col">有效天数</th><th scope="col">金额</th><th scope="col">生效时间</th><th scope="col">状态</th></tr></thead><tbody>
+  {% for price in prices %}
+    <tr><th scope="row">{{ price.name }}<small>{{ price.plan }}</small></th><td>{{ price.days }}</td><td>{{ amount(price.amount) }}</td><td>{{ price.effective_at|datetime }}</td><td>{{ '上架' if price.online else '下架' }}</td></tr>
+  {% else %}<tr><td colspan="5" class="ops-empty">暂无会员价格。</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+<section class="card card--form" id="refunds"><h2>整单退款</h2>
+  {% for refund in refunds %}
+  <details><summary>{{ refund.order_id }} · {{ amount(refund.amount) }} · {{ refund.status }}</summary><p>{{ refund.reason }}</p>
+  {% if refund.status in ('requested','processing') %}
+  <form method="post" action="{{ url_for('ops.refund_process', refund_id=refund._id) }}" class="formgrid">{{ csrf_field() }}
+    <label class="field"><span>处理说明</span><input name="reason" required maxlength="200"></label><button class="btn btn--ghost">提交或重试原退款单</button>
+  </form>{% endif %}</details>
+  {% else %}<p class="ops-empty">暂无退款记录。</p>
+  {% endfor %}
+</section>
+<section class="card card--form" id="payment-review"><h2>交易待核对</h2>
+  {% for item in payment_review %}<p>{{ '退款' if item.kind == 'refund' else '订单' }} {{ item.reference }} · {{ item.reason }} · {{ item.updated_at|datetime }}</p>
+  {% else %}<p>暂无待核对交易。</p>{% endfor %}
+</section>
+{% endif %}
+{% if role == 'admin' %}<section class="card card--form" id="audit"><h2>近期操作</h2>
+  <div class="ops-table-scroll" tabindex="0" role="region" aria-label="近期操作">
+  <table class="ops-table"><thead><tr><th scope="col">时间</th><th scope="col">操作人</th><th scope="col">操作</th><th scope="col">对象</th><th scope="col">原因</th></tr></thead><tbody>
+  {% for entry in audit_logs %}
+    <tr><td>{{ entry.created_at|datetime }}</td><td>{{ entry.actor }}</td><td>{{ entry.action }}</td><td>{{ entry.target }}</td><td>{{ entry.reason }}</td></tr>
+  {% else %}<tr><td colspan="5" class="ops-empty">暂无操作记录。</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>{% endif %}
+  </div>
+</div>
+{% endblock %}

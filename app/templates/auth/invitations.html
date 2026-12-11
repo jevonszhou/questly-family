@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}家庭邀请 · Questly{% endblock %}
+{% block content %}
+<a class="backlink" href="{{ url_for('parent.family') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 家庭成员</a>
+<h1>家庭邀请</h1>
+<section class="card card--form">
+  <p>邀请码有效期为 72 小时，每个码只能加入一次。请将生成的邀请码发送给你认识的家长。</p>
+  {% if code %}<p>请现在复制邀请码。<strong><code>{{ code }}</code></strong></p>{% endif %}
+  {% if can_invite %}
+  <form method="post">{{ csrf_field() }}<button class="btn btn--primary">生成一次性邀请码</button></form>
+  {% else %}<p>家庭邀请暂时停用。</p>{% endif %}
+  {% for invite in pending %}
+  <form method="post" action="{{ url_for('public.revoke_invitation', invite_id=invite._id) }}" class="formgrid">
+    {{ csrf_field() }}<span>{{ invite.issued_at|datetime }}签发，{{ invite.expires_at|datetime }}到期</span>
+    <button class="btn btn--ghost btn--sm">撤销</button>
+  </form>
+  {% endfor %}
+</section>
+<section class="card card--form">
+  <h2>离开家庭</h2>
+  <form method="post" action="{{ url_for('public.leave') }}" class="formgrid">
+    {{ csrf_field() }}
+    <label><input type="checkbox" name="confirm" value="yes" required> 我确认解绑并失去家庭访问权限。如果我是最后一位家长，家庭将归档，历史数据会保留。</label>
+    <button class="btn btn--danger">解绑家庭</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}加入家庭 · Questly{% endblock %}
+{% block body_class %}gate{% endblock %}
+{% block chrome %}{% endblock %}
+{% block content %}
+<div class="gate__wrap">
+  <a class="backlink" href="{{ url_for('public.who') }}">← 返回</a>
+  <section class="card card--form">
+    <h1>加入{{ invite_name }}</h1>
+    <p>确认后，你将以家长身份加入这个家庭。</p>
+    <form method="post" action="{{ url_for('public.join') }}" class="formgrid">
+      {{ csrf_field() }}
+      <input type="hidden" name="code" value="{{ code }}">
+      <label class="field"><span>你的称呼</span><input name="display_name" required maxlength="40"></label>
+      <label class="field"><span>家长 PIN（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required maxlength="6" autocomplete="new-password"></label>
+      <button name="confirm" value="yes" class="btn btn--primary">确认加入</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

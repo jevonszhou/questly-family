@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block body_class %}gate{% endblock %}
+{% block chrome %}{% endblock %}
+{% block content %}
+<div class="gate__wrap gate__wrap--narrow">
+  <div class="gate__logo">
+    <img class="brand__mark brand__mark--xl" src="{{ url_for('static', filename='icons/icon.svg') }}" width="76" height="76" alt="">
+    <h1 class="gate__title">{% block form_heading %}Questly{% endblock %}</h1>
+  </div>
+  <section class="card card--form">
+    {% block auth_form %}{% endblock %}
+  </section>
+</div>
+{% endblock %}

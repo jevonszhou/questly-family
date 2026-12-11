@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}设置登录账号 · Questly{% endblock %}
+{% block content %}
+<h1>设置登录账号</h1>
+<section class="card card--form">
+  <form id="account-setup" method="post" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--full"><span>账号名（自动生成，可稍后修改）</span><input name="username" readonly autocomplete="username" value="{{ username }}"></label>
+    {% if not phone or not email %}<p class="field--full">请补全华为未返回的联系方式。</p>{% endif %}
+    <label class="field field--grow"><span>手机号</span><input name="phone" type="tel" required maxlength="40" autocomplete="tel" value="{{ request.form.get('phone', phone) }}"></label>
+    <label class="field field--grow"><span>邮件地址</span><input name="email" type="email" required maxlength="254" autocomplete="email" value="{{ request.form.get('email', email) }}"></label>
+    <label class="field field--grow"><span>登录密码（至少 8 个字符）</span><input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+    <label class="field field--grow"><span>确认登录密码</span><input name="confirm_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+  </form>
+  <div class="subform">
+    <button type="submit" form="account-setup" class="btn btn--primary">保存并继续</button>
+    {% include 'partials/system_logout.html' %}
+  </div>
+</section>
+{% endblock %}

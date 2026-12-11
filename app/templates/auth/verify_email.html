@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}验证邮箱 · Questly{% endblock %}
+{% block content %}
+<h1>验证邮箱</h1>
+<form method="post" action="{{ url_for('identities.email_verify') }}" class="card card--form">
+  {{ csrf_field() }}<input type="hidden" name="challenge" value="{{ challenge }}"><input type="hidden" name="code" value="{{ code }}">
+  <button class="btn btn--primary">确认邮箱</button>
+</form>
+{% endblock %}

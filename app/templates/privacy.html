@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}{{ _('隐私政策') }} · {{ app_name }}{% endblock %}
+{% block content %}
+<a class="backlink" href="{{ url_for('parent.settings' if current_user and current_user.role == 'parent' else 'auth.parent_login') }}">
+  <span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> {{ _('设置') if current_user and current_user.role == 'parent' else _('登录') }}
+</a>
+<section class="card card--form">
+  <h1 class="card__title">{{ _('隐私政策') }}</h1>
+  <p>本政策适用于 Questly 的网页和应用内服务。</p>
+
+  <h2>账号与家庭资料</h2>
+  <p>Questly 使用用户名、手机号和邮箱完成注册、验证与登录。密码和成员 PIN 以哈希形式保存。使用第三方登录时，Questly 会接收授权范围内的账号标识和联系方式，用于登录或绑定账号。</p>
+  <p>Questly 保存家庭成员的称呼、头像、任务、积分和奖励等记录。家庭家长可查看并管理所属家庭的成员和活动。</p>
+
+  <h2>第三方服务</h2>
+  <p>注册和验证邮件由发信服务商投递。选择华为或微信登录、微信支付，或开启外部通知渠道时，对应服务会收到完成操作所需的信息。会员订单和退款记录用于支付核对及权益管理。</p>
+  <p>网页使用会话和语言偏好 Cookie，并通过 Google Fonts 加载字体。</p>
+
+  <h2>资料管理</h2>
+  <p>你可在「我的账号」修改资料、验证联系方式或解除第三方登录关联，也可通过「家庭邀请与解绑」离开家庭。最后一位家长解绑后，家庭归档并保留历史记录。</p>
+  {% if config.SUPPORT_EMAIL %}
+  <p>关于个人信息访问、更正或删除的请求，请联系
+    <a class="section__link" href="mailto:{{ config.SUPPORT_EMAIL }}">{{ config.SUPPORT_EMAIL }}</a>。</p>
+  {% endif %}
+</section>
+{% endblock %}
