@@ -104,8 +104,9 @@ def create_app(overrides=None):
     _register_context(app)
     _register_filters(app)
 
-    from .views import auth, billing, cloud, identities, kid, ops, parent, public, reports
+    from .views import api_v1, auth, billing, cloud, identities, kid, ops, parent, public, reports
 
+    app.register_blueprint(api_v1.bp)
     app.register_blueprint(public.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(cloud.bp)
@@ -144,6 +145,9 @@ def _register_security(app):
 
     @app.before_request
     def csrf_protect():
+        # API mutations never accept cookie identity. The blueprint checks device tokens.
+        if request.blueprint == "api_v1":
+            return None
         if request.endpoint in ("cloud.app_exchange", "billing.notify"):
             return None
         if request.method not in ("POST", "PUT", "PATCH", "DELETE"):

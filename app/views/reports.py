@@ -67,8 +67,6 @@ def invalid_report(error):
     message = "请检查筛选条件和日期范围。" if error.code == 400 else "记录过多，请缩小日期范围后重试。"
     if error.description == "请至少选择一列。":
         message = error.description
-    if request.endpoint == "reports.ledger":
-        return jsonify(error=message), error.code
     return Response(message, status=error.code, mimetype="text/plain")
 
 
@@ -345,17 +343,3 @@ def export_history():
         result = Response("\ufeff" + stream.getvalue(), content_type="text/csv; charset=utf-8")
     result.headers["Content-Disposition"] = f'attachment; filename="questly-{data["tab"]}.{fmt}"'
     return result
-
-
-@bp.get("/api/v1/ledger")
-def ledger():
-    if not g.user:
-        return jsonify(error="请先解锁家庭成员"), 401
-    if g.user["role"] not in ("kid", "parent"):
-        return jsonify(error="无权查看积分"), 403
-    own = g.user["_id"] if g.user["role"] == "kid" else None
-    if own and request.args.get("kid_id", str(own)) != str(own):
-        return jsonify(error="只能查看自己的积分"), 403
-    params = {**request.args.to_dict(), "tab": "ledger"}
-    data = _read(params, child_id=own)
-    return jsonify(items=data["rows"], fields=data["available"], next_cursor=data["cursor"], timezone=str(g.timezone))

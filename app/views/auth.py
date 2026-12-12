@@ -91,6 +91,21 @@ def password_matches(account):
     return 0 < len(password) <= 128 and check_password(account, password)
 
 
+def login_candidate(identity):
+    db = registry()
+    identity = identity.strip().lower()[:320]
+    phone = normalize_phone(identity)
+    if "@" in identity:
+        field = "email"
+    elif phone:
+        field, identity = "phone", phone
+    else:
+        field = "username"
+    if _rate_limited(db, "login", "", limit=30) or _rate_limited(db, "login-user", identity):
+        abort(429)
+    return db.accounts.find_one({field: identity})
+
+
 @bp.route("/login", methods=["GET", "POST"])
 def parent_login():
     if g.account:
@@ -98,18 +113,7 @@ def parent_login():
     if g.huawei_setup:
         return redirect(url_for("auth.account_setup"))
     if request.method == "POST":
-        db = registry()
-        identity = request.form.get("identity", "").strip().lower()[:320]
-        phone = normalize_phone(identity)
-        if "@" in identity:
-            field = "email"
-        elif phone:
-            field, identity = "phone", phone
-        else:
-            field = "username"
-        if _rate_limited(db, "login", "", limit=30) or _rate_limited(db, "login-user", identity):
-            abort(429)
-        account = db.accounts.find_one({field: identity})
+        account = login_candidate(request.form.get("identity", ""))
         if password_matches(account):
             if account.get("email_activation_pending") and account.get("status") != "disabled":
                 flash("请先打开邮件中的激活链接，或在此重新发送链接。", "error")

@@ -5,7 +5,7 @@ import secrets
 from datetime import timedelta
 
 from bson import ObjectId
-from flask import current_app, g, session
+from flask import current_app, g, request, session
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
 
@@ -309,6 +309,14 @@ def load_access():
     g.huawei_setup = None
     g.is_family_parent = False
     g.family_unavailable = False
+    if request.blueprint == "api_v1" and (request.method not in ("GET", "HEAD")
+                                          or "Authorization" in request.headers):
+        # Never fall back to a logged-in browser on an invalid device credential.
+        from .views.api_v1.devices import read_device
+        g.account_session = read_device()
+        if g.account_session:
+            resolve_access(registry())
+        return
     if setup_token := session.get("huawei_setup"):
         g.huawei_setup = registry().capabilities.find_one({
             "_id": token_key(setup_token), "kind": "huawei-setup", "expires_at": {"$gt": now()},
@@ -324,11 +332,19 @@ def load_access():
     })
     if not g.account_session or g.account_session.get("needs_confirmation"):
         return
+    resolve_access(root)
+
+
+def resolve_access(root):
     account_id = g.account_session["account_id"]
     g.account = root.accounts.find_one({"_id": account_id})
     if g.account and (not account_can_login(g.account) or
                       g.account.get("auth_version", 0) != g.account_session.get("account_auth_version", 0)):
-        end_account()
+        if g.account_session.get("kind") == "device":
+            root.account_sessions.delete_one({"_id": g.account_session["_id"]})
+            g.account_session = None
+        else:
+            end_account()
         g.account = None
         return
     if g.account:
@@ -349,6 +365,10 @@ def load_access():
         return
     if not root.families.find_one({"_id": member["family_id"], **OPEN_FAMILY}, {"_id": 1}):
         g.family_unavailable = True
+        return
+    if g.account_session.get("kind") == "device" and (
+            member.get("status") != "active" or member["family_id"] != g.account_session["family_id"]
+            or member["user_id"] != g.account_session["parent_id"]):
         return
     g.membership, g.family_id = member, member["family_id"]
     uid = g.account_session.get("uid")
