@@ -312,3 +312,15 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(other.quest_claims.find_one({"_id": claim})["status"], "pending")
         self.assertEqual(other.transactions.count_documents({}), 0)
         self.assertEqual(self.db.api_commands.count_documents({}), 0)
+
+    def test_cleared_family_binding_cannot_follow_a_reopened_family(self):
+        pair = self.unlock(self.parent)
+        # The operations console clears these bindings on family suspension.
+        self.root.account_sessions.update_many({"family_id": self.family}, {
+            "$unset": {"family_id": "", "uid": "", "auth_version": ""}})
+        self.call("GET", "session", pair["access_token"], status=403)
+        self.call("POST", "devices/refresh", pair["refresh_token"], status=403)
+        self.call("POST", f"parent/kids/{self.kid}/adjustments", pair["access_token"],
+                  {"delta": 1, "reason": "旧身份"}, "old-session", 403)
+        self.assertEqual(self.db.transactions.count_documents({}), 0)
+        self.call("DELETE", "devices/current", pair["access_token"], status=204)

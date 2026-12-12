@@ -368,8 +368,8 @@ def resolve_access(root):
         g.family_unavailable = True
         return
     if g.account_session.get("kind") == "device" and (
-            member.get("status") != "active" or member["family_id"] != g.account_session["family_id"]
-            or member["user_id"] != g.account_session["parent_id"]):
+            member.get("status") != "active" or member["family_id"] != g.account_session.get("family_id")
+            or member["user_id"] != g.account_session.get("parent_id")):
         return
     g.membership, g.family_id = member, member["family_id"]
     uid = g.account_session.get("uid")
