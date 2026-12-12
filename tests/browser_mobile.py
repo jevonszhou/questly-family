@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 import sys
-from threading import Thread
+from threading import Event, Thread
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server, WSGIRequestHandler
@@ -23,10 +23,30 @@ class Site:
         self.server = None
         self.writes = []
         self.update = False
+        self.install_probe = False
+        self.standalone = Event()
+
+        @case.app.after_request
+        def inspect_window(response):
+            from flask import request
+            if self.install_probe and request.path == "/parent/" and response.mimetype == "text/html":
+                # Only the synthetic test page reports its actual display mode.
+                response.set_data(response.get_data() + b"""<script>
+                  addEventListener("load", () => {
+                    if (matchMedia("(display-mode: standalone)").matches &&
+                        document.querySelector(".q-overview") && document.querySelector(".parent-dock")) {
+                      fetch("/test-standalone");
+                    }
+                  });
+                </script>""")
+            return response
 
         @case.app.before_request
         def trace_actions():
             from flask import request
+            if self.install_probe and request.path == "/test-standalone":
+                self.standalone.set()
+                return "", 204
             if self.update and request.path == "/service-worker.js" and case.app.config["PWA_ENABLED"]:
                 worker = Path(case.app.static_folder, "service-worker.js").read_text(encoding="utf8")
                 return case.app.response_class(worker.replace("questly-static-v", "questly-static-test-v"),
@@ -221,10 +241,12 @@ def check_install(browser, site):
     document = site.origin + "/parent/settings"
     cdp.send("PWA.install", dict(app, installUrlOrBundleUrl=document))
     try:
+        site.install_probe = True
         target = cdp.send("PWA.launch", app)
-        info = cdp.send("Target.getTargetInfo", target)["targetInfo"]
-        assert info["type"] == "page" and info["targetId"] == target["targetId"]
+        assert site.standalone.wait(10), cdp.send("Target.getTargetInfo", target)
+        print("Verified installed standalone family dashboard", flush=True)
     finally:
+        site.install_probe = False
         cdp.send("PWA.uninstall", app)
         cdp.detach()
 

@@ -209,7 +209,8 @@ def _register_context(app):
                                     "reports.export_history", "parent.create_quest", "parent.create_reward",
                                     "parent.update_reward", "parent.add_kid", "parent.update_kid",
                                     "parent.update_parent_access", "parent.kid_pet", "parent.pet_rules",
-                                    "kid.customize_companion", "kid.set_goal")
+                                    "kid.customize_companion", "kid.set_goal", "kid.choose_theme",
+                                    "parent.settings", "parent.layout")
         if request.method != "POST" or request.endpoint not in protected or not g.get("user"):
             return None
         sent = request.form.get("_member_scope", "").encode()

@@ -223,6 +223,23 @@ class ReviewTests(unittest.TestCase):
         self.db.stock_usage.find_one.return_value = {"used": 2}
         self.db.pets.find_one.return_value.update(_id=ObjectId(), kid_id=self.kid["_id"])
 
+    def test_stale_settings_and_language_changes(self):
+        self.catalog_fixture()
+        page = self.client.get("/parent/settings").get_data(as_text=True)
+        fields = self.form_tokens(page)
+        self.client.set_cookie("questly_locale", "en")
+        self.assertEqual(self.client.get("/session/status", headers={
+            "X-Questly-Scope": fields["_member_scope"]}).status_code, 409)
+        self.client.delete_cookie("questly_locale")
+        self.family = ObjectId()
+        self.assertEqual(self.client.post("/parent/settings", data=dict(fields, family_name="旧家庭")).status_code, 409)
+        self.assertEqual(self.client.post("/parent/layout", data=dict(fields, layout="modern")).status_code, 409)
+        self.db.family_settings.update_one.assert_not_called()
+        self.user = self.kid
+        kid_fields = self.form_tokens(self.client.get("/me/theme").get_data(as_text=True))
+        self.user = dict(self.kid, _id=ObjectId())
+        self.assertEqual(self.client.post("/me/theme", data=kid_fields).status_code, 409)
+
     def test_scope_poll_and_pilot_rollback(self):
         self.catalog_fixture()
         def dashboard():
@@ -345,10 +362,8 @@ class ReviewTests(unittest.TestCase):
 
     def test_return_to_classic_layout(self):
         self.dashboard_fixture()
-        self.client.get("/parent/")
-        with self.client.session_transaction() as session:
-            token = session["_csrf"]
-        response = self.client.post("/parent/layout", data={"_csrf": token, "layout": "classic"},
+        fields = self.form_tokens(self.client.get("/parent/").get_data(as_text=True))
+        response = self.client.post("/parent/layout", data=dict(fields, layout="classic"),
                                     follow_redirects=True)
         self.assertIn("体验新版", response.get_data(as_text=True))
         self.assertNotIn("q-overview", response.get_data(as_text=True))
