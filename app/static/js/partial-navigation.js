@@ -66,14 +66,14 @@
     }
     showBadge(approvals, payload.nav.approvals);
     showBadge(unread, payload.nav.unread);
-    unread.closest(".bell").classList.toggle("has-new", payload.nav.unread > 0);
+    unread?.closest(".bell")?.classList.toggle("has-new", payload.nav.unread > 0);
     if (points && points.dataset.count !== String(payload.nav.points)) {
       points.dataset.count = String(payload.nav.points);
       points.textContent = points.dataset.count;
     }
     if (menu?.getAttribute("aria-expanded") === "true") menu.click();
     main.dispatchEvent(new CustomEvent("questly:content", {
-      bubbles: true, detail: { celebrate: payload.celebrate }
+      bubbles: true, detail: { celebrate: payload.celebrate, nav: payload.nav }
     }));
 
     const position = positions.get(entry);
@@ -265,12 +265,15 @@
       if (![200, 409, 422].includes(response.status) || payload?.schema !== formSchema
           || typeof payload.location !== "string") throw new Error("Unexpected form response");
       const destination = new URL(payload.location, location.origin);
+      if (response.status === 409) {
+        location.replace("/");
+        return;
+      }
       if (destination.origin !== location.origin || !routes.has(destination.pathname)) {
         throw new Error("Unexpected form destination");
       }
-      if (response.status === 409) {
-        location.replace(destination.href);
-        return;
+      if (destination.href !== current.href) {
+        history.replaceState({ ...history.state, questlyEntry: entry }, "", destination);
       }
       await navigate(destination, null, true);
     } catch {
@@ -285,9 +288,9 @@
 
   window.addEventListener("pagehide", event => {
     pending?.abort();
-    if (event.persisted) document.documentElement.classList.add("questly-revalidating");
+    if (event.persisted && submitting) needsRefresh = true;
   });
   window.addEventListener("pageshow", event => {
-    if (event.persisted) location.reload();
+    if (event.persisted && needsRefresh) location.replace(location.href);
   });
 })();

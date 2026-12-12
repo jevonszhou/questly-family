@@ -92,6 +92,69 @@ def check_worker(browser, site):
     site.case.app.config["PWA_ENABLED"] = True
 
 
+def check_session(browser, site, channel, width):
+    case = site.case
+    print(f"Checking {channel} at {width}px, history and drafts", flush=True)
+    case.app.config.update(PARTIAL_NAVIGATION=channel, KID_PARTIAL_NAVIGATION=channel)
+    case.user = case.kid
+    case.kid["points"] = 80
+    context = context_for(browser, viewport={"width": width, "height": 800},
+                          service_workers="block", reduced_motion="reduce",
+                          user_agent="QuestlyHarmony QuestlyHuaweiEmbed" if channel == "harmony" else "Chrome")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(site.origin + "/me/")
+    if channel == "harmony":
+        expect(page.locator('link[rel="manifest"]')).to_have_count(0)
+    expect(page.locator("main[data-partial-scope]")).to_have_count(1)
+    page.evaluate("window.samePage = true")
+    note = page.locator("[name=submit_note]").first
+    buy = page.locator("form .btn--buy").first
+    page.locator('.tabbar a[href="/me/shop"]').click()
+    expect(buy).to_be_visible()
+    for command, target in (("back", note), ("forward", buy), ("back", note)):
+        page.evaluate(f"history.{command}()")
+        expect(target).to_be_visible()
+    assert page.evaluate("window.samePage")
+    note.fill("读完第一章")
+    context.set_offline(True)
+    panel = page.locator("[data-connection]")
+    expect(panel).to_be_visible()
+    expect(note).not_to_be_visible()
+    note.evaluate("input => input.form.requestSubmit()")
+    case.kid["points"] = 90
+    context.set_offline(False)
+    expect(panel).not_to_be_visible()
+    expect(note).to_have_value("读完第一章")
+    expect(page.locator("[data-navigation-points]")).to_have_text("90")
+    expect(page.locator("[data-new-records]")).to_be_visible()
+    print("Checking uncertain write and GET-only retry", flush=True)
+    attempts = []
+    def abort_submission(route):
+        attempts.append(route.request.method)
+        route.abort()
+
+    page.route("**/me/quests/*/done", abort_submission)
+    note.evaluate("input => input.form.requestSubmit()")
+    retry = page.locator("[data-navigation-retry]")
+    expect(retry).to_be_visible()
+    note.evaluate("input => input.form.requestSubmit()")
+    retry.click()
+    expect(note).to_have_value("")
+    assert attempts == ["POST"] and not site.writes
+    print("Checking cross-tab identity change", flush=True)
+    case.user = case.parent
+    other = context.new_page()
+    other.goto(site.origin + "/parent/")
+    page.bring_to_front()
+    expect(page.locator(".q-overview")).to_be_visible()
+    expect(note).to_have_count(0)
+    assert not errors, errors
+    context.close()
+    case.kid["points"] = 80
+
+
 def run():
     case = ReviewTests()
     site = None
@@ -104,6 +167,8 @@ def run():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome")
             check_worker(browser, site)
+            check_session(browser, site, "web", 360)
+            check_session(browser, site, "harmony", 390)
             browser.close()
     finally:
         if site:

@@ -1,3 +1,4 @@
+from hmac import compare_digest, digest
 import os
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -172,6 +173,30 @@ def favicon():
         "favicon-32.png",
         mimetype="image/png",
     )
+
+
+@bp.get("/session/status")
+def session_status():
+    """A lightweight foreground check. Never disclose a different member's counters."""
+    from ..models import pending_count
+    from ..notify import unread_count
+    from .partial import member_scope
+
+    if not g.user or not g.account_session:
+        return jsonify(locked=True), 401
+    supplied = request.headers.get("X-Questly-Scope", "").encode()
+    if not compare_digest(supplied, member_scope().encode()):
+        return jsonify(locked=True), 409
+    db = get_db()
+    parent = g.user["role"] == "parent"
+    query = {} if parent else {"kid_id": g.user["_id"]}
+    # Only the fingerprint leaves the server. It also catches two offsetting changes.
+    recent = [(collection.find_one(query, {"_id": 1}, sort=[("_id", -1)]) or {}).get("_id")
+              for collection in (db.transactions, db.quest_claims, db.redemptions, db.pet_events)]
+    version = digest(supplied, repr(recent).encode(), "sha256").hex()
+    return jsonify(approvals=pending_count(db) if parent else 0,
+                   unread=unread_count(db, g.user["_id"]),
+                   points=None if parent else int(g.user.get("points", 0)), revision=version)
 
 
 @bp.get("/healthz")

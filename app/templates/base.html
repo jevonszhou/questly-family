@@ -19,7 +19,7 @@
   {% if config.PWA_ENABLED and not harmony_client %}
   <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
   {% endif %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile.css', v='1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile.css', v='2') }}">
 
   {# Installed to a home screen, iOS runs this full-bleed: the CSS pads for
      the status bar with env(safe-area-inset-top). #}
@@ -29,6 +29,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body data-client="{{ 'harmony' if harmony_client else 'web' }}" data-pwa="{{ 'on' if config.PWA_ENABLED else 'off' }}"
+      {% if page_scope %}data-page-scope="{{ page_scope }}" data-count-approvals="{{ approvals_waiting }}" data-count-unread="{{ unread_news }}" data-wallet-points="{{ current_user.points if current_user.role == 'kid' else '' }}"{% endif %}
       {% if modern and current_user %}data-family-layout="{{ current_user.role }}"{% endif %}class="{% block body_class %}{% endblock %}"
       {% if current_user and current_user.role == 'kid' %}data-theme="{{ current_user.theme or 'grape' }}"{% endif %}>
   <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -52,6 +53,18 @@
 
   {% block bottomnav %}{% endblock %}
 
+  {% if page_scope %}
+  <section data-connection hidden role="status" aria-live="polite">
+    <div><strong data-connection-title></strong><p data-connection-text></p>
+      <button type="button" data-connection-retry class="btn btn--primary">重新连接</button>
+      <a href="/" data-connection-home>返回首页</a>
+    </div>
+  </section>
+  <aside data-new-records hidden role="status">
+    <span>家庭记录已更新</span>
+    <button type="button" class="btn btn--sm btn--ghost" data-load-records>刷新记录</button>
+  </aside>
+  {% endif %}
   <aside class="mobile-update" hidden data-update role="status">
     <span>新版已就绪，请先完成当前操作。</span>
     <button class="btn btn--sm btn--primary" type="button" data-apply-update>更新并刷新</button>
@@ -62,7 +75,8 @@
 
   <script src="{{ url_for('static', filename='js/pwa.js', v='1') }}" defer></script>
   <script src="{{ url_for('static', filename='js/app.js', v='5') }}" defer></script>
-  {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='2') }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/session-watch.js', v='1') }}" defer></script>
+  {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='3') }}" defer></script>{% endif %}
   {% if modern and current_user %}<script src="{{ url_for('static', filename='js/family.js', v='3') }}" defer></script>{% endif %}
   {% block scripts %}{% endblock %}
 </body>

@@ -1,6 +1,8 @@
+{% if layout_choice %}
 <form method="post" action="{{ url_for('parent.layout') }}">
   {{ csrf_field() }}
   <button type="submit" class="btn btn--sm btn--ghost" name="layout" value="{{ 'classic' if modern else 'modern' }}">
     {{ _('返回经典版') if modern else _('体验新版') }}
   </button>
 </form>
+{% endif %}

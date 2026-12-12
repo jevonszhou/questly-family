@@ -9,7 +9,7 @@
   </div>
   <nav class="q-tabs" aria-label="查看孩子">
     {% for child in kids %}
-      <a href="{{ url_for('parent.dashboard', kid_id=child._id, days=period) }}"
+      <a href="{{ url_for('parent.dashboard', kid_id=child._id, days=period) }}"{% if pilot_scope %} data-partial-link="parent.dashboard"{% endif %}
          {% if child._id == kid._id %}aria-current="true"{% endif %}>
          {{ child.avatar }} {{ child.name }}
       </a>
@@ -68,7 +68,7 @@
       {% if trend %}
         <div class="q-heading"><h2>积分趋势</h2>
           <nav class="q-tabs" aria-label="统计周期">{% for n in [7, 30] %}
-            <a href="{{ url_for('parent.dashboard', kid_id=kid._id, days=n) }}" {% if period == n %}aria-current="true"{% endif %}>{{ n }} 天</a>
+            <a href="{{ url_for('parent.dashboard', kid_id=kid._id, days=n) }}"{% if pilot_scope %} data-partial-link="parent.dashboard"{% endif %} {% if period == n %}aria-current="true"{% endif %}>{{ n }} 天</a>
           {% endfor %}</nav>
         </div>
         <a href="{{ url_for('billing.analysis', kid_id=kid._id, days=period) }}">收支明细与对账 →</a>

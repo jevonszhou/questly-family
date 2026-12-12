@@ -2,7 +2,7 @@
 
 from hmac import compare_digest, digest
 
-from flask import current_app, g, jsonify, redirect, render_template, request
+from flask import current_app, g, jsonify, redirect, render_template, request, session
 
 
 PARENT_PAGES = ("parent.dashboard", "parent.quests", "parent.rewards", "parent.approvals")
@@ -13,9 +13,27 @@ MAIN_SCHEMA = "main-v1"
 FORM_SCHEMA = "form-v1"
 
 
+def pilot_family():
+    raw = current_app.config["QUESTLY_PILOT_FAMILIES"].strip()
+    return not raw or str(g.get("family_id")) in {v.strip() for v in raw.split(",")}
+
+
+def allow_layout_choice():
+    return pilot_family() and current_app.config["QUESTLY_UI"] in ("classic", "modern")
+
+
+def modern_layout():
+    if not allow_layout_choice():
+        return False
+    family = str(g.get("family_id"))
+    if session.get("layout_family") == family and "family_layout" in session:
+        return session["family_layout"] == "modern"
+    return current_app.config["QUESTLY_UI"] == "modern"
+
+
 def _channel_enabled(setting):
     channel = "harmony" if "QuestlyHarmony" in request.user_agent.string else "web"
-    return current_app.config[setting] in (channel, "all")
+    return pilot_family() and current_app.config[setting] in (channel, "all")
 
 
 def navigation_enabled():
@@ -31,7 +49,10 @@ def _form_requested():
 
 def member_scope():
     """Bind an open page to the unlocked member, family, session and language."""
-    identity = f'{g.account_session["_id"]}:{g.family_id}:{g.user["_id"]}:{g.locale}'
+    identity = repr((g.account_session["_id"], g.family_id, g.user["_id"], g.locale,
+                     g.user.get("auth_version", 0), g.user["role"], g.user.get("theme"),
+                     (g.get("membership") or {}).get("role"), g.get("is_family_parent"),
+                     str(g.get("timezone")), modern_layout(), allow_layout_choice()))
     return digest(current_app.secret_key.encode(), identity.encode(), "sha256").hex()
 
 

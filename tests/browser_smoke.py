@@ -20,7 +20,8 @@ def run():
             if target.hostname != "questly.test" or route.request.method != "GET":
                 route.abort()
                 return
-            response = case.client.get(target.path, query_string=target.query)
+            response = case.client.get(target.path, query_string=target.query, headers={
+                "X-Questly-Scope": route.request.headers.get("x-questly-scope", "")})
             try:
                 response.direct_passthrough = False
                 route.fulfill(status=response.status_code, content_type=response.content_type,

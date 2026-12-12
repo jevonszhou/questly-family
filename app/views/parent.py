@@ -1,5 +1,5 @@
 from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
-                   request, url_for, current_app, session)
+                   request, url_for, session)
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
 from ..i18n import LANGUAGES
@@ -22,7 +22,8 @@ from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
 from ..notify import (CHANNELS, channel_summary, compose, deliver, events_for, fanout,
                       mark_all_read, notify, notify_many, recent, signal_groups, valid_parent_channel)
 from .helpers import as_int, check_goal_reached, parent_required, safe_next, local_now
-from .partial import form_result, form_unavailable, render_navigation_page, vary_navigation
+from .partial import (allow_layout_choice, form_result, form_unavailable, modern_layout,
+                      render_navigation_page, vary_navigation)
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
 from ..version import RELEASE_NOTES, __version__
@@ -41,7 +42,7 @@ QUICK_AWARDS = [10, 25, 50, 100]
 def dashboard():
     db = get_db()
     kids = list_kids(db)
-    if session.get("family_layout", current_app.config["QUESTLY_UI"]) == "modern":
+    if modern_layout():
         selected = request.args.get("kid_id")
         kid = next((k for k in kids if str(k["_id"]) == selected), None)
         if selected and not kid:
@@ -71,9 +72,12 @@ def dashboard():
 @bp.post("/layout")
 @parent_required
 def layout():
+    if not allow_layout_choice():
+        abort(403)
     choice = request.form.get("layout")
     if choice not in ("classic", "modern"):
         abort(400)
+    session["layout_family"] = str(g.family_id)
     session["family_layout"] = choice
     return redirect(url_for("parent.dashboard"))
 

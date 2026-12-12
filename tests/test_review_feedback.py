@@ -28,7 +28,7 @@ class ReviewTests(unittest.TestCase):
             g.is_family_parent = self.user == self.parent
 
         for target in ("app.get_db", "app.views.parent.get_db", "app.views.kid.get_db",
-                       "app.views.reports.get_db", "app.views.billing.get_db"):
+                       "app.views.reports.get_db", "app.views.billing.get_db", "app.views.public.get_db"):
             self.enterContext(patch(target, return_value=self.db))
         self.db.family_settings.find_one.return_value = {"family_name": "小禾之家"}
         self.db.notifications.count_documents.return_value = 0
@@ -133,6 +133,8 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.client.post(url, data=fields).status_code, 413)
         self.member_role = "parent"
         self.assertEqual(self.client.get("/parent/data?tab=audit").status_code, 403)
+        self.assertEqual(self.client.post(url, data=fields).status_code, 409)
+        fields.update(self.form_tokens(self.client.get("/parent/history").get_data(as_text=True)))
         self.assertEqual(self.client.post(url, data=fields).status_code, 403)
         self.assertEqual(self.db.audit_logs.insert_one.call_count, 1)
         with patch("app.views.reports.billing.analysis_allowed", return_value=False):
@@ -220,6 +222,42 @@ class ReviewTests(unittest.TestCase):
         self.db.rewards.find.return_value.sort.return_value.__iter__.return_value = [reward]
         self.db.stock_usage.find_one.return_value = {"used": 2}
         self.db.pets.find_one.return_value.update(_id=ObjectId(), kid_id=self.kid["_id"])
+
+    def test_scope_poll_and_pilot_rollback(self):
+        self.catalog_fixture()
+        def dashboard():
+            return self.client.get("/parent/").get_data(as_text=True)
+
+        def status(html):
+            token = self.form_tokens(html)["_member_scope"]
+            return self.client.get("/session/status", headers={"X-Questly-Scope": token})
+
+        page = dashboard()
+        self.assertIn("data-partial-scope", page)
+        result = status(page)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("no-store", result.headers["Cache-Control"])
+        self.assertEqual(result.json["approvals"], 1)
+        self.assertIsNone(result.json["points"])
+        self.assertEqual(set(result.json), {"unread", "approvals", "points", "revision"})
+        self.assertEqual(self.client.get("/session/status").status_code, 409)
+        self.user = self.kid
+        self.assertEqual(status(page).status_code, 409)
+        self.assertEqual(status(page).json, {"locked": True})
+        kid_page = self.client.get("/me/").get_data(as_text=True)
+        self.assertEqual(status(kid_page).json["points"], 80)
+        self.assertEqual(status(kid_page).json["approvals"], 0)
+
+        self.user = self.parent
+        self.app.config["QUESTLY_PILOT_FAMILIES"] = str(ObjectId())
+        self.assertNotIn("data-partial-scope", dashboard())
+        self.assertNotIn("data-family-layout", dashboard())
+        self.assertEqual(status(page).status_code, 409)
+        self.app.config["QUESTLY_PILOT_FAMILIES"] += ", " + str(self.family)
+        self.assertIn("data-family-layout", dashboard())
+        self.app.config["QUESTLY_UI"] = "classic_only"
+        self.assertNotIn("data-family-layout", dashboard())
+        self.assertIn("data-partial-scope", dashboard())
 
     def test_catalog_and_child_progress_across_layouts(self):
         self.catalog_fixture()

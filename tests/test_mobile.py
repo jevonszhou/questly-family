@@ -13,6 +13,11 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(self.app.extensions["mongo_client"].close)
         self.client = self.app.test_client()
 
+    def test_guest_status_is_locked(self):
+        result = self.client.get("/session/status")
+        self.assertEqual(result.status_code, 401)
+        self.assertEqual(result.json, {"locked": True})
+
     def test_public_worker_assets_and_manifest(self):
         static = Path(self.app.static_folder)
         manifest = json.loads((static / "manifest.webmanifest").read_text(encoding="utf8"))

@@ -1,11 +1,11 @@
 /* Only immutable public files belong here. Bump the cache on asset changes. */
-const CACHE_NAME = "questly-static-v27";
+const CACHE_NAME = "questly-static-v28";
 const OFFLINE = "/static/offline.html";
 const STATIC_ASSETS = [
   OFFLINE, "/static/css/style.css?v=20", "/static/css/family.css?v=2",
   "/static/css/history.css?v=3", "/static/css/partial-navigation.css?v=2",
-  "/static/css/mobile.css?v=1", "/static/js/pwa.js?v=1", "/static/js/app.js?v=5",
-  "/static/js/family.js?v=3", "/static/js/partial-navigation.js?v=2",
+  "/static/css/mobile.css?v=2", "/static/js/pwa.js?v=1", "/static/js/app.js?v=5",
+  "/static/js/family.js?v=3", "/static/js/partial-navigation.js?v=3", "/static/js/session-watch.js?v=1",
   "/static/icons/meadow.webp", "/static/manifest.webmanifest", "/static/icons/icon.svg",
   "/static/icons/icon-192.png", "/static/icons/icon-512.png", "/static/icons/icon-maskable-512.png",
   "/static/icons/apple-touch-icon.png", "/static/icons/favicon-32.png"
