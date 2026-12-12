@@ -36,6 +36,8 @@ class Site:
                     if (matchMedia("(display-mode: standalone)").matches &&
                         document.querySelector(".q-overview") && document.querySelector(".parent-dock")) {
                       fetch("/test-standalone");
+                    } else {
+                      fetch("/test-display-mode?browser=" + matchMedia("(display-mode: browser)").matches);
                     }
                   });
                 </script>""")
@@ -44,6 +46,9 @@ class Site:
         @case.app.before_request
         def trace_actions():
             from flask import request
+            if self.install_probe and request.path == "/test-display-mode":
+                print("Unexpected app display mode", request.args.get("browser"), flush=True)
+                return "", 204
             if self.install_probe and request.path == "/test-standalone":
                 self.standalone.set()
                 return "", 204
@@ -241,6 +246,7 @@ def check_install(browser, site):
     document = site.origin + "/parent/settings"
     cdp.send("PWA.install", dict(app, installUrlOrBundleUrl=document))
     try:
+        cdp.send("PWA.changeAppUserSettings", dict(app, displayMode="standalone"))
         site.install_probe = True
         target = cdp.send("PWA.launch", app)
         assert site.standalone.wait(10), cdp.send("Target.getTargetInfo", target)
@@ -266,9 +272,14 @@ def run():
             for width in (360, 390, 768, 1280):
                 for channel in ("web", "harmony"):
                     check_session(browser, site, channel, width)
-            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted":
-                check_install(browser, site)
             browser.close()
+            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted":
+                # Exercise a real desktop window under Xvfb instead of headless tab presentation.
+                desktop = playwright.chromium.launch(channel="chrome", headless=False)
+                try:
+                    check_install(desktop, site)
+                finally:
+                    desktop.close()
     finally:
         if site:
             site.stop()
