@@ -36,6 +36,7 @@ def prepare_registry(db):
     db.capabilities.create_index("expires_at", expireAfterSeconds=0)
     db.auth_attempts.create_index("expires_at", expireAfterSeconds=0)
     db.account_sessions.create_index("expires_at", expireAfterSeconds=0)
+    db.account_sessions.create_index([("account_id", 1), ("kind", 1), ("issued_at", -1)])
 
 
 def account_can_login(account):

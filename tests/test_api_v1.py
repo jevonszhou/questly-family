@@ -259,3 +259,19 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.get(web, path).json["items"], self.call("GET", "ledger", token).json["items"])
         self.assertEqual(self.get(web, "/api/v1/pet-events").json["items"],
                          self.call("GET", "pet-events", token).json["items"])
+
+    def test_remote_device_revocation_is_scoped_to_parent_account(self):
+        owner = self.unlock(self.parent)["access_token"]
+        child = self.unlock(self.kid)
+        self.call("GET", "devices", child["access_token"], status=403)
+        listed = self.call("GET", "devices", owner).json["items"]
+        self.assertEqual(len(listed), 2)
+        lost = next(row for row in listed if not row["current"])
+        self.assertEqual(set(lost), {"id", "name", "current", "issued_at", "expires_at"})
+        url = "devices/" + lost["id"]
+        self.call("DELETE", url, child["access_token"], status=403)
+        self.call("DELETE", "devices/" + str(ObjectId()), owner, status=404)
+        self.call("DELETE", url, owner, status=204)
+        self.call("GET", "session", child["access_token"], status=401)
+        self.call("POST", "devices/refresh", child["refresh_token"], status=401)
+        self.assertEqual(len(self.call("GET", "devices", owner).json["items"]), 1)

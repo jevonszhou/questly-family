@@ -3,6 +3,7 @@ import re
 import secrets
 from datetime import timedelta
 
+from bson import ObjectId
 from flask import abort, g, jsonify, request
 
 from ...db import get_db, registry
@@ -46,6 +47,7 @@ def rotate(initial=None, member=None):
                   uid=member["_id"] if member else None, auth_version=member.get("auth_version", 0) if member else None)
     sessions = registry().account_sessions
     if initial:
+        fields.update(device_id=ObjectId(), issued_at=stamp)
         fields.update(_id="device:" + secrets.token_hex(16), kind="device", expires_at=stamp + timedelta(days=30))
         sessions.insert_one(fields)
         record = fields
@@ -65,7 +67,8 @@ def rotate(initial=None, member=None):
 
 @bp.post("/devices/login")
 def login():
-    data = payload("identity", "password")
+    data = payload("identity", "password", "device_name")
+    label = string(data, "device_name", 48, optional=True) or "移动设备"
     account = login_candidate(string(data, "identity", 320))
     if not check_password(account, string(data, "password", 128, strip=False)) or not profile_ready(account):
         abort(401, "账号或密码错误，或账号尚未完成设置。")
@@ -77,7 +80,8 @@ def login():
     if not member or member.get("status") != "active" or not root.families.find_one(
             {"_id": member["family_id"], **OPEN_FAMILY}):
         abort(403, "请先在网页端完成家庭设置。")
-    return rotate({"account_id": account["_id"], "account_auth_version": account.get("auth_version", 0),
+    return rotate({"device_name": label, "account_id": account["_id"],
+                   "account_auth_version": account.get("auth_version", 0),
                    "family_id": member["family_id"], "parent_id": member["user_id"]})
 
 
@@ -131,6 +135,8 @@ def session_info():
             actions.append("pending")
             if device:
                 actions.extend(["adjustments", "claim-decision", "redemption-decision"])
+                if g.is_family_parent:
+                    actions.append("devices")
             if reports.can_analyze():
                 actions.append("analysis")
                 if device and g.membership["role"] == "owner":
@@ -139,3 +145,32 @@ def session_info():
             actions.extend(["steps", "claims", "redemptions"])
         info["actions"] = actions
     return jsonify(info)
+
+
+def own_devices():
+    if not g.user:
+        abort(401)
+    if not g.is_family_parent or g.user["role"] != "parent":
+        abort(403)
+    return {"kind": "device", "account_id": g.account["_id"], "family_id": g.family_id,
+            "parent_id": g.membership["user_id"], "expires_at": {"$gt": now()},
+            "account_auth_version": g.account.get("auth_version", 0)}
+
+
+@bp.get("/devices")
+def devices():
+    rows = registry().account_sessions.find(own_devices(), {
+        "device_id": 1, "device_name": 1, "issued_at": 1, "expires_at": 1}).sort("issued_at", -1)
+    return jsonify(items=[{"id": str(row["device_id"]), "name": row["device_name"],
+                           "current": row["_id"] == g.account_session["_id"],
+                           "issued_at": row["issued_at"].isoformat(), "expires_at": row["expires_at"].isoformat()}
+                          for row in rows if row.get("device_id")])
+
+
+@bp.delete("/devices/<device_id>")
+def revoke_other(device_id):
+    query = own_devices()
+    target = oid(device_id)
+    if not target or not registry().account_sessions.delete_one(dict(query, device_id=target)).deleted_count:
+        abort(404)
+    return "", 204
