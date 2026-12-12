@@ -216,7 +216,10 @@ def check_install(browser, site):
     print("Checking Chrome PWA installation and app window", flush=True)
     cdp = browser.new_browser_cdp_session()
     app = {"manifestId": site.origin + "/"}
-    cdp.send("PWA.install", dict(app, installUrlOrBundleUrl=site.origin + "/"))
+    # The manifest ID and launch path are stable. The root redirects by role,
+    # so the install URL must be a document that directly serves the manifest link.
+    document = site.origin + "/parent/settings"
+    cdp.send("PWA.install", dict(app, installUrlOrBundleUrl=document))
     try:
         target = cdp.send("PWA.launch", app)
         info = cdp.send("Target.getTargetInfo", target)["targetInfo"]
