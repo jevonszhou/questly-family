@@ -327,3 +327,28 @@
     })(started);
   }
 })();
+
+document.addEventListener("input", event => {
+  const form = event.target.closest("[data-wallet]");
+  if (!form || event.target.name !== "amount") return;
+  const balance = Number(form.dataset.wallet);
+  const amount = event.target.valueAsNumber;
+  const valid = event.target.validity.valid && Number.isInteger(amount);
+  form.querySelector(".wallet-preview").textContent = valid
+    ? "加分后 " + (balance + amount) + " 分 · " +
+      (amount > balance ? "可用积分不足，无法扣分" : "扣分后 " + (balance - amount) + " 分")
+    : "当前余额 " + balance + " 分";
+});
+document.addEventListener("submit", event => {
+  const form = event.target;
+  if (!form.matches("[data-wallet]") || event.submitter?.name === "amount") return;
+  const amount = form.querySelector('input[name="amount"]').valueAsNumber;
+  const delta = event.submitter?.name === "negate" ? -amount : amount;
+  const after = Number(form.dataset.wallet) + delta;
+  if (!Number.isInteger(amount) || amount < 1 || after < 0) {
+    form.querySelector(".wallet-preview").textContent = after < 0 ? "可用积分不足" : "请输入积分数";
+    event.preventDefault();
+  } else if (!window.confirm(form.dataset.owner + " 变动 " + delta + " 分，预计余额 " + after + " 分。确认记账？")) {
+    event.preventDefault();
+  }
+});

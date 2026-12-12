@@ -27,7 +27,7 @@ class ReviewTests(unittest.TestCase):
             g.is_family_parent = self.user == self.parent
 
         for target in ("app.get_db", "app.views.parent.get_db", "app.views.kid.get_db",
-                       "app.views.reports.get_db"):
+                       "app.views.reports.get_db", "app.views.billing.get_db"):
             self.enterContext(patch(target, return_value=self.db))
         self.db.family_settings.find_one.return_value = {"family_name": "小禾之家"}
         self.db.notifications.count_documents.return_value = 0
@@ -220,6 +220,19 @@ class ReviewTests(unittest.TestCase):
         html = self.client.get("/parent/family").get_data(as_text=True)
         self.assertNotIn('value="restore"', html)
         self.assertEqual(self.client.post(url, data=dict(self.form_tokens(html), action="restore")).status_code, 403)
+
+    def test_analysis_boundaries_and_unbalanced_accounts(self):
+        from app.queries.statements import reconcile
+        data = reconcile([dict(_id=1, name="甲", points=5), dict(_id=2, name="乙", points=5)],
+                         [{"_id": {"kid": 1, "bucket": "net"}, "amount": 10}])
+        self.assertEqual(data["discrepancies"], 2)
+        self.catalog_fixture()
+        url = "/membership/analysis"
+        self.assertIn("暂无已审申请", self.client.get(url).get_data(as_text=True))
+        self.assertEqual(self.client.get(url + "?kid_id=" + str(ObjectId())).status_code, 404)
+        self.assertEqual(self.client.get(url + "?start=2020-01-01&end=2021-12-31").status_code, 400)
+        self.user = self.kid
+        self.assertEqual(self.client.get(url).status_code, 403)
 
     def test_dashboard_has_full_and_partial_fallback_and_checks_membership(self):
         self.dashboard_fixture()

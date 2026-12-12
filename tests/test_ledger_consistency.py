@@ -134,3 +134,25 @@ class ConcurrentClaims(unittest.TestCase):
             self.assertEqual(sum(bool(r) for r in pool.map(approve, ["甲", "乙"])), 1)
         self.assertEqual(self.db.transactions.count_documents({}), 1)
         self.assertEqual(self.db.users.find_one({"_id": self.kid})["points"], 10)
+
+    def test_statement_respects_family_midnight_and_prior_period_refund(self):
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        from app.queries.statements import statement
+        day = datetime(2026, 12, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
+        for minutes, amount, kind in [(-20, 80, "parent_award"), (-1, -30, "redeem"),
+                                      (0, 10, "quest"), (1, 30, "refund"), (1440, -5, "parent_deduct")]:
+            self.db.transactions.insert_one({"kid_id": self.kid, "kind": kind, "delta": amount,
+                                             "created_at": day + timedelta(minutes=minutes)})
+        self.db.users.update_one({"_id": self.kid}, {"$set": {"points": 85}})
+        for seq, (period, status) in enumerate([("2026-12-11", "approved"), ("2026-12-12", "pending"),
+                                                ("2026-W50", "approved"), ("once", "rejected")]):
+            self.db.quest_claims.insert_one({"kid_id": self.kid, "quest_id": self.quest, "seq": seq,
+                                             "period": period, "created_at": day, "status": status})
+        data = statement(self.db, self.kid, day, day)
+        self.assertEqual([data["balances"][k] for k in ("opening", "net", "closing", "discrepancies")],
+                         [50, 40, 90, 0])
+        self.assertEqual(data["totals"]["net_cost"], -30)
+        self.assertEqual(data["totals"]["earned"], 10)
+        self.assertEqual(data["pass_rate"], 50)
+        self.assertEqual(data["claims"]["pending"], 1)

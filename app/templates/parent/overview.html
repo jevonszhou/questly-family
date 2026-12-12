@@ -71,6 +71,7 @@
             <a href="{{ url_for('parent.dashboard', kid_id=kid._id, days=n) }}" {% if period == n %}aria-current="true"{% endif %}>{{ n }} 天</a>
           {% endfor %}</nav>
         </div>
+        <a href="{{ url_for('billing.analysis', kid_id=kid._id, days=period) }}">收支明细与对账 →</a>
         <p>获得 <b>+{{ trend.earned }}</b>　支出 {{ trend.spent }}　退款 {{ trend.refund }}</p>
         <div class="q-bars" aria-label="每日获得积分">
           {% for day in trend.days %}

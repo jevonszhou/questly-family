@@ -138,8 +138,13 @@ def kid_detail(kid_id):
     if not kid or kid["role"] != "kid":
         flash("找不到这个孩子。", "error")
         return redirect(url_for("parent.dashboard"))
+    allowed = g.is_family_parent and billing.analysis_allowed(g.family_id, billing.entitlement_end(g.family_id))
+    summary = None
+    if allowed:
+        from ..queries.dashboard import trend
+        summary = trend(db, kid["_id"], local_now(), 30)
     return render_template(
-        "parent/kid_detail.html",
+        "parent/kid_detail.html", summary=summary,
         kid=kid,
         quick=QUICK_AWARDS,
         history=history_for(db, kid["_id"], limit=60),

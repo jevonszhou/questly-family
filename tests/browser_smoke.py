@@ -37,7 +37,7 @@ def run():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
                 page.route("**/*", serve)
-                for path in ("/parent/", "/parent/history", "/parent/quests", "/parent/rewards",
+                for path in ("/parent/", "/parent/history", "/membership/analysis", f"/parent/kid/{case.kid['_id']}", "/parent/quests", "/parent/rewards",
                              "/parent/family", "/parent/pet-rules", f"/parent/kid/{case.kid['_id']}/pet",
                              "/me/", "/me/shop", "/me/stuff", "/me/pet"):
                     print(f"Checking {path} at {width}px", flush=True)
@@ -53,6 +53,8 @@ def run():
                         page.locator('[data-adjust="plus"]').click()
                         expect(page.locator(".q-dialog output")).to_contain_text("剩余 90 分")
                         page.keyboard.press("Escape")
+                    elif path == "/membership/analysis":
+                        expect(page.locator(".report-metrics")).to_have_count(2)
                     elif path == "/parent/history":
                         expect(page.locator(".report-table")).to_be_visible()
                         expect(page.locator(".report-table")).to_contain_text("家长扣分")

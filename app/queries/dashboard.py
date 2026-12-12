@@ -5,12 +5,12 @@ from ..models import annotate_rewards, history_for, quests_for_kid
 from ..services.pets import active_pet
 
 
-def trend(db, kid_id, local_now, days):
+def trend(db, kid_id, local_now, days, *, session=None):
     """Use family calendar days. A refund is never an earned point."""
     start = local_now.date() - timedelta(days=days - 1)
     end = local_now.date() + timedelta(days=1)
     rows = {(start + timedelta(days=i)).isoformat():
-            {"earned": 0, "spent": 0, "refund": 0} for i in range(days)}
+            {"earned": 0, "spent": 0, "refund": 0, "net": 0} for i in range(days)}
     query = {"created_at": {"$gte": datetime.combine(start, time.min, local_now.tzinfo),
                             "$lt": datetime.combine(end, time.min, local_now.tzinfo)}}
     if kid_id is not None:
@@ -19,15 +19,29 @@ def trend(db, kid_id, local_now, days):
                              "timezone": str(local_now.tzinfo)}}
     pipeline = [
         {"$match": query},
-        {"$group": {"_id": {"date": day, "kind": "$kind", "credit": {"$gt": ["$delta", 0]}},
+        {"$group": {"_id": {"date": day, "kind": "$kind",
+                             "source": "$source_type", "credit": {"$gt": ["$delta", 0]}},
                     "amount": {"$sum": "$delta"}}},
     ]
-    for item in db.transactions.aggregate(pipeline):
+    breakdown = dict(quest=0, award=0, deduct=0, redeem=0, refund=0, other=0)
+    kinds = {"parent_award": "award", "award": "award", "parent_deduct": "deduct",
+             "deduct": "deduct", "quest": "quest", "redeem": "redeem", "refund": "refund"}
+    for item in db.transactions.aggregate(pipeline, session=session):
         key = item["_id"]
         amount = item["amount"]
-        field = "refund" if key.get("kind") == "refund" else ("earned" if amount > 0 else "spent")
-        rows[key["date"]][field] += abs(amount)
+        category = "other" if key.get("source") == "initial" else kinds.get(key.get("kind"), "other")
+        breakdown[category] += amount
+        row = rows[key["date"]]
+        row["net"] += amount
+        if category == "refund":
+            row["refund"] += amount
+        elif category in ("quest", "award") and amount > 0:
+            row["earned"] += amount
+        elif amount < 0:
+            row["spent"] += abs(amount)
     totals = {k: sum(row[k] for row in rows.values()) for k in ("earned", "spent", "refund")}
+    totals["breakdown"] = breakdown
+    totals["net_cost"] = -breakdown["redeem"] - breakdown["refund"]
     highest = max(1, *(row["earned"] for row in rows.values()))
     totals["days"] = [{"date": d, **row, "height": round(100 * row["earned"] / highest)}
                       for d, row in rows.items()]

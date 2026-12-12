@@ -51,7 +51,7 @@
   <canvas id="confetti" aria-hidden="true"></canvas>
   {% if celebrate %}<div class="toast-pop" data-celebrate>{{ celebrate }}</div>{% endif %}
 
-  <script src="{{ url_for('static', filename='js/app.js', v='3') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='4') }}" defer></script>
   {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='2') }}" defer></script>{% endif %}
   {% if modern and current_user %}<script src="{{ url_for('static', filename='js/family.js', v='3') }}" defer></script>{% endif %}
   {% block scripts %}{% endblock %}

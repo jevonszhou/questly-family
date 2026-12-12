@@ -1,14 +1,58 @@
 {% extends 'base.html' %}
-{% block title %}家庭数据分析 · Questly{% endblock %}
+{% block title %}家庭数据分析 · {{ family_name }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/history.css', v='2') }}">{% endblock %}
 {% block content %}
-<a class="backlink" href="{{ url_for('billing.membership') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 家庭会员</a>
-<h1>家庭数据分析</h1>
-<section class="card card--form">
-  <p>{{ start }} 至 {{ today }}（家庭时区）</p>
-  <p>获得积分 {{ totals.earned }}</p><p>扣分与兑换支出 {{ totals.spent }}</p>
-  <p>兑换退款 {{ totals.refund }}</p><p>净变动 {{ totals.earned + totals.refund - totals.spent }}</p>
-  <p>通过审批的任务 {{ quests }}</p>
-  {% if pass_rate is not none %}<p>任务申报通过率 {{ pass_rate }}%</p>{% endif %}
-  <p>通过审批的兑换 {{ rewards }}</p>
+<section class="card history-report">
+  <h1>家庭数据分析</h1>
+  <nav aria-label="快速选择日期">
+    {% for days in (7,30,90) %}<a href="{{ url_for('billing.analysis', kid_id=selected or '', days=days) }}">近 {{ days }} 天</a>{% endfor %}
+    <a href="{{ url_for('reports.history', kid_id=selected or '', start=start, end=end) }}">查看区间流水 →</a>
+  </nav>
+  <form method="get">
+    <label>孩子<select name="kid_id"><option value="">全部孩子</option>
+    {% for child in kids %}<option value="{{ child._id }}" {{ 'selected' if selected == child._id }}>{{ child.name }}{{ '（已停用）' if child.status == 'inactive' }}</option>{% endfor %}
+    </select></label>
+    <label>开始日期<input type="date" required name="start" max="{{ today }}" value="{{ start }}"></label>
+    <label>结束日期<input type="date" required name="end" max="{{ today }}" value="{{ end }}"></label>
+    <button class="btn btn--primary">分析</button>
+  </form>
+  <p>{{ start }} 至 {{ end }} · 家庭时区（{{ timezone }}）</p>
+  <div class="report-metrics">
+    {% for label, value in [('期初余额',balances.opening),('本期净变动',balances.net),('期末余额',balances.closing),('净兑换支出',totals.net_cost)] %}
+      <div>{{ label }}<strong>{{ value }}</strong></div>
+    {% endfor %}
+  </div>
+  <h2>积分对账</h2>
+  {% if balances.discrepancies %}<p role="alert">有 {{ balances.discrepancies }} 个账户存在差额，请核对期初记录和历史流水。</p>
+  {% else %}<p>全部账户账实相符。期初余额加本期净变动等于期末余额。</p>{% endif %}
+  <div class="report-table" tabindex="0"><table>
+    <thead><tr><th>孩子</th><th>期初余额</th><th>本期净变动</th><th>期末余额</th><th>差额</th></tr></thead>
+    <tbody>{% for r in balances.rows %}<tr>
+      <td><a href="{{ url_for('reports.history', kid_id=r.kid_id, start=start, end=end) }}">{{ r.name }}</a></td>
+      <td>{{ r.opening }}</td><td>{{ r.net|signed }}</td><td>{{ r.closing }}</td><td>{{ r.difference }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <p>期初按此前流水累计，期末由当前余额扣除期后变动倒推。差额为期末减去期初与本期净变动之和。</p>
+  <h2>积分来源与去向</h2>
+  <div class="report-metrics">
+    {% for key,label in [('quest','任务所得'),('award','家长奖励'),('deduct','家长扣分'),('redeem','兑换扣款'),('refund','兑换退款'),('other','初始及其他调整')] %}
+      <div>{{ label }}<strong>{{ totals.breakdown[key]|signed }}</strong></div>
+    {% endfor %}
+  </div>
+  <p>退款不计入所得。历史初始积分没有独立标记时，沿用原流水类型。</p>
+  <h2>任务与奖励</h2>
+  <p>已通过 {{ claims.approved }} 次 · 已退回 {{ claims.rejected }} 次 · 待审核 {{ claims.pending }} 次</p>
+  <p>{% if pass_rate is not none %}任务通过率 {{ pass_rate }}%（仅计已审申请）{% else %}暂无已审申请{% endif %} · 本期实际交付 {{ delivered }} 件</p>
+  <p>日任务按申请日，周任务按与所选日期相交的完整自然周，一次性任务按提交日。积分按入账时间统计。</p>
+  <details open><summary>每日积分变化</summary>
+    <div class="report-table" tabindex="0"><table>
+      <thead><tr><th>日期</th><th>获得</th><th>支出</th><th>退款</th><th>净变动</th></tr></thead>
+      <tbody>{% for day in totals.days|reverse %}<tr>
+        <td><a href="{{ url_for('reports.history', kid_id=selected or '', start=day.date, end=day.date) }}">{{ day.date }}</a></td>
+        <td><meter min="0" max="100" value="{{ day.height }}"></meter> {{ day.earned }}</td>
+        <td>{{ day.spent }}</td><td>{{ day.refund }}</td><td>{{ day.net|signed }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
 </section>
 {% endblock %}

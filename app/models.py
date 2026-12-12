@@ -176,7 +176,7 @@ def create_kid(db, name, avatar, color, pin=None, points=0, actor=None):
     ensure_pet(db, kid)
     if int(points or 0) > 0:
         adjust_points(db, kid_id, int(points), "初始积分", actor,
-                      kind="parent_award")
+                      kind="parent_award", source_type="initial")
     return kid_id
 
 

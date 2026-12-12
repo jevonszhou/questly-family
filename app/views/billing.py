@@ -2,12 +2,12 @@
 
 import io
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .. import billing
-from ..queries.dashboard import trend
+from ..queries.statements import statement
 from ..db import get_db, registry
 from ..identities import verified_recently
 from ..models import now, oid
@@ -147,12 +147,22 @@ def analysis():
         abort(403)
     db = get_db()
     today = now().astimezone(g.timezone).date()
-    start = today - timedelta(days=29)
-    period = {"created_at": {"$gte": datetime.combine(start, time.min, tzinfo=g.timezone)}}
-    totals = trend(db, None, now().astimezone(g.timezone), 30)
-    quests = db.quest_claims.count_documents({**period, "status": "approved"})
-    reviewed = db.quest_claims.count_documents({**period, "status": {"$in": ["approved", "rejected"]}})
-    return render_template("billing/analysis.html", totals=totals,
-                           start=start.isoformat(), today=today.isoformat(), quests=quests,
-                           pass_rate=round(100 * quests / reviewed) if reviewed else None,
-                           rewards=db.redemptions.count_documents({**period, "status": "approved"}))
+    try:
+        end = date.fromisoformat(request.args.get("end") or today.isoformat())
+        days = int(request.args.get("days", "30"))
+        if days not in (7, 30, 90):
+            raise ValueError
+        start = date.fromisoformat(request.args["start"]) if request.args.get("start") else end - timedelta(days=days-1)
+        if end > today or not 0 <= (end - start).days < 366 or start.year < 1970:
+            raise ValueError
+    except (ValueError, OverflowError):
+        return Response("请选择不晚于今天、跨度不超过 366 天的有效日期。", 400, mimetype="text/plain")
+    kid_id = oid(request.args["kid_id"]) if request.args.get("kid_id") else None
+    if request.args.get("kid_id") and not kid_id:
+        abort(404)
+    data = statement(db, kid_id, datetime.combine(start, time.min, g.timezone),
+                     datetime.combine(end, time.min, g.timezone))
+    if data is None:
+        abort(404)
+    return render_template("billing/analysis.html", **data, selected=kid_id, timezone=g.timezone,
+                           start=start.isoformat(), end=end.isoformat(), today=today.isoformat())
