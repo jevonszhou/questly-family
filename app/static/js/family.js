@@ -22,7 +22,7 @@
       preview(form);
       modal.showModal();
     }
-    const cancel = event.target.closest(".q-dialog [data-dismiss]");
+    const cancel = event.target.closest(".q-dialog [data-close-adjustment]");
     if (cancel) cancel.closest("dialog").close();
   });
   document.addEventListener("input", event => {

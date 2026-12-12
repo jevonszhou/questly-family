@@ -31,12 +31,12 @@ def run():
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome")
-            for width in (375, 768, 1366):
+            for width in (360, 390, 768, 1280):
                 page = browser.new_page(viewport={"width": width, "height": 840},
                                         service_workers="block")
                 page.set_default_timeout(5000)
                 errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
                 page.route("**/*", serve)
                 for path in ("/parent/", "/parent/history", "/me/"):
                     print(f"Checking {path} at {width}px", flush=True)
@@ -48,7 +48,7 @@ def run():
                         expect(page.locator(".q-dialog output")).to_contain_text("剩余 70 分")
                         page.locator('.q-dialog [name="amount"]').fill("81")
                         expect(page.locator('.q-dialog button[type="submit"]')).to_be_disabled()
-                        page.locator("[data-dismiss]").click()
+                        page.locator("[data-close-adjustment]").click()
                         page.locator('[data-adjust="plus"]').click()
                         expect(page.locator(".q-dialog output")).to_contain_text("剩余 90 分")
                         page.keyboard.press("Escape")
