@@ -1,0 +1,17 @@
+name: Questly integration tests
+on:
+  push:
+    branches: [codex/questly-family-upgrade]
+permissions:
+  contents: read
+jobs:
+  replica-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker compose -f compose.test.yml run --build --rm tests
+      - if: always()
+        run: docker compose -f compose.test.yml down -v
