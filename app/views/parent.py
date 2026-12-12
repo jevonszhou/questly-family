@@ -109,7 +109,7 @@ def kid_detail(kid_id):
     db = get_db()
     kid = get_user(db, kid_id)
     if not kid or kid["role"] != "kid":
-        flash("Couldn't find that child.", "error")
+        flash("找不到这个孩子。", "error")
         return redirect(url_for("parent.dashboard"))
     return render_template(
         "parent/kid_detail.html",
@@ -270,7 +270,9 @@ def decide_redemption_route(redemption_id):
     destination = safe_next(url_for("parent.approvals"))
     if unavailable := form_unavailable(destination):
         return unavailable
-    approve = request.form.get("decision") == "approve"
+    if request.form.get("decision") not in ("approve", "reject"):
+        abort(400)
+    approve = request.form["decision"] == "approve"
     red = decide_redemption(get_db(), redemption_id, approve, g.user)
     if not red:
         flash("此申请已处理。", "warn")
@@ -294,8 +296,11 @@ def decide_claim_route(claim_id):
     destination = safe_next(url_for("parent.approvals"))
     if unavailable := form_unavailable(destination):
         return unavailable
-    approve = request.form.get("decision") == "approve"
-    claim = decide_quest_claim(get_db(), claim_id, approve, g.user)
+    if request.form.get("decision") not in ("approve", "reject"):
+        abort(400)
+    approve = request.form["decision"] == "approve"
+    claim = decide_quest_claim(get_db(), claim_id, approve, g.user,
+                               review_note=request.form.get("review_note", ""))
     if not claim:
         flash("此申请已处理。", "warn")
     elif approve:
@@ -368,10 +373,10 @@ def create_reward():
     doc.update(_stock_fields(request.form))
     db.rewards.insert_one(doc)
     notify_many(db, list_kids(db), "shop_new",
-                f"{doc['emoji']} New in the shop: {title}",
-                compose(f"Costs {doc['cost']} points",
+                f"{doc['emoji']} 商城新奖励：{title}",
+                compose(f"需要 {doc['cost']} 积分",
                         doc.get("description"),
-                        stock_label(doc) and f"Available: {stock_label(doc)}"))
+                        stock_label(doc) and f"库存：{stock_label(doc)}"))
     flash(f"已将「{title}」添加到奖励商城。", "success")
     return redirect(url_for("parent.rewards"))
 
@@ -382,21 +387,20 @@ def update_reward(reward_id):
     db = get_db()
     reward = get_reward(db, reward_id)
     if not reward:
-        flash("Couldn't find that reward.", "error")
+        flash("找不到这个奖励。", "error")
         return redirect(url_for("parent.rewards"))
 
     action = request.form.get("action")
     if action == "toggle":
         db.rewards.update_one({"_id": reward["_id"]},
                               {"$set": {"active": not reward.get("active", True)}})
-        flash(f"'{reward['title']}' is now "
-              f"{'hidden from' if reward.get('active') else 'back in'} the shop.", "info")
+        flash(f"「{reward['title']}」已{'下架' if reward.get('active') else '上架'}。", "info")
     elif action == "delete":
         db.rewards.delete_one({"_id": reward["_id"]})
         # Don't leave anyone saving up for something that no longer exists.
         db.users.update_many({"goal_reward_id": reward["_id"]},
                              {"$set": {"goal_reward_id": None}})
-        flash(f"Removed '{reward['title']}'.", "info")
+        flash(f"已删除「{reward['title']}」。", "info")
     else:
         changes = {
             "title": request.form.get("title", reward["title"]).strip()[:80] or reward["title"],
@@ -406,7 +410,7 @@ def update_reward(reward_id):
         }
         changes.update(_stock_fields(request.form, reward))
         db.rewards.update_one({"_id": reward["_id"]}, {"$set": changes})
-        flash(f"Updated '{reward['title']}'.", "success")
+        flash(f"已更新「{reward['title']}」。", "success")
     return redirect(url_for("parent.rewards"))
 
 
@@ -546,7 +550,7 @@ def update_kid(kid_id):
     db = get_db()
     kid = get_user(db, kid_id)
     if not kid or kid["role"] != "kid":
-        flash("Couldn't find that child.", "error")
+        flash("找不到这个孩子。", "error")
         return redirect(url_for("parent.family"))
 
     action = request.form.get("action")

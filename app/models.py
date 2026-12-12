@@ -533,14 +533,15 @@ def quest_progress(db, quest, kid, key):
     return set((doc or {}).get("done", []))
 
 
-def toggle_subtask(db, quest, kid, key, subtask_id):
+def toggle_subtask(db, quest, kid, key, subtask_id, *, completed=None):
     """Tick or untick one step. Returns the resulting set of ticked ids."""
     valid = {t["id"] for t in quest.get("subtasks", [])}
     if subtask_id not in valid:
         return quest_progress(db, quest, kid, key)
 
-    done = quest_progress(db, quest, kid, key)
-    op = "$pull" if subtask_id in done else "$addToSet"
+    if completed is None:  # Previously rendered forms had no target state.
+        completed = subtask_id not in quest_progress(db, quest, kid, key)
+    op = "$addToSet" if completed else "$pull"
     db.quest_progress.update_one(
         {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key},
         {op: {"done": subtask_id}, "$set": {"updated_at": now()}},
@@ -618,9 +619,9 @@ def _quest_all_done(quest, limit):
     return f"这个任务{per}最多可完成 {limit} 次。"
 
 
-def decide_quest_claim(db, claim_id, approve, actor):
+def decide_quest_claim(db, claim_id, approve, actor, review_note=""):
     from .services.quests import decide_quest_claim as apply
-    return apply(db, claim_id, approve, actor)
+    return apply(db, claim_id, approve, actor, review_note)
 
 
 def pending_claims(db):

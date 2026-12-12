@@ -1,12 +1,8 @@
-<div class="decide">
-  <form method="post" action="{{ url_for('parent.decide_claim_route', claim_id=c._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
-    {{ csrf_field() }}
-    <input type="hidden" name="next" value="{{ request.path }}">
-    <button class="btn btn--go btn--sm" type="submit" name="decision" value="approve" data-confirm="确认批准此任务并发放积分及宠物 HP？">批准</button>
-  </form>
-  <form method="post" action="{{ url_for('parent.decide_claim_route', claim_id=c._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
-    {{ csrf_field() }}
-    <input type="hidden" name="next" value="{{ request.path }}">
-    <button class="btn btn--ghost btn--sm" type="submit" name="decision" value="reject" data-confirm="确认退回此任务申请？">退回</button>
-  </form>
-</div>
+<form class="decide claim-decision" method="post" action="{{ url_for('parent.decide_claim_route', claim_id=c._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+  {{ csrf_field() }}
+  <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+  {% if c.submit_note %}<p class="claim-message">完成说明 · {{ c.submit_note }}</p>{% endif %}
+  <label class="claim-note">审核意见<input name="review_note" maxlength="240" placeholder="选填，孩子可以看到"></label>
+  <button class="btn btn--go btn--sm" type="submit" name="decision" value="approve" data-confirm="确认给{{ c.kid_name }}发放 {{ c.points }} 积分？">通过并发分</button>
+  <button class="btn btn--ghost btn--sm" type="submit" name="decision" value="reject" data-confirm="确认退回任务申请？">退回修改</button>
+</form>

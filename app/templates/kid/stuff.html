@@ -21,6 +21,24 @@
 </div>
 
 <section class="section">
+  <div class="section__head"><h2>我的任务申请</h2></div>
+  <div class="card feed">
+    {% for c in claims %}
+      <div class="feed__row">
+        <span class="feed__emoji">{{ c.quest_emoji }}</span>
+        <div class="feed__text">
+          <p>{{ c.quest_title }}</p>
+          <span class="feed__when">{{ c.created_at | datetime }} · {{ c.points }} 积分</span>
+          {% if c.submit_note %}<p>我的说明 · {{ c.submit_note }}</p>{% endif %}
+          {% if c.review_note %}<p>家长回复 · {{ c.review_note }}</p>{% endif %}
+        </div>
+        <span>{{ {'pending':'待审核','approved':'已通过','rejected':'已退回'}.get(c.status, '待确认') }}</span>
+      </div>
+    {% else %}<p class="empty">还没有任务申请。</p>{% endfor %}
+  </div>
+</section>
+
+<section class="section">
   <div class="section__head"><h2>我的奖励兑换</h2></div>
   <div class="card feed">
     {% for r in redemptions %}
@@ -32,7 +50,7 @@
         </div>
         <span class="stamp stamp--{{ 'done' if r.status == 'approved' else ('wait' if r.status == 'pending' else 'out') }}">
           {%- if r.status == 'approved' -%}已交付
-          {%- elif r.status == 'pending' -%}待审批
+          {%- elif r.status == 'pending' -%}待交付
           {%- else -%}已退款{%- endif -%}
         </span>
       </div>

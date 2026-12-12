@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError
 from .points import apply_points_in_session
 
 
-def decide_quest_claim(db, claim_id, approve, actor):
+def decide_quest_claim(db, claim_id, approve, actor, review_note=""):
     try:
         claim_oid = claim_id if isinstance(claim_id, ObjectId) else ObjectId(str(claim_id))
     except (InvalidId, TypeError):
@@ -22,6 +22,7 @@ def decide_quest_claim(db, claim_id, approve, actor):
         claim = db.quest_claims.find_one_and_update(
             {"_id": claim_oid, "status": "pending"},
             {"$set": {"status": "approved" if approve else "rejected",
+                      "review_note": review_note.strip()[:240],
                       "decided_at": stamp, "decided_by": actor.get("name"),
                       "decided_by_id": actor.get("_id")}},
             return_document=ReturnDocument.AFTER, session=session)

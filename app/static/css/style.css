@@ -1446,3 +1446,16 @@ p.field--full { flex: 1 1 100%; margin: 0; }
   .language-picker select { max-width: 8rem; }
   .kidhead__row { gap: 6px; }
 }
+
+/* Task notes sit with their decision so a reply cannot target a different row. */
+.claim-note { display: grid; gap: 4px; font-size: .875rem; margin-bottom: 6px; }
+.claim-note input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px; font: inherit; }
+.claim-message { flex-basis: 100%; overflow-wrap: anywhere; }
+.claim-decision { flex: 0 1 19rem; min-width: 0; align-items: center; }
+.claim-decision .claim-note { flex-basis: 100%; }
+.feed__row:has(.claim-decision) { flex-wrap: wrap; }
+.feed__row:has(.claim-decision) .feed__text { min-width: min(11rem, 70%); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .claim-decision, .quest form:has(.claim-note) { flex-basis: 100%; }
+  .claim-note input { font-size: 1rem; }
+}

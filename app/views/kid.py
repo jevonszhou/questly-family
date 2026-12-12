@@ -111,20 +111,19 @@ def finish_quest(quest_id):
         return form_result(destination, accepted=False)
 
     claim, error = claim_quest(db, quest, g.user, local_now(),
-                           request.form.get("idempotency_key"))
+                               request.form.get("idempotency_key"),
+                               note=request.form.get("submit_note", ""))
     if error:
         flash(error, "warn")
     elif not claim.get("replayed"):
         notify_many(
             db, list_parents(db), "approval_waiting",
-            f"{quest.get('emoji', '')} {g.user['name']} finished {quest['title']}".strip(),
-            compose(
-                f"Quest: {quest['title']} ({quest.get('repeat', 'daily')})",
-                f"Worth {quest['points']} points",
-                f"{g.user['name']} has {g.user.get('points', 0)} points right now",
-                "Approve it in Questly to pay out.",
-            ))
-        session["celebrate"] = f"Nice one! {quest['points']} points on the way once it's checked."
+            f"{quest.get('emoji', '')} {g.user['name']} 申请完成「{quest['title']}」".strip(),
+            compose(f"任务：{claim['quest_title']}",
+                    f"通过后获得 {claim['points']} 积分",
+                    claim.get("submit_note"),
+                    "请在审核中心处理。"))
+        session["celebrate"] = f"任务已提交！家长通过后可获得 {claim['points']} 积分。"
     return form_result(destination, accepted=not error)
 
 
@@ -180,7 +179,12 @@ def tick_step(quest_id, subtask_id):
         return redirect(url_for("kid.home"))
 
     key = period_key(quest.get("repeat", "daily"), local_now())
-    toggle_subtask(db, quest, g.user, key, subtask_id)
+    completed = request.form.get("completed")
+    if completed not in (None, "0", "1") or request.form.get("period", key) != key:
+        flash("任务周期已变化，请重新确认进度。", "warn")
+        return redirect(url_for("kid.home"))
+    toggle_subtask(db, quest, g.user, key, subtask_id,
+                   completed=None if completed is None else completed == "1")
     return redirect(url_for("kid.home") + f"#quest-{quest['_id']}")
 
 
@@ -201,6 +205,8 @@ def stuff():
         "kid/stuff.html",
         kid=g.user,
         history=history_for(db, g.user["_id"], limit=100),
+        claims=list(db.quest_claims.find({"kid_id": g.user["_id"]})
+                    .sort([("created_at", -1), ("_id", -1)]).limit(50)),
         redemptions=redemptions_for(db, g.user["_id"], limit=50),
     )
 

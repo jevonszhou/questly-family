@@ -64,7 +64,7 @@
       <div class="feed__row">
         <span class="feed__emoji">{{ r.reward_emoji }}</span>
         <div class="feed__text">
-          <p><strong>{{ r.kid_name }}</strong> bought {{ r.reward_title }}</p>
+          <p><strong>{{ r.kid_name }}</strong> 兑换了 {{ r.reward_title }}</p>
           <span class="feed__when">{{ r.created_at | ago }} &middot; {{ r.cost }} &#11088;</span>
         </div>
         {% include 'parent/_decide_redemption.html' %}
@@ -74,7 +74,7 @@
       <div class="feed__row">
         <span class="feed__emoji">{{ c.quest_emoji }}</span>
         <div class="feed__text">
-          <p><strong>{{ c.kid_name }}</strong> finished {{ c.quest_title }}</p>
+          <p><strong>{{ c.kid_name }}</strong> 申请完成 {{ c.quest_title }}</p>
           <span class="feed__when">{{ c.created_at | ago }} &middot; +{{ c.points }} &#11088;</span>
         </div>
         {% include 'parent/_decide_claim.html' %}
