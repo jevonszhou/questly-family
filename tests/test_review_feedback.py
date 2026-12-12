@@ -159,6 +159,68 @@ class ReviewTests(unittest.TestCase):
         self.db.quest_claims.find.return_value.sort.return_value.limit.return_value = [self.claim]
         self.db.quest_claims.count_documents.return_value = 1
 
+    def catalog_fixture(self):
+        self.dashboard_fixture(allowed=True)
+        self.sample_history()
+        self.kid.update(avatar="🐯", color="#127653", pin_hash="set", lifetime_points=120)
+        self.db.users.find_one.return_value = self.kid
+        self.db.users.find.return_value.sort.return_value = [self.kid]
+        self.enterContext(patch("app.views.parent.list_parents", return_value=[self.parent]))
+        task = dict(_id=ObjectId(), title="阅读故事书", emoji="📖", repeat="once", active=True,
+                    points=10, times_per_period=3, assigned_to=[self.kid["_id"]], subtasks=[])
+        self.claim.update(quest_id=task["_id"], period="once", seq=0)
+        self.db.quests.find.return_value.sort.return_value = [task]
+        claims = self.db.quest_claims.find.return_value
+        claims.__iter__.return_value = [self.claim]
+        claims.sort.return_value.__iter__.return_value = [self.claim]
+        reward = dict(_id=ObjectId(), title="公园野餐", emoji="🧺", cost=30, active=True,
+                      stock_mode="periodic", stock_limit=3, stock_scope="family", stock_period="weekly")
+        self.db.rewards.find.return_value.sort.return_value.__iter__.return_value = [reward]
+        self.db.stock_usage.find_one.return_value = {"used": 2}
+        self.db.pets.find_one.return_value.update(_id=ObjectId(), kid_id=self.kid["_id"])
+
+    def test_catalog_and_child_progress_across_layouts(self):
+        self.catalog_fixture()
+        parent_pet = "/parent/kid/" + str(self.kid["_id"]) + "/pet"
+        for layout in ("classic", "modern"):
+            self.app.config["QUESTLY_UI"] = layout
+            self.user = self.parent
+            for path in ("/parent/family", "/parent/pet-rules", parent_pet,
+                         "/parent/quests", "/parent/rewards"):
+                self.assertEqual(self.client.get(path).status_code, 200, path)
+            if layout == "modern":
+                for path, phrase in (("/parent/quests", "还可提交 2 次"), ("/parent/rewards", "全家 · 本周期还可兑换 1 次")):
+                    fragment = self.client.get(path, headers={"X-Questly-Partial": "main-v1"})
+                    self.assertIn(phrase, fragment.json["mainHtml"])
+            self.user = self.kid
+            self.assertIn("还可提交 2 次", self.client.get("/me/").get_data(as_text=True))
+            shop = self.client.get("/me/shop").get_data(as_text=True)
+            self.assertIn("预计剩余 50 积分", shop)
+            self.assertIsNone(self.db.stock_usage.find_one.call_args.args[0]["kid_id"])
+            self.assertEqual(self.client.get("/me/pet").status_code, 200)
+            self.assertEqual(self.client.get("/me/stuff").status_code, 200)
+        self.claim.update(status="rejected", review_note="记得读完最后一页")
+        page = self.client.get("/me/").get_data(as_text=True)
+        self.assertIn("记得读完最后一页", page)
+        self.assertIn("还可提交 3 次", page)
+
+    def test_restore_requires_bound_parent_and_revokes_old_unlock(self):
+        self.catalog_fixture()
+        self.kid["status"] = "inactive"
+        fields = self.form_tokens(self.client.get("/parent/family").get_data(as_text=True))
+        tx = self.db.client.start_session.return_value.__enter__.return_value
+        tx.with_transaction.side_effect = lambda fn: fn(tx)
+        url = "/parent/family/kids/" + str(self.kid["_id"])
+        self.client.post(url, data=dict(fields, action="restore"))
+        query, change = self.db.users.update_one.call_args.args
+        self.assertEqual(query["status"], "inactive")
+        self.assertEqual(change, {"$set": {"status": "active"}, "$inc": {"auth_version": 1}})
+        self.assertEqual(self.db.audit_logs.insert_one.call_args.args[0]["action"], "kid.restored")
+        self.user = dict(self.parent, _id=ObjectId())
+        html = self.client.get("/parent/family").get_data(as_text=True)
+        self.assertNotIn('value="restore"', html)
+        self.assertEqual(self.client.post(url, data=dict(self.form_tokens(html), action="restore")).status_code, 403)
+
     def test_dashboard_has_full_and_partial_fallback_and_checks_membership(self):
         self.dashboard_fixture()
         html = self.client.get("/parent/").get_data(as_text=True)

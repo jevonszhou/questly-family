@@ -204,7 +204,10 @@ def _register_context(app):
         from hmac import compare_digest
         from .views.partial import FORM_ACTIONS, FORM_SCHEMA, PARTIAL_HEADER, member_scope
         protected = FORM_ACTIONS + ("parent.award", "parent.update_quest", "kid.tick_step",
-                                    "reports.export_history")
+                                    "reports.export_history", "parent.create_quest", "parent.create_reward",
+                                    "parent.update_reward", "parent.add_kid", "parent.update_kid",
+                                    "parent.update_parent_access", "parent.kid_pet", "parent.pet_rules",
+                                    "kid.customize_companion", "kid.set_goal")
         if request.method != "POST" or request.endpoint not in protected or not g.get("user"):
             return None
         sent = request.form.get("_member_scope", "").encode()

@@ -53,8 +53,8 @@ def shop():
         kid=g.user,
         rewards=annotate_rewards(db, list_rewards(db), g.user, local_now()),
         goal_id=g.user.get("goal_reward_id"),
-        pending=[r for r in redemptions_for(db, g.user["_id"], limit=20)
-                 if r["status"] == "pending"],
+        pending=list(db.redemptions.find({"kid_id": g.user["_id"], "status": "pending"})
+                     .sort("created_at", -1)),
     )
 
 
@@ -204,6 +204,7 @@ def stuff():
     return render_navigation_page(
         "kid/stuff.html",
         kid=g.user,
+        delivered=db.redemptions.count_documents({"kid_id": g.user["_id"], "status": "approved"}),
         history=history_for(db, g.user["_id"], limit=100),
         claims=list(db.quest_claims.find({"kid_id": g.user["_id"]})
                     .sort([("created_at", -1), ("_id", -1)]).limit(50)),
@@ -216,13 +217,11 @@ def stuff():
 def pet():
     db = get_db()
     companion = active_pet(db, g.user["_id"])
+    settings = db.family_settings.find_one({"_id": "family"}) or {}
+    rules = {**DEFAULT_PET_RULES, **(settings.get("pet_rules") or {})}
     if companion:
-        settings = db.family_settings.find_one({"_id": "family"}) or {}
-        companion["status"] = status_for(
-            companion.get("hp", 0),
-            settings.get("pet_rules", DEFAULT_PET_RULES),
-        )
-    return render_navigation_page("kid/pet.html", kid=g.user, pet=companion,
+        companion["status"] = status_for(companion.get("hp", 0), rules)
+    return render_navigation_page("kid/pet.html", kid=g.user, pet=companion, rules=rules,
                                   history=pet_history(db, g.user["_id"], limit=50))
 
 

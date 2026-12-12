@@ -29,3 +29,43 @@
     if (event.target.matches('.q-dialog [name="amount"]')) preview(event.target.form);
   });
 })();
+
+// Keep these controls usable after a partial navigation replaces the main element.
+document.addEventListener("input", event => {
+  const el = event.target;
+  const catalog = el.closest(".q-tools")?.closest(".q-catalog");
+  if (catalog) {
+    const value = selector => catalog.querySelector(selector)?.value || "";
+    const name = value("[data-query]").trim().toLowerCase();
+    const state = value("[data-state]");
+    const kid = value("[data-child]");
+    const mode = value("[data-mode]");
+    let count = 0;
+    for (const row of catalog.querySelectorAll("[data-item]")) {
+      const data = row.dataset;
+      row.hidden = !data.item.toLowerCase().includes(name) ||
+        !!(state && data.status !== state) || !!(mode && data.kind !== mode) ||
+        !!(kid && data.kids && !data.kids.split(" ").includes(kid));
+      for (const line of row.querySelectorAll("[data-for]")) {
+        line.hidden = !!kid && kid !== line.dataset.for;
+      }
+      if (!row.hidden) count++;
+    }
+    catalog.querySelector("[data-matches]").textContent = count ? count + " 项" : "没有匹配项";
+  }
+  if (el.matches("[data-species]")) {
+    el.parentElement.querySelector(".q-face").textContent =
+      {cat:"🐱", dog:"🐶", rabbit:"🐰", dinosaur:"🦖"}[el.value];
+  }
+  const preview = el.form?.querySelector("[data-rule-preview]");
+  if (preview) {
+    const fields = el.form.elements;
+    const n = fields.ratio_numerator.valueAsNumber;
+    const d = fields.ratio_denominator.valueAsNumber;
+    const change = Math.trunc(10 * n / d);
+    preview.textContent = !fields.enabled.checked || !el.form.querySelector("[name=apply_kinds]:checked")
+      ? "积分变化不影响宠物生命值"
+      : !fields.ratio_numerator.validity.valid || !fields.ratio_denominator.validity.valid
+        ? "请检查比例" : "所选类型每笔变动 10 分对应 " + change + " 点生命值，实际变化受上下限约束";
+  }
+});

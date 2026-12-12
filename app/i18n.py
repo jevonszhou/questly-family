@@ -93,6 +93,10 @@ ENGLISH = {
     "重复周期": "Repeats", "每周期次数": "Times each", "说明 <em>（可选）</em>": "Description <em>(optional)</em>",
     "步骤 <em>（可选，每行一项，全部勾选后才能提交）</em>": "Steps <em>(optional, one per line &mdash; all must be ticked before it can be finished)</em>", "步骤 <em>（每行一项）</em>": "Steps <em>(one per line)</em>", "分配对象": "Who's it for?", 
     "分配对象 <em>（不勾选表示分配给所有孩子）</em>": "Who's it for? <em>(nobody ticked = everyone)</em>",
+    "请输入你的成员口令": "Enter your PIN", "已设置成员口令": "PIN set",
+    "尚未设置成员口令": "No PIN yet", "重置成员口令": "Reset PIN",
+    "新成员口令": "New PIN", "更新成员口令": "Update PIN", "当前成员口令": "Current PIN",
+    "登录成员口令 <em>（必填）</em>": "Member PIN <em>(required)</em>",
 }
 
 

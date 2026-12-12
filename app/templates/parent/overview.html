@@ -97,7 +97,7 @@
       <div class="q-heading"><h2>当前任务</h2><a href="{{ url_for('parent.quests') }}">任务管理</a></div>
       {% for task in tasks[:6] %}
         <div class="q-row"><div>{{ task.emoji }} {{ task.title }}<br>
-          <small>通过 {{ task.done_count }} 次 · 待审 {{ task.pending_count }} 次 · 还可提交 {{ task.limit - task.used }} 次</small></div>
+          <small>通过 {{ task.done_count }} 次 · 待审 {{ task.pending_count }} 次 · 还可提交 {{ [0, task.limit - task.used]|max }} 次</small></div>
           <b>+{{ task.points }}</b></div>
       {% else %}<p>还没有分配任务。</p>{% endfor %}
     </section>

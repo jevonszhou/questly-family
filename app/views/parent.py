@@ -6,6 +6,8 @@ from ..i18n import LANGUAGES
 
 from .. import billing
 from ..queries.dashboard import overview
+from ..queries.catalog import progress_by_child
+from ..models import stock_left
 from ..db import get_db, registry
 from ..families import end_account, needs_account_setup, pin_fields, valid_pin
 from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
@@ -173,16 +175,14 @@ def kid_pet(kid_id):
                   "error" if error else "success")
         return redirect(url_for("parent.kid_pet", kid_id=kid_id))
     companion = active_pet(db, kid["_id"])
+    rules = {**DEFAULT_PET_RULES, **((db.family_settings.find_one({"_id": "family"}) or {}).get("pet_rules") or {})}
     if companion:
-        companion["status"] = status_for(
-            companion.get("hp", 0),
-            (db.family_settings.find_one({"_id": "family"}) or {})
-            .get("pet_rules", DEFAULT_PET_RULES))
+        companion["status"] = status_for(companion.get("hp", 0), rules)
     history = list(db.pet_events.find({"kid_id": kid["_id"]})
                    .sort("created_at", -1).limit(100))
     pets = list(db.pets.find({"kid_id": kid["_id"]}).sort("created_at", -1))
     return render_template("parent/pet.html", kid=kid, pet=companion,
-                           history=history, pets=pets)
+                           history=history, pets=pets, rules=rules)
 
 
 @bp.route("/pet-rules", methods=["GET", "POST"])
@@ -375,6 +375,13 @@ def rewards():
     db = get_db()
     rewards = [dict(r, stock_text=stock_label(r), mode=stock_mode(r))
                for r in list_rewards(db, active_only=False)]
+    kids = list_kids(db)
+    stamp = local_now()
+    for reward in rewards:
+        if reward["mode"] == "periodic":
+            targets = kids if reward.get("stock_scope", "child") == "child" else [None]
+            reward["remaining"] = [(child["name"] if child else "全家", stock_left(db, reward, child, stamp))
+                                   for child in targets]
     return render_navigation_page("parent/rewards.html", rewards=rewards,
                            periods=STOCK_PERIODS, scopes=STOCK_SCOPES)
 
@@ -434,7 +441,12 @@ def update_reward(reward_id):
             "cost": as_int(request.form.get("cost"), default=reward["cost"], low=1, high=100000),
         }
         changes.update(_stock_fields(request.form, reward))
-        db.rewards.update_one({"_id": reward["_id"]}, {"$set": changes})
+        guard = {"_id": reward["_id"], "stock": reward.get("stock")}
+        original = request.form.get("original_stock")
+        if ((original is not None and original != str(reward.get("stock")))
+                or not db.rewards.update_one(guard, {"$set": changes}).matched_count):
+            flash("库存已变动，请核对余量后重新保存。", "warn")
+            return redirect(url_for("parent.rewards"))
         flash(f"已更新「{reward['title']}」。", "success")
     return redirect(url_for("parent.rewards"))
 
@@ -447,9 +459,11 @@ def update_reward(reward_id):
 @parent_required
 def quests():
     db = get_db()
+    kids = list_kids(db)
+    tasks = list_quests(db, active_only=False)
     return render_navigation_page("parent/quests.html",
-                           quests=list_quests(db, active_only=False),
-                           kids=list_kids(db),
+                           quests=progress_by_child(db, tasks, kids, local_now()), kids=kids,
+                           inactive=list(db.users.find({"role": "kid", "status": "inactive"}, {"name": 1})),
                            repeats=REPEAT_CHOICES)
 
 
@@ -526,7 +540,10 @@ def update_quest(quest_id):
 @parent_required
 def family():
     db = get_db()
-    return render_template("parent/family.html",
+    inactive = (list(db.users.find({"role": "kid", "status": "inactive"},
+                                   {"name": 1, "points": 1, "avatar": 1}).sort("name", 1))
+                if g.is_family_parent else [])
+    return render_template("parent/family.html", inactive=inactive,
                            kids=list_kids(db),
                            parents=[p for p in list_parents(db) if p.get("status") != "inactive"],
                            avatars=AVATARS,
@@ -578,13 +595,30 @@ def update_kid(kid_id):
         return redirect(url_for("parent.family"))
 
     action = request.form.get("action")
+    if action == "restore":
+        def restore(tx):
+            changed = db.users.update_one(
+                {"_id": kid["_id"], "role": "kid", "status": "inactive"},
+                {"$set": {"status": "active"}, "$inc": {"auth_version": 1}}, session=tx)
+            if changed.modified_count:
+                db.audit_logs.insert_one({
+                    "actor_id": g.user["_id"], "actor_role": "parent", "action": "kid.restored",
+                    "target_type": "user", "target_id": str(kid["_id"]), "created_at": now()
+                }, session=tx)
+            return changed.modified_count
+        with db.client.start_session() as tx:
+            changed = tx.with_transaction(restore)
+        flash("已恢复账户，请重新解锁。" if changed else "账户状态已更新，请刷新。", "info")
+        return redirect(url_for("parent.family"))
+    if kid.get("status") == "inactive":
+        abort(409)
     if action == "delete":
         def deactivate(session):
             for records in (db.quest_claims, db.redemptions):
                 if records.find_one({"kid_id": kid["_id"], "status": "pending"}, session=session):
                     return False
             db.users.update_one({"_id": kid["_id"]},
-                                {"$set": {"status": "inactive"}}, session=session)
+                                {"$set": {"status": "inactive"}, "$inc": {"auth_version": 1}}, session=session)
             return True
 
         with db.client.start_session() as session:
@@ -603,7 +637,7 @@ def update_kid(kid_id):
     if action == "pin":
         pin = request.form.get("pin", "").strip()
         if not valid_pin(pin):
-            flash("PIN 必须为 4 至 6 位数字。", "error")
+            flash("成员口令必须为 4 至 6 位数字。", "error")
         else:
             set_kid_pin(db, kid["_id"], pin or None)
             db.audit_logs.insert_one({
@@ -613,7 +647,7 @@ def update_kid(kid_id):
                 "created_at": __import__("datetime").datetime.now(
                     __import__("datetime").timezone.utc),
             })
-            flash(f"已更新 {kid['name']} 的 PIN。", "success")
+            flash(f"已更新 {kid['name']} 的成员口令。", "success")
         return redirect(url_for("parent.family"))
 
     before = {"name": kid.get("name"), "avatar": kid.get("avatar"),

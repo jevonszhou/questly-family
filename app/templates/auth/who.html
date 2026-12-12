@@ -15,7 +15,7 @@
       {{ csrf_field() }}
       <label class="field"><span>家庭名称</span><input name="name" required maxlength="80"></label>
       <label class="field"><span>你的称呼</span><input name="display_name" required maxlength="40"></label>
-      <label class="field"><span>家长 PIN（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      <label class="field"><span>家长口令（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
       <label class="field"><span>家庭时区</span><input name="timezone" value="Asia/Shanghai" required></label>
       <button type="submit" class="btn btn--primary">创建</button>
     </form>
@@ -34,6 +34,7 @@
   <p class="gate__q">当前家庭无法访问。</p>
   {% else %}
   <h2 class="gate__q">请选择你的身份</h2>
+  <p class="gate__sub">选择自己的头像，再输入成员口令。</p>
   <div class="pickers">
     {% for member in members %}
       <a class="picker" href="{{ url_for('auth.member_login', user_id=member._id) }}"

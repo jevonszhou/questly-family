@@ -13,8 +13,7 @@ def run():
     case = ReviewTests()
     try:
         case.setUp()
-        case.dashboard_fixture(allowed=True)
-        case.sample_history()
+        case.catalog_fixture()
 
         def serve(route):
             target = urlsplit(route.request.url)
@@ -38,9 +37,11 @@ def run():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
                 page.route("**/*", serve)
-                for path in ("/parent/", "/parent/history", "/me/"):
+                for path in ("/parent/", "/parent/history", "/parent/quests", "/parent/rewards",
+                             "/parent/family", "/parent/pet-rules", f"/parent/kid/{case.kid['_id']}/pet",
+                             "/me/", "/me/shop", "/me/stuff", "/me/pet"):
                     print(f"Checking {path} at {width}px", flush=True)
-                    case.user = case.kid if path == "/me/" else case.parent
+                    case.user = case.kid if path.startswith("/me/") else case.parent
                     response = page.goto("https://questly.test" + path)
                     assert response.status == 200, response.status
                     if path == "/parent/":
@@ -55,11 +56,30 @@ def run():
                     elif path == "/parent/history":
                         expect(page.locator(".report-table")).to_be_visible()
                         expect(page.locator(".report-table")).to_contain_text("家长扣分")
-                    else:
+                    elif path in ("/parent/quests", "/parent/rewards"):
+                        search = page.locator("[data-query]")
+                        search.fill("无匹配结果")
+                        expect(page.locator("[data-item]")).to_be_hidden()
+                        search.clear()
+                        page.locator("[data-item] > summary").click()
+                        expect(page.locator("[data-item] form")).to_be_visible()
+                    elif path == "/parent/family":
+                        page.locator(".q-create summary").click()
+                        expect(page.locator(".q-create form")).to_be_visible()
+                    elif path.endswith("/pet"):
+                        page.locator("[data-species]").select_option("rabbit")
+                        expect(page.locator(".q-face")).to_have_text("🐰")
+                    elif path == "/me/shop":
+                        expect(page.locator(".q-remaining")).to_contain_text("兑换后剩 50 分")
+                    elif path == "/me/":
                         expect(page.locator(".q-companion")).to_be_visible()
                         expect(page.locator("[data-adjust]")).to_have_count(0)
                     overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
-                    assert overflow <= 1, f"Horizontal overflow: {overflow}px"
+                    if overflow > 1:
+                        wide = page.evaluate("""Array.from(document.querySelectorAll("main *"))
+                            .filter(n => n.getBoundingClientRect().right > innerWidth + 1)
+                            .map(n => n.tagName + "." + n.className).slice(0,10)""")
+                        raise AssertionError(f"Horizontal overflow: {overflow}px {wide}")
                     assert not errors, errors
                 page.close()
             browser.close()

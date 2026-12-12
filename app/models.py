@@ -416,15 +416,11 @@ def stock_mode(reward):
 
 def stock_used(db, reward, kid, local_now):
     """How many of this reward's periodic allowance have already gone."""
-    since = period_started(reward.get("stock_period", "daily"), local_now)
-    query = {
-        "reward_id": reward["_id"],
-        "status": {"$in": ["pending", "approved"]},
-        "created_at": {"$gte": since},
-    }
-    if reward.get("stock_scope", "child") == "child" and kid:
-        query["kid_id"] = kid["_id"]
-    return db.redemptions.count_documents(query)
+    # Use the exact reservation bucket that redeem() debits and refunds.
+    scoped = kid["_id"] if kid and reward.get("stock_scope", "child") == "child" else None
+    period = period_key(reward.get("stock_period", "daily"), local_now)
+    usage = db.stock_usage.find_one({"reward_id": reward["_id"], "kid_id": scoped, "period": period})
+    return max(0, int((usage or {}).get("used", 0)))
 
 
 def stock_left(db, reward, kid, local_now):
@@ -572,14 +568,22 @@ def quests_for_kid(db, kid, local_now):
     """Active quests assigned to this kid, annotated with how many times
     they've done it this period and whether another go is available."""
     out = []
-    for quest in list_quests(db, active_only=True):
+    tasks = list_quests(db, active_only=True)
+    by_period = {}
+    if tasks:
+        query = {"kid_id": kid["_id"], "quest_id": {"$in": [q["_id"] for q in tasks]},
+                 "period": {"$in": [period_key(freq, local_now) for freq in REPEAT_CHOICES]}}
+        for entry in db.quest_claims.find(query, {"quest_id": 1, "period": 1, "status": 1,
+                                                   "review_note": 1}).sort("seq", -1):
+            by_period.setdefault((entry["quest_id"], entry["period"]), []).append(entry)
+    for quest in tasks:
         assigned = quest.get("assigned_to") or []
         if assigned and kid["_id"] not in assigned:
             continue
 
         key = period_key(quest.get("repeat", "daily"), local_now)
         limit = quest_times(quest)
-        claims = quest_claims_in_period(db, quest, kid, key)
+        claims = by_period.get((quest["_id"], key), [])
         approved = sum(1 for c in claims if c["status"] == "approved")
         pending = sum(1 for c in claims if c["status"] == "pending")
 
@@ -587,6 +591,9 @@ def quests_for_kid(db, kid, local_now):
         subtasks = quest.get("subtasks") or []
         ticked = quest_progress(db, quest, kid, key) if subtasks else set()
         ticked &= {step["id"] for step in subtasks}
+        recent = claims[0] if claims else {}
+        if recent.get("status") == "rejected":
+            quest["retry_note"] = recent.get("review_note") or "再试一次吧！"
         quest["ticked"] = ticked
         quest["steps_done"] = len(ticked)
         quest["steps_total"] = len(subtasks)

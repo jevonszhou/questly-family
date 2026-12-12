@@ -20,6 +20,7 @@
   <span class="section__hint">你有 {{ kid.points }} &#11088;</span>
 </div>
 
+{% if modern %}<p class="q-tip">兑换时立即扣分，家长拒绝交付会退回积分。可用积分 {{ kid.points }} 分。</p>{% endif %}
 <div class="grid-rewards">
   {% for r in rewards %}
     {% set afford = kid.points >= r.cost %}
@@ -30,6 +31,10 @@
       <h3 class="reward__title">{{ r.title }}</h3>
       {% if r.description %}<p class="reward__desc">{{ r.description }}</p>{% endif %}
       {% if r.stock_text %}<p class="reward__stock">{{ r.stock_text }}</p>{% endif %}
+      {% if modern %}
+        <p class="q-remaining">{% if r.left is none %}不限量{% elif r.stock_mode == 'periodic' %}本周期还可兑换 {{ r.left }} 次{% endif %}
+          {% if afford and not r.sold_out %} 兑换后剩 {{ kid.points - r.cost }} 分{% endif %}</p>
+      {% endif %}
       <div class="reward__foot">
         <span class="price">{{ r.cost }} &#11088;</span>
         {% if r.sold_out %}
@@ -39,13 +44,13 @@
             {{ csrf_field() }}{{ idempotency_field() }}
             <input type="hidden" name="expected_cost" value="{{ r.cost }}">
             <button class="btn btn--buy" type="submit"
-                    data-confirm="现在扣除 {{ r.cost }} 积分兑换「{{ r.title }}」，家长拒绝交付后积分将退回。确认兑换吗？">兑换</button>
+                    data-confirm="现在扣除 {{ r.cost }} 积分兑换「{{ r.title }}」，预计剩余 {{ kid.points - r.cost }} 积分，家长拒绝交付后积分将退回。确认兑换吗？">兑换</button>
           </form>
         {% else %}
           <span class="stamp stamp--lock">还差 {{ r.cost - kid.points }} 积分</span>
         {% endif %}
       </div>
-      {% if not afford and not r.sold_out %}
+      {% if is_goal or (not afford and not r.sold_out) %}
         <form method="post" class="reward__goal"
               action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else r._id) }}">
           {{ csrf_field() }}

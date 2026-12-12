@@ -14,11 +14,11 @@
     <form method="post" class="card card--form formgrid">
       {{ csrf_field() }}
       <label class="field field--full"><span>Questly 登录密码</span><input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
-      <label class="field field--full"><span>设置家长 PIN（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      <label class="field field--full"><span>设置家长口令（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
       <button type="submit" class="btn btn--primary">保存并进入</button>
     </form>
   {% elif member.pin_hash %}
-  <p class="gate__sub">{{ _('请输入你的 PIN') }}</p>
+  <p class="gate__sub">{{ _('请输入你的成员口令') }}</p>
   <form class="pinpad" method="post" id="pinform">
     {{ csrf_field() }}
     <input type="hidden" name="pin" id="pin-value">
@@ -35,7 +35,7 @@
     </div>
   </form>
   {% else %}
-    <div class="card card--form"><p>请让家庭主账户为你设置 PIN。</p></div>
+    <div class="card card--form"><p>请让家庭主账户为你设置成员口令。</p></div>
   {% endif %}
 
   <a class="gate__back" href="{{ url_for('public.who') }}">&larr; 返回选择</a>

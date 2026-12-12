@@ -43,7 +43,7 @@
     </div>
     <div class="bar"><div class="bar__fill" style="width: {{ [pct, 100] | min }}%"></div></div>
     <div class="goal__foot">
-      <span>{{ kid.points }} of {{ goal.cost }} &#11088;</span>
+      <span>{{ kid.points }} / {{ goal.cost }} &#11088;</span>
       {% if goal_chosen %}
         <form method="post" action="{{ url_for('kid.set_goal', reward_id='clear') }}">
           {{ csrf_field() }}
@@ -81,11 +81,13 @@
         <div class="quest__body">
           <h3>{{ q.title }}</h3>
           {% if q.description %}<p class="quest__desc">{{ q.description }}</p>{% endif %}
+          {% if q.retry_note %}<p class="q-tip">家长建议：{{ q.retry_note }}</p>{% endif %}
+          {% if modern and q.steps_total %}<progress class="q-step-progress" aria-label="步骤进度" value="{{ q.steps_done }}" max="{{ q.steps_total }}"></progress>{% endif %}
           <p class="quest__meta">
             <span class="chip chip--pts">+{{ q.points }} &#11088;</span>
             <span class="chip">{{ {'daily':_('每天'),'weekly':_('每周'),'once':_('一次')}.get(q.repeat, q.repeat) }}</span>
-            {% if q.limit > 1 %}
-              <span class="chip chip--reps">已通过 {{ q.done_count }} 次 · 待审核 {{ q.pending_count }} 次 · 还可提交 {{ q.limit - q.used }} 次</span>
+            {% if modern or q.limit > 1 %}
+              <span class="chip chip--reps">已通过 {{ q.done_count }} 次 · 待审核 {{ q.pending_count }} 次 · 还可提交 {{ [0, q.limit - q.used]|max }} 次</span>
             {% endif %}
           </p>
         </div>

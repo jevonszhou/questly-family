@@ -2,13 +2,22 @@
 {% block title %}{{ _('奖励商城') }} · {{ family_name }}{% endblock %}
 
 {% block content %}
+{% if modern %}
+<section class="q-hub">
+  <div><h1>{{ _('奖励商城') }}</h1><p>兑换时扣分并占用库存，拒绝交付会退回积分。</p></div>
+  <div class="q-count"><b>{{ rewards|selectattr("active")|list|length }}</b> 项已上架
+    <small>共 {{ rewards|length }} 项</small></div>
+</section>
+{% else %}
 <div class="section__head section__head--page">
   <h2>{{ _('奖励商城') }}</h2>
   <span class="section__hint">{{ rewards | selectattr('active') | list | length }} {{ _('项上架中') }}</span>
 </div>
+{% endif %}
 
+{% if modern %}<details class="q-create" {{ 'open' if not rewards }}><summary>＋ {{ _('添加奖励') }}</summary>{% endif %}
 <section class="card card--form">
-  <h2 class="card__title">{{ _('添加奖励') }}</h2>
+  {% if not modern %}<h2 class="card__title">{{ _('添加奖励') }}</h2>{% endif %}
   <form method="post" action="{{ url_for('parent.create_reward') }}" class="formgrid">
     {{ csrf_field() }}
     <label class="field field--emoji">
@@ -70,15 +79,33 @@
     <button class="btn btn--primary" type="submit">{{ _('上架奖励') }}</button>
   </form>
 </section>
+{% if modern %}</details>{% endif %}
 
+<div class="q-catalog">
+{% if modern and rewards %}
+  <div class="q-tools">
+    <input type="search" data-query placeholder="搜索奖励名称" aria-label="搜索奖励名称">
+    <select data-state aria-label="奖励状态">
+      <option value="">全部状态</option><option value="active">已上架</option><option value="off">已下架</option>
+    </select>
+    <select data-mode aria-label="库存方式"><option value="">全部库存</option>
+      <option value="unlimited">不限量</option><option value="periodic">周期限量</option><option value="fixed">固定库存</option></select>
+    <output aria-live="polite" data-matches>{{ rewards|length }} 项</output>
+  </div>
+{% endif %}
 <div class="stacklist">
   {% for r in rewards %}
-    <details class="rowcard {{ 'is-off' if not r.active }}">
+    <details {% if modern %}data-item="{{ r.title }}" data-status="{{ 'active' if r.active else 'off' }}"
+      data-kind="{{ r.mode }}"{% endif %} class="rowcard {{ 'is-off' if not r.active }}">
       <summary>
         <span class="rowcard__emoji">{{ r.emoji }}</span>
         <span class="rowcard__title">
           {{ r.title }}
           {% if not r.active %}<em class="tag">{{ _('已下架') }}</em>{% endif %}
+          {% if modern and r.mode == 'unlimited' %}<em class="tag">不限量</em>{% endif %}
+          {% if modern and r.mode == 'periodic' %}
+            {% for who, left in r.remaining %}<span class="q-line">{{ who }} · 本周期还可兑换 {{ left }} 次</span>{% endfor %}
+          {% endif %}
           {% if r.stock_text %}<em class="tag">{{ r.stock_text }}</em>{% endif %}
         </span>
         <span class="price">{{ r.cost }} &#11088;</span>
@@ -87,6 +114,7 @@
 
       <form method="post" action="{{ url_for('parent.update_reward', reward_id=r._id) }}" class="formgrid">
         {{ csrf_field() }}
+        <input type="hidden" name="original_stock" value="{{ r.get('stock') }}">
         <label class="field field--emoji">
           <span>{{ _('图标') }}</span>
           <input name="emoji" maxlength="4" value="{{ r.emoji }}" class="emoji-input">
@@ -114,7 +142,7 @@
       <div class="stockbox__row" data-when="fixed">
         <label class="field field--num">
           <span>{{ _('总库存') }}</span>
-          <input type="number" name="stock" min="0" max="9999" value="{{ r.stock or 1 }}">
+          <input type="number" name="stock" min="0" max="9999" value="{{ r.stock if r.mode == 'fixed' else 1 }}">
         </label>
         <p class="card__note">{{ _('兑换后库存减少，拒绝兑换时会恢复。') }}</p>
       </div>
@@ -159,5 +187,6 @@
       <p>{{ _('还没有奖励，请在上方添加。') }}</p>
     </div>
   {% endfor %}
+</div>
 </div>
 {% endblock %}

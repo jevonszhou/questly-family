@@ -144,6 +144,8 @@ class MultiFamilyTests(unittest.TestCase):
         html = self.get(client, page).get_data(as_text=True)
         self.assertRegex(html, r'name="_csrf" value="[^"]+"', page)
         data["_csrf"] = re.search(r'name="_csrf" value="([^"]+)"', html)[1]
+        if scope := re.search(r'name="_member_scope" value="([^"]+)"', html):
+            data["_member_scope"] = scope[1]
         return client.post(path, data=data, base_url=HOST)
 
     def huawei(self, client, union_id, **contacts):
