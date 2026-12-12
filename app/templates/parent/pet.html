@@ -44,7 +44,7 @@
 </section>
 {% endif %}
 
-<section class="section"><div class="section__head"><h2>生命值历史</h2></div>
+<section class="section"><div class="section__head"><h2>生命值历史</h2><a href="{{ url_for('reports.history', tab='pets', kid_id=kid._id) }}">完整事件 →</a></div>
   <div class="card feed">{% for event in history %}<div class="feed__row">
     <span class="feed__delta {{ 'is-up' if event.applied_hp_delta > 0 else 'is-down' }}">{{ event.applied_hp_delta | signed }}</span>
     <div class="feed__text"><p>{{ event.reason or '宠物生命值变化' }}</p>

@@ -37,9 +37,9 @@ def run():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
                 page.route("**/*", serve)
-                for path in ("/parent/", "/parent/history", "/membership/analysis", f"/parent/kid/{case.kid['_id']}", "/parent/quests", "/parent/rewards",
+                for path in ("/parent/", "/parent/history", "/parent/data", "/membership/analysis", f"/parent/kid/{case.kid['_id']}", "/parent/quests", "/parent/rewards",
                              "/parent/family", "/parent/pet-rules", f"/parent/kid/{case.kid['_id']}/pet",
-                             "/me/", "/me/shop", "/me/stuff", "/me/pet"):
+                             "/me/", "/me/shop", "/me/stuff", "/me/history", "/me/pet"):
                     print(f"Checking {path} at {width}px", flush=True)
                     case.user = case.kid if path.startswith("/me/") else case.parent
                     response = page.goto("https://questly.test" + path)
@@ -55,6 +55,18 @@ def run():
                         page.keyboard.press("Escape")
                     elif path == "/membership/analysis":
                         expect(page.locator(".report-metrics")).to_have_count(2)
+                    elif path == "/parent/data":
+                        page.locator(".column-picker summary").click()
+                        page.locator('.column-picker [value="reason"]').uncheck()
+                        page.get_by_role("button", name="查询", exact=True).click()
+                        expect(page.locator(".report-table th", has_text="原因")).to_have_count(0)
+                        page.locator(".report-preview summary").click()
+                        expect(page.locator(".report-preview pre")).to_contain_text("积分变动")
+                        expect(page.locator('[name="privacy"]')).to_have_value("masked")
+                    elif path == "/me/history":
+                        expect(page.locator(".report-table")).to_be_visible()
+                        expect(page.locator('[name="kid_id"]')).to_have_count(0)
+                        expect(page.locator('[name="format"]')).to_have_count(0)
                     elif path == "/parent/history":
                         expect(page.locator(".report-table")).to_be_visible()
                         expect(page.locator(".report-table")).to_contain_text("家长扣分")

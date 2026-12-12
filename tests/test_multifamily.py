@@ -287,6 +287,72 @@ class MultiFamilyTests(unittest.TestCase):
         self.post(self.web, "/switch", "/parent/family")
         self.assertEqual(self.get(self.web, f"/hi/{parent['_id']}").status_code, 404)
 
+    def test_family_reports_follow_real_claim_refund_and_pet_events(self):
+        self.onboard(self.web, "report-owner")
+        family = self.create_family(self.web, "report-owner", "积分之家")
+        with self.app.app_context():
+            registry().families.update_one({"_id": family["family_id"]},
+                                           {"$set": {"analysis_policy": "free"}})
+            db = family_db(family["family_id"])
+        self.unlock(self.web, family["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="甲甲", pin="4321", points=80)
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="乙乙", pin="6789", points=20)
+        kid = db.users.find_one({"name": "甲甲"})["_id"]
+        other = db.users.find_one({"name": "乙乙"})["_id"]
+        pet_page = f"/parent/kid/{kid}/pet"
+        self.post(self.web, pet_page, pet_page, action="adjust", delta=-5, reason="核对上限")
+        self.post(self.web, "/parent/quests", "/parent/quests", title="读故事", points=10,
+                  repeat="daily", assigned_to=str(kid))
+        self.post(self.web, "/parent/rewards", "/parent/rewards", title="野餐", cost=30,
+                  stock_mode="periodic", stock_period="weekly", stock_scope="family", stock_limit=1)
+        task = db.quests.find_one({"title": "读故事"})["_id"]
+        reward = db.rewards.find_one({"title": "野餐"})["_id"]
+
+        def check_wallet(points, hp):
+            self.assertEqual(db.users.find_one({"_id": kid})["points"], points)
+            self.assertEqual(db.pets.find_one({"kid_id": kid, "is_active": True})["hp"], hp)
+
+        def switch(page, member, pin):
+            self.post(self.web, "/switch", page)
+            self.unlock(self.web, member, pin)
+
+        switch("/parent/family", kid, "4321")
+        self.post(self.web, f"/me/quests/{task}/done", "/me/", submit_note="读完了",
+                  idempotency_key="read-once")
+        check_wallet(80, 95)
+        claim = db.quest_claims.find_one({"kid_id": kid})
+        switch("/me/", family["user_id"], "904321")
+        self.post(self.web, f"/parent/approvals/quest/{claim['_id']}", "/parent/approvals", decision="approve")
+        check_wallet(90, 100)
+        credit = db.transactions.find_one({"source_id": claim["_id"]})
+        self.assertEqual(credit["pet_effect"]["applied_hp_delta"], 5)
+        switch("/parent/family", kid, "4321")
+        self.assertEqual(self.get(self.web, f"/me/history?kid_id={other}").status_code, 403)
+        sibling = db.transactions.find_one({"kid_id": other})
+        self.assertNotIn("乙乙", self.get(self.web, f"/me/history?record={sibling['_id']}").get_data(as_text=True))
+        self.assertIn(str(credit["_id"]), self.get(self.web, "/me/history?tab=tasks").get_data(as_text=True))
+        self.post(self.web, f"/me/shop/{reward}/buy", "/me/shop", expected_cost=30, idempotency_key="picnic")
+        check_wallet(60, 100)
+        order = db.redemptions.find_one({"kid_id": kid})
+        switch("/me/", family["user_id"], "904321")
+        self.post(self.web, f"/parent/approvals/redemption/{order['_id']}", "/parent/approvals", decision="reject")
+        check_wallet(90, 100)
+        self.assertEqual(db.stock_usage.find_one({"reward_id": reward})["used"], 0)
+        for tab, phrase in (("accounts", "甲甲"), ("tasks", "读完了"), ("orders", "已退款"),
+                            ("pets", "核对上限"), ("ledger", "查看事件")):
+            response = self.get(self.web, f"/parent/data?tab={tab}&kid_id={kid}")
+            self.assertEqual(response.status_code, 200, tab)
+            self.assertIn(phrase, response.get_data(as_text=True))
+        result = self.post(self.web, "/parent/history/export", "/parent/data",
+                           format="json", tab="orders", kid_id=str(kid))
+        self.assertEqual(result.json[0]["奖励名称"], "已隐藏")
+        self.assertEqual(result.json[0]["状态"], "已退款")
+        self.assertEqual(result.json[0]["原库存周期"], order["stock_reservation"]["period"])
+        audit = self.get(self.web, "/parent/data?tab=audit").get_data(as_text=True)
+        self.assertIn("导出数据", audit)
+        self.assertNotIn("pin_hash", audit)
+        self.assertIn("全部账户账实相符", self.get(self.web, "/membership/analysis").get_data(as_text=True))
+
     def test_parent_navigation_scope_and_full_page_fallback(self):
         self.app.config["PARTIAL_NAVIGATION"] = "all"
         headers = {"X-Questly-Partial": "main-v1"}

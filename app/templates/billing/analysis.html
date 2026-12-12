@@ -1,12 +1,13 @@
 {% extends 'base.html' %}
 {% block title %}家庭数据分析 · {{ family_name }}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/history.css', v='2') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/history.css', v='3') }}">{% endblock %}
 {% block content %}
 <section class="card history-report">
   <h1>家庭数据分析</h1>
   <nav aria-label="快速选择日期">
     {% for days in (7,30,90) %}<a href="{{ url_for('billing.analysis', kid_id=selected or '', days=days) }}">近 {{ days }} 天</a>{% endfor %}
     <a href="{{ url_for('reports.history', kid_id=selected or '', start=start, end=end) }}">查看区间流水 →</a>
+    <a href="{{ url_for('reports.data_view', kid_id=selected or '', start=start, end=end) }}">数据视图 →</a>
   </nav>
   <form method="get">
     <label>孩子<select name="kid_id"><option value="">全部孩子</option>

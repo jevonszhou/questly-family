@@ -18,11 +18,12 @@ class ReviewTests(unittest.TestCase):
         self.parent = {"_id": ObjectId(), "role": "parent", "name": "大禾"}
         self.family = ObjectId()
         self.user = self.parent
+        self.member_role = "owner"
 
         def identity():
             g.user = self.user
             g.family_id = self.family
-            g.membership = {"role": "owner", "user_id": self.parent["_id"]}
+            g.membership = {"role": self.member_role, "user_id": self.parent["_id"]}
             g.account_session = {"_id": "test-session"}
             g.is_family_parent = self.user == self.parent
 
@@ -97,16 +98,57 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((dates["$lt"] - dates["$gte"]).days, 1)
         fields.update(self.form_tokens(page.get_data(as_text=True)))
         url = "/parent/history/export"
-        csv = self.client.post(url, data=dict(fields, format="csv")).get_data(as_text=True)
+        csv = self.client.post(url, data=dict(fields, format="csv", privacy="full")).get_data(as_text=True)
         self.assertIn("' =1+1", csv)
         self.assertIn(",-10,", csv)
         result = self.client.post(url, data=dict(fields, format="json"))
         self.assertEqual(result.json[0]["积分变动"], -10)
+        self.assertEqual(result.json[0]["原因"], "已隐藏")
+        self.assertEqual(result.json[0]["孩子"], "已隐藏")
+        self.assertNotEqual(result.json[0]["孩子编号"], fields["kid_id"])
+        self.assertEqual(self.db.audit_logs.insert_one.call_args.args[0]["privacy"], "脱敏")
         self.assertNotIn("hidden-field", result.get_data(as_text=True))
         self.assertEqual(self.db.audit_logs.insert_one.call_count, 2)
         allowed.return_value = False
         self.assertEqual(self.client.post(url, data=dict(fields, format="json")).status_code, 403)
         self.assertEqual(self.db.audit_logs.insert_one.call_count, 2)
+
+    def test_data_fields_ownership_and_export_limit(self):
+        self.catalog_fixture()
+        page = self.client.get("/parent/data?cols=delta&cols=balance_after")
+        html = page.get_data(as_text=True)
+        self.assertIn("选择显示和导出的字段（已选 2 列）", html)
+        self.assertIn("操作审计", html)
+        self.assertNotIn(" =1+1", html)
+        fields = self.form_tokens(html)
+        url = "/parent/history/export"
+        fields.update(format="json", cols=["delta", "balance_after"])
+        result = self.client.post(url, data=fields)
+        self.assertEqual(result.json, [{"积分变动": -10, "变动后余额": ""}])
+        self.assertEqual(self.db.audit_logs.insert_one.call_args.args[0]["fields"], "积分变动、变动后余额")
+        for bad in ({"cols": "pin_hash"}, {"choose": "1", "cols": []},
+                    {"privacy": "invalid"}, {"transaction": str(ObjectId())}):
+            self.assertEqual(self.client.post(url, data=dict(fields, **bad)).status_code, 400)
+        self.db["transactions"].find.return_value.sort.return_value.limit.return_value = [self.claim] * 5001
+        self.assertEqual(self.client.post(url, data=fields).status_code, 413)
+        self.member_role = "parent"
+        self.assertEqual(self.client.get("/parent/data?tab=audit").status_code, 403)
+        self.assertEqual(self.client.post(url, data=fields).status_code, 403)
+        self.assertEqual(self.db.audit_logs.insert_one.call_count, 1)
+        with patch("app.views.reports.billing.analysis_allowed", return_value=False):
+            self.assertEqual(self.client.get("/parent/data").status_code, 403)
+
+    def test_my_history_always_scopes_related_records_to_child(self):
+        self.catalog_fixture()
+        self.user = self.kid
+        txn = ObjectId()
+        response = self.client.get("/me/history?tab=pets&transaction=" + str(txn))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("导出表格", response.get_data(as_text=True))
+        self.assertEqual(self.db["pet_events"].find.call_args.args[0],
+                         {"transaction_id": txn, "kid_id": self.kid["_id"]})
+        self.assertEqual(self.client.get("/me/history?tab=audit").status_code, 404)
+        self.assertEqual(self.client.get("/me/history?kid_id=" + str(ObjectId())).status_code, 403)
 
     def test_ledger_pagination_is_child_scoped(self):
         entry = self.sample_history()

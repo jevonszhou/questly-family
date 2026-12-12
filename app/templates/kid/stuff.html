@@ -5,6 +5,7 @@
 {% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
 
 {% block content %}
+<p><a class="btn btn--ghost btn--sm" href="{{ url_for('reports.my_history') }}">查看我的全部历史 →</a></p>
 <div class="stats">
   <div class="stat">
     <span class="stat__n">{{ kid.points }}</span>
