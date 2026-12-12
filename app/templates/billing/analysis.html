@@ -5,7 +5,8 @@
 <h1>家庭数据分析</h1>
 <section class="card card--form">
   <p>{{ start }} 至 {{ today }}（家庭时区）</p>
-  <p>获得积分 {{ totals.earned }}</p><p>使用积分 {{ totals.spent }}</p>
+  <p>获得积分 {{ totals.earned }}</p><p>扣分与兑换支出 {{ totals.spent }}</p>
+  <p>兑换退款 {{ totals.refund }}</p><p>净变动 {{ totals.earned + totals.refund - totals.spent }}</p>
   <p>通过审批的任务 {{ quests }}</p>
   {% if pass_rate is not none %}<p>任务申报通过率 {{ pass_rate }}%</p>{% endif %}
   <p>通过审批的兑换 {{ rewards }}</p>

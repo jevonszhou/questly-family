@@ -36,6 +36,7 @@ def create_app(overrides=None):
     app = Flask(__name__)
     app.config.from_mapping(
         APP_NAME=APP_NAME,
+        QUESTLY_UI=os.environ.get("QUESTLY_UI", "classic"),
         SUPPORT_QQ_GROUP=os.environ.get("SUPPORT_QQ_GROUP", "").strip() or "1083421363",
         SUPPORT_TELEGRAM_URL=os.environ.get("SUPPORT_TELEGRAM_URL", "").strip() or "https://t.me/questlyfamily",
         SUPPORT_EMAIL=os.environ.get("SUPPORT_EMAIL", "").strip() or "jevons.zh@gmail.com",
@@ -208,6 +209,7 @@ def _register_context(app):
                 pass
         return {
             "app_name": app.config["APP_NAME"],
+            "modern": session.get("family_layout", app.config["QUESTLY_UI"]) == "modern",
             "family_name": family_name or app.config["APP_NAME"],
             "locale": getattr(g, "locale", "zh_CN"),
             "languages": LANGUAGES,

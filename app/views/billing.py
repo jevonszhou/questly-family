@@ -7,6 +7,7 @@ from datetime import datetime, time, timedelta
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .. import billing
+from ..queries.dashboard import trend
 from ..db import get_db, registry
 from ..identities import verified_recently
 from ..models import now, oid
@@ -148,12 +149,10 @@ def analysis():
     today = now().astimezone(g.timezone).date()
     start = today - timedelta(days=29)
     period = {"created_at": {"$gte": datetime.combine(start, time.min, tzinfo=g.timezone)}}
-    activity = list(db.transactions.aggregate([{"$match": period}, {"$group": {"_id": None, "earned": {"$sum": {
-        "$cond": [{"$gt": ["$delta", 0]}, "$delta", 0]}}, "spent": {"$sum": {
-        "$cond": [{"$lt": ["$delta", 0]}, {"$abs": "$delta"}, 0]}}}}]))
+    totals = trend(db, None, now().astimezone(g.timezone), 30)
     quests = db.quest_claims.count_documents({**period, "status": "approved"})
     reviewed = db.quest_claims.count_documents({**period, "status": {"$in": ["approved", "rejected"]}})
-    return render_template("billing/analysis.html", totals=activity[0] if activity else {"earned": 0, "spent": 0},
+    return render_template("billing/analysis.html", totals=totals,
                            start=start.isoformat(), today=today.isoformat(), quests=quests,
                            pass_rate=round(100 * quests / reviewed) if reviewed else None,
                            rewards=db.redemptions.count_documents({**period, "status": "approved"}))

@@ -79,3 +79,67 @@ class ReviewTests(unittest.TestCase):
         self.db.quest_claims.find.assert_called_once_with({"kid_id": self.kid["_id"]})
         self.assertIn("再读一次", page)
         self.assertIn("已退回", page)
+
+    def dashboard_fixture(self, allowed=False):
+        self.app.config.update(QUESTLY_UI="modern", PARTIAL_NAVIGATION="all")
+        self.enterContext(patch("app.views.parent.list_kids", return_value=[self.kid]))
+        self.enterContext(patch("app.views.parent.billing.analysis_allowed", return_value=allowed))
+        self.enterContext(patch("app.views.parent.billing.entitlement_end", return_value=None))
+        self.db.pets.find_one.return_value = {"name": "奶糖", "species": "dog", "hp": 85, "max_hp": 100}
+        self.db.quest_claims.find.return_value.sort.return_value.limit.return_value = [self.claim]
+        self.db.quest_claims.count_documents.return_value = 1
+
+    def test_dashboard_has_full_and_partial_fallback_and_checks_membership(self):
+        self.dashboard_fixture()
+        html = self.client.get("/parent/").get_data(as_text=True)
+        self.assertIn("家庭总览", html)
+        self.assertIn("生命值 85 / 100", html)
+        self.assertIn("本期任务进度", html)
+        self.assertNotIn("积分趋势", html)
+        self.db.transactions.aggregate.assert_not_called()
+        partial = self.client.get("/parent/", headers={"X-Questly-Partial": "main-v1"})
+        self.assertEqual(partial.json["schema"], "main-v1")
+        self.assertIn("小禾", partial.json["mainHtml"])
+        self.assertEqual(partial.headers["Cache-Control"], "no-store")
+        self.assertEqual(self.client.get("/parent/?kid_id=" + str(ObjectId())).status_code, 404)
+
+    def test_return_to_classic_layout(self):
+        self.dashboard_fixture()
+        self.client.get("/parent/")
+        with self.client.session_transaction() as session:
+            token = session["_csrf"]
+        response = self.client.post("/parent/layout", data={"_csrf": token, "layout": "classic"},
+                                    follow_redirects=True)
+        self.assertIn("体验新版", response.get_data(as_text=True))
+        self.assertNotIn("q-overview", response.get_data(as_text=True))
+
+    def test_entitled_trend_scoped_to_selected_child(self):
+        self.dashboard_fixture(True)
+        page = self.client.get("/parent/?days=30").get_data(as_text=True)
+        self.assertIn("积分趋势", page)
+        pipeline = self.db.transactions.aggregate.call_args.args[0]
+        self.assertEqual(pipeline[0]["$match"]["kid_id"], self.kid["_id"])
+        self.assertEqual(page.count('tabindex="0" aria-label='), 30)
+
+    def test_refunds_are_separate_from_earnings(self):
+        from zoneinfo import ZoneInfo
+        from app.queries.dashboard import trend
+        today = datetime(2026, 12, 12, 0, 10, tzinfo=ZoneInfo("Asia/Shanghai"))
+        self.db.transactions.aggregate.return_value = [
+            {"_id": {"date": "2026-12-12", "kind": kind}, "amount": amount}
+            for kind, amount in (("quest", 10), ("refund", 30), ("redeem", -30))]
+        totals = trend(self.db, self.kid["_id"], today, 7)
+        self.assertEqual((totals["earned"], totals["spent"], totals["refund"]), (10, 30, 30))
+        self.assertEqual(totals["days"][0]["date"], "2026-12-06")
+        self.assertEqual(totals["days"][-1]["height"], 100)
+
+    def test_child_banner_honors_pet_species_and_member_scope(self):
+        self.dashboard_fixture()
+        self.user = self.kid
+        self.db.pets.find_one.return_value = {"name": "花花", "species": "cat", "hp": 50, "max_hp": 80}
+        html = self.client.get("/me/").get_data(as_text=True)
+        self.assertIn("花花", html)
+        self.assertIn("🐱", html)
+        self.assertNotIn("q-dog", html)
+        self.assertNotIn("确认记账", html)
+        self.assertEqual(self.client.get("/parent/", headers={"X-Questly-Partial": "main-v1"}).status_code, 403)

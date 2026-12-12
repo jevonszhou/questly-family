@@ -1,9 +1,11 @@
 from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
-                   request, url_for, current_app)
+                   request, url_for, current_app, session)
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
 from ..i18n import LANGUAGES
 
+from .. import billing
+from ..queries.dashboard import overview
 from ..db import get_db, registry
 from ..families import end_account, needs_account_setup, pin_fields, valid_pin
 from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
@@ -17,7 +19,7 @@ from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
                       verify_member_pin, add_channel, get_channel, remove_channel, update_channel)
 from ..notify import (CHANNELS, channel_summary, compose, deliver, events_for, fanout,
                       mark_all_read, notify, notify_many, recent, signal_groups, valid_parent_channel)
-from .helpers import as_int, check_goal_reached, parent_required, safe_next
+from .helpers import as_int, check_goal_reached, parent_required, safe_next, local_now
 from .partial import form_result, form_unavailable, render_navigation_page, vary_navigation
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
@@ -37,6 +39,19 @@ QUICK_AWARDS = [10, 25, 50, 100]
 def dashboard():
     db = get_db()
     kids = list_kids(db)
+    if session.get("family_layout", current_app.config["QUESTLY_UI"]) == "modern":
+        selected = request.args.get("kid_id")
+        kid = next((k for k in kids if str(k["_id"]) == selected), None)
+        if selected and not kid:
+            abort(404)
+        if kids:
+            kid = kid or kids[0]
+            days = 30 if request.args.get("days") == "30" else 7
+            allowed = g.is_family_parent and billing.analysis_allowed(
+                g.family_id, billing.entitlement_end(g.family_id))
+            return render_navigation_page(
+                "parent/overview.html", kids=kids,
+                **overview(db, kid, local_now(), days, allowed))
     return render_navigation_page(
         "parent/dashboard.html",
         kids=kids,
@@ -50,6 +65,16 @@ def dashboard():
 # ---------------------------------------------------------------------------
 # points
 # ---------------------------------------------------------------------------
+
+@bp.post("/layout")
+@parent_required
+def layout():
+    choice = request.form.get("layout")
+    if choice not in ("classic", "modern"):
+        abort(400)
+    session["family_layout"] = choice
+    return redirect(url_for("parent.dashboard"))
+
 
 @bp.post("/award")
 @parent_required

@@ -1,0 +1,112 @@
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% block title %}{{ _('家庭总览') }} · {{ family_name }}{% endblock %}
+{% block content %}
+{% set self_url = url_for('parent.dashboard', kid_id=kid._id, days=period) %}
+<div class="q-overview">
+  <div class="q-heading">
+    <h1>{{ _('家庭总览') }}</h1>
+    {% include 'parent/_layout_choice.html' %}
+  </div>
+  <nav class="q-tabs" aria-label="查看孩子">
+    {% for child in kids %}
+      <a href="{{ url_for('parent.dashboard', kid_id=child._id, days=period) }}"
+         {% if child._id == kid._id %}aria-current="true"{% endif %}>
+         {{ child.avatar }} {{ child.name }}
+      </a>
+    {% endfor %}
+  </nav>
+  <section class="q-banner {{ 'q-dog' if pet and pet.species == 'dog' }}">
+    <div>
+      <a href="{{ url_for('parent.kid_detail', kid_id=kid._id) }}"><strong>{{ kid.name }}</strong> · 积分账户</a>
+      <div class="q-balance"><span aria-hidden="true">⭐</span>{{ kid.points }} <small>可用积分</small></div>
+      <div class="q-buttons">
+        <button class="q-action" type="button" data-adjust="plus">＋ 加分</button>
+        <button class="q-action q-light" type="button" data-adjust="minus">− 扣分</button>
+      </div>
+      <noscript><a href="{{ url_for('parent.kid_detail', kid_id=kid._id) }}">前往账户加扣分</a></noscript>
+    </div>
+    {% include 'partials/companion.html' %}
+  </section>
+  <dialog class="q-dialog" aria-labelledby="adjust-heading">
+    <form method="post" action="{{ url_for('parent.award') }}">
+      {{ csrf_field() }}{{ idempotency_field() }}
+      <input type="hidden" name="kid_id" value="{{ kid._id }}">
+      <input type="hidden" name="next" value="{{ self_url }}">
+      <input type="hidden" name="negate" value="">
+      <h2 id="adjust-heading">{{ kid.name }} · <span data-direction></span></h2>
+      <label>积分数<input type="number" name="amount" min="1" max="1000" required inputmode="numeric" value="10" autofocus></label>
+      <label>原因<input name="reason" required maxlength="240" placeholder="请填写积分变动原因"></label>
+      <output aria-live="polite" data-balance="{{ kid.points }}"></output>
+      <div class="q-buttons">
+        <button type="button" class="btn btn--ghost" data-dismiss>取消</button>
+        <button type="submit" class="q-action">确认记账</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="q-panels">
+    <section class="q-panel">
+      <div class="q-heading"><h2>待审核任务 · {{ claim_count }}</h2><a href="{{ url_for('parent.approvals') }}">全家待办</a></div>
+      {% for c in claims %}
+      <div class="q-request">
+        <div class="q-row"><strong>{{ c.quest_emoji }} {{ c.quest_title }}</strong><span>+{{ c.points }} 分</span></div>
+        <small>{{ c.created_at | datetime }} 提交</small>
+        {% include 'parent/_decide_claim.html' %}
+      </div>
+      {% else %}<p>当前没有待审核的任务。</p>{% endfor %}
+      {% if order_count %}
+      <h3>已扣分，待交付 · {{ order_count }}</h3>
+      {% for r in redemptions %}
+        <div class="q-request">
+          <div class="q-row"><strong>{{ r.reward_emoji }} {{ r.reward_title }}</strong><span>已扣 {{ r.cost }} 分</span></div>
+          {% include 'parent/_decide_redemption.html' %}
+        </div>
+      {% endfor %}
+      {% endif %}
+    </section>
+    <section class="q-panel">
+      {% if trend %}
+        <div class="q-heading"><h2>积分趋势</h2>
+          <nav class="q-tabs" aria-label="统计周期">{% for n in [7, 30] %}
+            <a href="{{ url_for('parent.dashboard', kid_id=kid._id, days=n) }}" {% if period == n %}aria-current="true"{% endif %}>{{ n }} 天</a>
+          {% endfor %}</nav>
+        </div>
+        <p>获得 <b>+{{ trend.earned }}</b>　支出 {{ trend.spent }}　退款 {{ trend.refund }}</p>
+        <div class="q-bars" aria-label="每日获得积分">
+          {% for day in trend.days %}
+          <div tabindex="0" aria-label="{{ day.date }} 获得 {{ day.earned }} 分">
+            <i style="height:{{ day.height }}%"></i>
+            <span>{{ day.date[5:] }} · {{ day.earned }} 分</span>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="q-row"><small>{{ trend.days[0].date }}</small><small>每日获得积分</small><small>今天</small></div>
+      {% else %}
+        <div class="q-heading"><h2>本期任务进度</h2><a href="{{ url_for('parent.quests') }}">管理任务</a></div>
+        <p>已通过 {{ done }} 次，共 {{ target }} 次</p>
+        <progress value="{{ done }}" max="{{ [target, 1] | max }}" aria-label="任务完成情况"></progress>
+      {% endif %}
+      <h3>最近积分流水</h3>
+      {% for t in activity %}
+        <div class="q-row"><div>{{ t.reason }}<br><small>{{ t.created_at | ago }} · 余额 {{ t.balance_after }}</small></div>
+        <b class="{{ 'q-negative' if t.delta < 0 }}">{{ t.delta | signed }}</b></div>
+      {% else %}<p>还没有积分变动。</p>{% endfor %}
+    </section>
+    <section class="q-panel">
+      <div class="q-heading"><h2>当前任务</h2><a href="{{ url_for('parent.quests') }}">任务管理</a></div>
+      {% for task in tasks[:6] %}
+        <div class="q-row"><div>{{ task.emoji }} {{ task.title }}<br>
+          <small>通过 {{ task.done_count }} 次 · 待审 {{ task.pending_count }} 次 · 还可提交 {{ task.limit - task.used }} 次</small></div>
+          <b>+{{ task.points }}</b></div>
+      {% else %}<p>还没有分配任务。</p>{% endfor %}
+    </section>
+    <section class="q-panel">
+      <div class="q-heading"><h2>奖励商城</h2><a href="{{ url_for('parent.rewards') }}">管理奖励</a></div>
+      {% for r in rewards %}
+        <div class="q-row"><div>{{ r.emoji }} {{ r.title }}<br><small>{{ '已兑完' if r.sold_out else ('可兑换' if r.cost <= kid.points else '还差 %s 分' | format(r.cost-kid.points)) }}</small></div>
+          <b>{{ r.cost }} 分</b></div>
+      {% else %}<p>还没有上架奖励。</p>{% endfor %}
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -5,6 +5,7 @@ from flask import g
 LANGUAGES = {"zh_CN": "简体中文", "en": "English"}
 
 ENGLISH = {
+    "体验新版": "Try new layout", "返回经典版": "Classic layout", "家庭总览": "Family overview",
     "语言": "Language", "菜单": "Menu", "默认语言": "System default", "注销": "Sign out", "退出": "Log out",
     "正在加载…": "Loading…", "页面加载失败，请重试。": "Could not load the page. Please try again.", "重试": "Retry",
     "提交结果尚未确认，请先刷新状态。": "The result is unconfirmed. Refresh the status first.", "刷新状态": "Refresh status",

@@ -4,6 +4,7 @@
 {% block content %}
 <div class="section__head section__head--page">
   <h2>{{ _('奖励积分') }}</h2>
+  {% include 'parent/_layout_choice.html' %}
   {% if approvals_waiting %}
     <a class="btn btn--warn btn--sm" href="{{ url_for('parent.approvals') }}">
       {{ approvals_waiting }} 项待处理

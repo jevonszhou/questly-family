@@ -6,7 +6,16 @@
 
 {% block content %}
 
-{% if pet %}
+{% if modern and pet %}
+  <section class="q-banner q-kid {{ 'q-dog' if pet.species == 'dog' }}">
+    <div>
+      <h2>{{ kid.name }}的今日任务</h2>
+      <p>还可以做 {{ open_quests | length }} 项任务</p>
+      <a class="q-action" href="#today">查看任务</a>
+    </div>
+    {% include 'partials/companion.html' %}
+  </section>
+{% elif pet %}
   <a class="card pet-summary" href="{{ url_for('kid.pet') }}"{% if pilot_scope %} data-partial-link="kid.pet"{% endif %}>
     <span class="pet-face">{{ {'cat':'🐱','dog':'🐶','rabbit':'🐰','dinosaur':'🦖'}.get(pet.species, '🐾') }}</span>
     <div class="pet-summary__text"><strong>{{ pet.name }}</strong>
@@ -51,8 +60,8 @@
     <div class="goal__top">
       <span class="goal__emoji">&#127881;</span>
       <div class="goal__text">
-        <p class="goal__label">你很有钱哦！</p>
-        <h2 class="goal__title">你的积分可以换 {{ affordable | length }} 奖励 {{ '' if affordable|length == 1 else '' }}</h2>
+        <p class="goal__label">已经攒够积分啦！</p>
+        <h2 class="goal__title">有 {{ affordable | length }} 项奖励可以兑换</h2>
       </div>
       <a class="btn btn--primary btn--sm" href="{{ url_for('kid.shop') }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}>{{ _('去兑换奖励') }}</a>
     </div>
@@ -65,7 +74,7 @@
     <span class="section__hint">剩下 {{ open_quests | length }} 个</span>
   </div>
 
-  <div class="quests">
+  <div class="quests" id="today">
     {% for q in quests %}
       <article class="quest quest--{{ q.state }}" id="quest-{{ q._id }}">
         <span class="quest__emoji">{{ q.emoji }}</span>
