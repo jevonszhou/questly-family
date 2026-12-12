@@ -102,7 +102,7 @@ def create_app(overrides=None):
     _register_context(app)
     _register_filters(app)
 
-    from .views import auth, billing, cloud, identities, kid, ops, parent, public
+    from .views import auth, billing, cloud, identities, kid, ops, parent, public, reports
 
     app.register_blueprint(public.bp)
     app.register_blueprint(auth.bp)
@@ -112,6 +112,7 @@ def create_app(overrides=None):
     app.register_blueprint(ops.bp)
     app.register_blueprint(kid.bp)
     app.register_blueprint(parent.bp)
+    app.register_blueprint(reports.bp)
 
     from . import cli
     cli.register(app)

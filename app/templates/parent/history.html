@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} · {{ family_name }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/history.css', v='1') }}">{% endblock %}
+{% block content %}
+<section class="card history-report">
+  <h1>历史记录</h1>
+  <nav aria-label="记录类别">
+    {% for key, spec in tabs.items() %}
+      <a href="{{ url_for('reports.history', tab=key, kid_id=fields.kid_id, start=fields.start, end=fields.end) }}"
+         {% if key == tab %}aria-current="page"{% endif %}>{{ spec[0] }}</a>
+    {% endfor %}
+  </nav>
+  <form method="get" action="{{ url_for('reports.history') }}">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label>孩子<select name="kid_id"><option value="">全部孩子</option>
+      {% for child in kids %}
+        <option value="{{ child._id }}" {% if fields.kid_id == child._id|string %}selected{% endif %}>{{ child.name }}{% if child.status == 'inactive' %}（已停用）{% endif %}</option>
+      {% endfor %}
+    </select></label>
+    <label>开始日期<input type="date" name="start" value="{{ fields.start }}"></label>
+    <label>结束日期<input type="date" name="end" value="{{ fields.end }}"></label>
+    {% if options %}
+      <label>{{ '类型' if tab == 'ledger' else '状态' }}<select name="filter">
+        <option value="">全部</option>
+        {% for key, label in options.items() %}<option value="{{ key }}" {% if fields.filter == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <button class="btn btn--primary">查询</button>
+    <a class="btn btn--ghost" href="{{ url_for('reports.history', tab=tab) }}">重置</a>
+  </form>
+  <h2>{{ title }}</h2>
+  <p>按家庭时区（{{ timezone }}）显示，包含结束日期当天。左右滑动可查看关联单号。</p>
+  {% if rows %}
+    <div class="report-table" role="region" tabindex="0" aria-label="{{ title }}">
+      <table>
+        <thead><tr>{% for label in columns.values() %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for row in rows %}<tr>
+            {% for key in columns %}
+              <td>{% if key in ('created_at','decided_at') and row[key] %}{{ row[key][:19]|replace('T',' ') }}{% elif row[key] == '' %}—{% else %}{{ row[key] }}{% endif %}</td>
+            {% endfor %}
+          </tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <nav aria-label="记录翻页">
+      {% if request.args.get('cursor') %}<a href="{{ url_for('reports.history', tab=tab, **fields) }}">返回第一页</a>{% endif %}
+      {% if following %}<a href="{{ following }}">下一页 →</a>{% endif %}
+    </nav>
+    {% if can_export %}
+      <form method="post" action="{{ url_for('reports.export_history') }}">
+        {{ csrf_field() }}
+        <input type="hidden" name="tab" value="{{ tab }}">
+        {% for key, value in fields.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+        <button class="btn btn--ghost" name="format" value="csv">导出表格（CSV）</button>
+        <button class="btn btn--ghost" name="format" value="json">导出结构化数据（JSON）</button>
+        <small>导出上次查询的全部结果，最多 5000 条。导出操作会记录在家庭日志中。</small>
+      </form>
+    {% endif %}
+  {% else %}<p>没有符合条件的记录，试试调整筛选范围。</p>{% endif %}
+</section>
+{% endblock %}

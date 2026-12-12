@@ -25,7 +25,8 @@ class ReviewTests(unittest.TestCase):
             g.account_session = {"_id": "test-session"}
             g.is_family_parent = self.user == self.parent
 
-        for target in ("app.get_db", "app.views.parent.get_db", "app.views.kid.get_db"):
+        for target in ("app.get_db", "app.views.parent.get_db", "app.views.kid.get_db",
+                       "app.views.reports.get_db"):
             self.enterContext(patch(target, return_value=self.db))
         self.db.family_settings.find_one.return_value = {"family_name": "小禾之家"}
         self.db.notifications.count_documents.return_value = 0
@@ -53,6 +54,57 @@ class ReviewTests(unittest.TestCase):
             response = self.client.post(url, data=dict(data, decision="reject"))
             self.assertEqual(response.status_code, 302)
             self.assertEqual(decide.call_args.kwargs["review_note"], "再读一次")
+
+
+    def sample_history(self):
+        self.db.users.find.return_value.sort.return_value = [self.kid]
+        entry = dict(self.claim, reason=" =1+1", delta=-10, kind="parent_deduct",
+                     idempotency_key="hidden-field")
+        self.db["transactions"].find.return_value.sort.return_value.limit.return_value = [entry]
+        return entry
+
+    @patch("app.views.reports.billing.entitlement_end", return_value=None)
+    @patch("app.views.reports.billing.analysis_allowed", return_value=True)
+    def test_history_export_scopes_dates_and_escapes_cells(self, allowed, _end):
+        self.sample_history()
+        fields = {"kid_id": str(self.kid["_id"]), "start": "2026-12-12",
+                  "end": "2026-12-12", "filter": "parent_deduct"}
+        page = self.client.get("/parent/history", query_string=fields)
+        self.assertIn("导出表格", page.get_data(as_text=True))
+        query = self.db["transactions"].find.call_args.args[0]
+        self.assertEqual(query["kid_id"], self.kid["_id"])
+        self.assertEqual(query["kind"], "parent_deduct")
+        dates = query["created_at"]
+        self.assertEqual((dates["$lt"] - dates["$gte"]).days, 1)
+        with self.client.session_transaction() as state:
+            fields["_csrf"] = state["_csrf"]
+        url = "/parent/history/export"
+        csv = self.client.post(url, data=dict(fields, format="csv")).get_data(as_text=True)
+        self.assertIn("' =1+1", csv)
+        self.assertIn(",-10,", csv)
+        result = self.client.post(url, data=dict(fields, format="json"))
+        self.assertEqual(result.json[0]["积分变动"], -10)
+        self.assertNotIn("hidden-field", result.get_data(as_text=True))
+        self.assertEqual(self.db.audit_logs.insert_one.call_count, 2)
+        allowed.return_value = False
+        self.assertEqual(self.client.post(url, data=dict(fields, format="json")).status_code, 403)
+        self.assertEqual(self.db.audit_logs.insert_one.call_count, 2)
+
+    def test_ledger_pagination_is_child_scoped(self):
+        entry = self.sample_history()
+        self.user = self.kid
+        self.db["transactions"].find.return_value.sort.return_value.limit.return_value = [entry] * 31
+        url = "/api/v1/ledger"
+        self.assertEqual(self.client.get(url + "?kid_id=" + str(ObjectId())).status_code, 403)
+        result = self.client.get(url).json
+        self.assertEqual(len(result["items"]), 30)
+        self.assertNotIn("idempotency_key", result["items"][0])
+        self.client.get(url, query_string={"cursor": result["next_cursor"]})
+        query = self.db["transactions"].find.call_args.args[0]
+        self.assertEqual(query["kid_id"], self.kid["_id"])
+        self.assertEqual(query["$or"][1]["_id"]["$lt"], entry["_id"])
+        for invalid in ("?cursor=bad", "?start=oops", "?start=2026-11-22&end=2026-11-21"):
+            self.assertEqual(self.client.get(url + invalid).status_code, 400)
 
     def test_rejection_records_feedback_and_creates_no_credit(self):
         session = self.db.client.start_session.return_value.__enter__.return_value

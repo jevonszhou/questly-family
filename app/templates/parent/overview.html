@@ -87,6 +87,7 @@
         <progress value="{{ done }}" max="{{ [target, 1] | max }}" aria-label="任务完成情况"></progress>
       {% endif %}
       <h3>最近积分流水</h3>
+      <a href="{{ url_for('reports.history', kid_id=kid._id) }}">完整流水 →</a>
       {% for t in activity %}
         <div class="q-row"><div>{{ t.reason }}<br><small>{{ t.created_at | ago }} · 余额 {{ t.balance_after }}</small></div>
         <b class="{{ 'q-negative' if t.delta < 0 }}">{{ t.delta | signed }}</b></div>

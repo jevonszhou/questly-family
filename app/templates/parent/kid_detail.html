@@ -67,7 +67,7 @@
 </section>
 
 <section class="section">
-  <div class="section__head"><h2>积分完整流水</h2></div>
+  <div class="section__head"><h2>最近积分流水</h2><a href="{{ url_for('reports.history', kid_id=kid._id) }}">完整流水 →</a></div>
   <div class="card feed">
     {% for t in history %}
       <div class="feed__row">
