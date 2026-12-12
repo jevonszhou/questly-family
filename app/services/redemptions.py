@@ -31,7 +31,7 @@ def _period_key(period, local_now):
     return local_now.strftime("%Y-%m-%d")
 
 
-def redeem(db, kid, reward, local_now=None, idempotency_key=None):
+def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, tx=None):
     """Reserve stock, debit points and create both records in one transaction."""
     key = str(idempotency_key or uuid.uuid4().hex)
     if len(key) > 150:
@@ -46,7 +46,7 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None):
             return None, "兑换记录不匹配，请刷新后重试。"
         return dict(prior, replayed=True), None
 
-    prior = db.redemptions.find_one({"idempotency_key": key})
+    prior = db.redemptions.find_one({"idempotency_key": key}, session=tx)
     if prior:
         return replay(prior)
     stamp = datetime.now(timezone.utc)
@@ -116,6 +116,12 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None):
                                    {"$set": {"source_id": doc["_id"]}}, session=session)
         return doc, None
 
+    if tx is not None:
+        try:
+            return commit(tx)
+        except _RejectedRedemption as exc:
+            # The outer command must abort any inventory reservation on failure.
+            raise ValueError(str(exc)) from exc
     try:
         with client.start_session() as session:
             return session.with_transaction(commit)
@@ -126,7 +132,7 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None):
         return replay(prior) if prior else (None, "兑换没有完成，请重试。")
 
 
-def decide_redemption(db, redemption_id, approve, actor):
+def decide_redemption(db, redemption_id, approve, actor, *, tx=None):
     """Deliver or reject an order; the refund and restock cannot split."""
     red_id = _oid(redemption_id)
     if not red_id:
@@ -181,5 +187,7 @@ def decide_redemption(db, redemption_id, approve, actor):
         }, session=session)
         return red
 
+    if tx is not None:
+        return commit(tx)
     with client.start_session() as session:
         return session.with_transaction(commit)

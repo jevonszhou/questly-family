@@ -139,3 +139,77 @@ class DeviceTests(unittest.TestCase):
             self.assertEqual(result["claims"]["pending"], 31)
             self.assertEqual(len(result["totals"]["days"]), 7)
             self.call("GET", "parent/analysis?days=9999", parent, status=422)
+
+    def test_two_devices_from_task_to_refund(self):
+        parent = self.unlock(self.parent)["access_token"]
+        child = self.unlock(self.kid)["access_token"]
+        task = self.db.quests.insert_one(dict(title="阅读", points=10, active=True, repeat="once",
+            subtasks=[{"id": "read", "text": "读一章"}])).inserted_id
+        reward = self.db.rewards.insert_one(dict(title="野餐", active=True, cost=30,
+                                                stock_mode="fixed", stock=1)).inserted_id
+        adjust = f"parent/kids/{self.kid}/adjustments"
+        self.call("POST", adjust, child, {"delta": 99, "reason": "越权"}, "bad", 403)
+        for delta in (True, 0, 1.5, -1, 1001):
+            self.call("POST", adjust, parent, {"delta": delta, "reason": "无效"}, "invalid", 422)
+        bonus = {"delta": 85, "reason": "家务"}
+        self.call("POST", adjust, parent, bonus, status=422)
+        self.call("POST", adjust, parent, bonus, "start")
+        self.call("POST", adjust, parent, {"delta": -5, "reason": "未整理"}, "deduct")
+        self.call("POST", adjust, parent, dict(bonus, delta=100), "start", 409)
+        task_url = f"me/quests/{task}"
+        step = task_url + "/steps/read"
+        body = dict(period="once", completed=True, version=0)
+        self.call("POST", task_url + "/claims", child, {"period": "once"}, "early", 422)
+        self.call("PUT", step, child, dict(body, period="yesterday"), "expired", 409)
+        self.assertEqual(self.call("PUT", step, child, body, "step").json["version"], 1)
+        self.assertTrue(self.call("PUT", step, child, body, "step").json["replayed"])
+        self.call("PUT", step, child, dict(body, completed=False), "stale", 409)
+        note = dict(period="once", submit_note="读完一章")
+        request = self.call("POST", task_url + "/claims", child, note, "submit").json
+        self.assertEqual((request["status"], request["points"], request["pet"]["hp"]), ("pending", 80, 95))
+        self.call("PUT", step, child, dict(body, version=1), "previous-step", 409)
+        self.call("POST", task_url + "/claims", child, note, "another", 422)
+        pending = self.call("GET", "parent/pending", parent).json["items"][0]
+        self.assertEqual(pending["submit_note"], note["submit_note"])
+        decision = f"parent/claims/{request['id']}/decision"
+        approve = dict(decision="approve", review_note="做得好")
+        self.call("POST", decision, parent, dict(approve, points=800), "bad-value", 422)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: self.call("POST", decision, parent, approve, "approve").json, range(2)))
+        self.assertEqual(sorted(r["replayed"] for r in results), [False, True])
+        self.assertEqual(len({r["transaction_id"] for r in results}), 1)
+        self.call("POST", decision, parent, approve, "new-decision", 409)
+        replay = self.call("POST", task_url + "/claims", child, note, "submit").json
+        self.assertEqual((replay["status"], replay["points"], replay["pet"]["hp"]), ("approved", 90, 100))
+        buy = f"me/rewards/{reward}/redemptions"
+        self.call("POST", buy, child, {"expected_cost": 29}, "price", 409)
+        order = self.call("POST", buy, child, {"expected_cost": 30}, "buy").json
+        self.assertEqual(order["points"], 60)
+        self.assertEqual(self.db.rewards.find_one({"_id": reward})["stock"], 0)
+        self.assertEqual(self.call("GET", "parent/pending?kind=redemptions", parent).json["items"][0]["_id"],
+                         order["id"])
+        reject = f"parent/redemptions/{order['id']}/decision"
+        refunded = self.call("POST", reject, parent, {"decision": "reject"}, "refund").json
+        self.assertEqual((refunded["status"], refunded["points"], refunded["pet"]["hp"]), ("rejected", 90, 100))
+        self.assertTrue(self.call("POST", reject, parent, {"decision": "reject"}, "refund").json["replayed"])
+        self.assertEqual(self.db.rewards.find_one({"_id": reward})["stock"], 1)
+        self.assertEqual(self.db.users.find_one({"_id": self.kid})["lifetime_points"], 95)
+        self.assertEqual(self.db.notifications.count_documents({"event": "approval_waiting"}), 2)
+        ledger = self.call("GET", "ledger", child).json["items"]
+        self.assertEqual(sum(r["delta"] for r in ledger), 90)
+        self.assertEqual(len(ledger), 5)
+        events = self.call("GET", "pet-events?transaction=" + replay["transaction_id"], child).json["items"]
+        self.assertEqual(events[0]["applied_hp_delta"], 5)
+        self.assertEqual(self.call("GET", "dashboard", child).json["points"], 90)
+
+    def test_inventory_rollback_and_permission_checks(self):
+        kid = self.unlock(self.kid)["access_token"]
+        reward = self.db.rewards.insert_one(dict(title="活动", active=True, cost=30, stock=1)).inserted_id
+        path = f"me/rewards/{reward}/redemptions"
+        self.call("POST", path, kid, {"expected_cost": 30}, "no-points", 422)
+        self.assertEqual(self.db.rewards.find_one({"_id": reward})["stock"], 1)
+        self.assertEqual(self.db.api_commands.count_documents({}), 0)
+        self.assertEqual(self.db.redemptions.count_documents({}), 0)
+        self.call("POST", "me/quests/" + str(ObjectId()) + "/claims", kid, {"period": "once"}, "missing", 404)
+        self.db.users.update_one({"_id": self.kid}, {"$set": {"status": "inactive"}})
+        self.call("POST", path, kid, {"expected_cost": 30}, "disabled", 401)

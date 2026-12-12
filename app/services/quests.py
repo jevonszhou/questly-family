@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError
 from .points import apply_points_in_session
 
 
-def decide_quest_claim(db, claim_id, approve, actor, review_note=""):
+def decide_quest_claim(db, claim_id, approve, actor, review_note="", *, tx=None):
     try:
         claim_oid = claim_id if isinstance(claim_id, ObjectId) else ObjectId(str(claim_id))
     except (InvalidId, TypeError):
@@ -50,11 +50,13 @@ def decide_quest_claim(db, claim_id, approve, actor, review_note=""):
             }, session=session)
         return claim
 
+    if tx is not None:
+        return commit(tx)
     with db.client.start_session() as session:
         return session.with_transaction(commit)
 
 
-def submit_claim(db, quest_id, kid_id, local_now, idempotency_key=None, note=""):
+def submit_claim(db, quest_id, kid_id, local_now, idempotency_key=None, note="", *, tx=None):
     """Read the quota and allocate its next sequence in one Mongo snapshot."""
     from ..models import period_key, quest_times, _quest_all_done
 
@@ -112,9 +114,13 @@ def submit_claim(db, quest_id, kid_id, local_now, idempotency_key=None, note="")
         }
         db.quest_claims.insert_one(doc, session=session)
         if steps:
-            db.quest_progress.delete_one(scope, session=session)
+            # Retain a version fence so an old client cannot tick a step on the next attempt.
+            db.quest_progress.update_one(scope, {"$set": {"done": [], "updated_at": doc["created_at"]},
+                                                 "$inc": {"version": 1}}, session=session)
         return doc, None
 
+    if tx is not None:
+        return commit(tx)
     for _ in range(3):
         try:
             with db.client.start_session() as session:
@@ -123,3 +129,15 @@ def submit_claim(db, quest_id, kid_id, local_now, idempotency_key=None, note="")
             # Re-read both the request and remaining quota, never just bump seq.
             continue
     return None, "任务状态已变化，请刷新后重试。"
+
+
+def set_step(db, tx, quest, kid_id, period, step_id, completed, version):
+    """The caller has checked the assignment and period inside this transaction."""
+    scope = {"quest_id": quest["_id"], "kid_id": kid_id, "period": period}
+    progress = db.quest_progress.find_one(scope, session=tx) or {}
+    if progress.get("version", 0) != version:
+        return None
+    update = {"$addToSet" if completed else "$pull": {"done": step_id},
+              "$inc": {"version": 1}, "$set": {"updated_at": datetime.now(timezone.utc)}}
+    return db.quest_progress.find_one_and_update(scope, update, upsert=True, session=tx,
+                                                 return_document=ReturnDocument.AFTER)

@@ -26,3 +26,10 @@ def string(data, key, length, *, optional=False, strip=True):
     if not value and not optional:
         abort(422)
     return value
+
+
+def integer(data, key, minimum, maximum):
+    value = data.get(key)
+    if type(value) is not int or not minimum <= value <= maximum:
+        abort(422)
+    return value
