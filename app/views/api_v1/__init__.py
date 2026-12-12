@@ -46,4 +46,4 @@ def records():
                    timezone=str(g.timezone))
 
 
-from . import devices  # noqa: E402,F401
+from . import devices, reads  # noqa: E402,F401

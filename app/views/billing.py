@@ -145,6 +145,15 @@ def notify():
 def analysis():
     if not g.is_family_parent or not billing.analysis_allowed(g.family_id, billing.entitlement_end(g.family_id)):
         abort(403)
+    try:
+        data, kid_id, start, end, today = analysis_data()
+    except ValueError:
+        return Response("请选择不晚于今天、跨度不超过 366 天的有效日期。", 400, mimetype="text/plain")
+    return render_template("billing/analysis.html", **data, selected=kid_id, timezone=g.timezone,
+                           start=start.isoformat(), end=end.isoformat(), today=today.isoformat())
+
+
+def analysis_data():
     db = get_db()
     today = now().astimezone(g.timezone).date()
     try:
@@ -155,8 +164,8 @@ def analysis():
         start = date.fromisoformat(request.args["start"]) if request.args.get("start") else end - timedelta(days=days-1)
         if end > today or not 0 <= (end - start).days < 366 or start.year < 1970:
             raise ValueError
-    except (ValueError, OverflowError):
-        return Response("请选择不晚于今天、跨度不超过 366 天的有效日期。", 400, mimetype="text/plain")
+    except OverflowError as error:
+        raise ValueError from error
     kid_id = oid(request.args["kid_id"]) if request.args.get("kid_id") else None
     if request.args.get("kid_id") and not kid_id:
         abort(404)
@@ -164,5 +173,4 @@ def analysis():
                      datetime.combine(end, time.min, g.timezone))
     if data is None:
         abort(404)
-    return render_template("billing/analysis.html", **data, selected=kid_id, timezone=g.timezone,
-                           start=start.isoformat(), end=end.isoformat(), today=today.isoformat())
+    return data, kid_id, start, end, today

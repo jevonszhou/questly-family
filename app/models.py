@@ -540,7 +540,7 @@ def toggle_subtask(db, quest, kid, key, subtask_id, *, completed=None):
     op = "$addToSet" if completed else "$pull"
     db.quest_progress.update_one(
         {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key},
-        {op: {"done": subtask_id}, "$set": {"updated_at": now()}},
+        {op: {"done": subtask_id}, "$set": {"updated_at": now()}, "$inc": {"version": 1}},
         upsert=True,
     )
     return quest_progress(db, quest, kid, key)
@@ -589,7 +589,10 @@ def quests_for_kid(db, kid, local_now):
 
         quest = dict(quest)
         subtasks = quest.get("subtasks") or []
-        ticked = quest_progress(db, quest, kid, key) if subtasks else set()
+        progress = (db.quest_progress.find_one(
+            {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key}) or {}) if subtasks else {}
+        quest["version"] = int(progress.get("version", 0))
+        ticked = set(progress.get("done", []))
         ticked &= {step["id"] for step in subtasks}
         recent = claims[0] if claims else {}
         if recent.get("status") == "rejected":

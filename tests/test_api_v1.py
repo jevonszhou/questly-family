@@ -2,6 +2,8 @@
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from unittest.mock import patch
+from urllib.parse import quote
 
 from bson import ObjectId
 from werkzeug.security import generate_password_hash
@@ -107,3 +109,33 @@ class DeviceTests(unittest.TestCase):
         self.root.accounts.update_one({"_id": self.account}, {"$set": {"status": "disabled"}})
         self.call("GET", "session", refreshed["access_token"], status=401)
         self.call("POST", "devices/refresh", refreshed["refresh_token"], status=401)
+
+    def test_dashboard_scope_pagination_and_analysis(self):
+        parent = self.unlock(self.parent)["access_token"]
+        kid = self.unlock(self.kid)["access_token"]
+        other = self.db.users.insert_one({"role": "kid", "name": "另一位孩子", "points": 40}).inserted_id
+        self.db.quest_claims.insert_many([dict(kid_id=self.kid, status="pending", points=5, quest_id=ObjectId(),
+                                               seq=0, period="once", created_at=now()) for _ in range(31)])
+        home = self.call("GET", "dashboard", kid).json
+        self.assertEqual(home["pending"], {"claims": 31, "redemptions": 0})
+        self.assertEqual(len(home["kids"]), 1)
+        self.assertIsNone(home["trend"])
+        self.assertEqual(home["pet"]["hp"], 100)
+        for path in ("dashboard", "ledger", "pet-events"):
+            self.call("GET", path + "?kid_id=" + str(other), kid, status=403)
+        self.call("GET", "dashboard?kid_id=" + str(ObjectId()), parent, status=404)
+        self.call("GET", "parent/pending", kid, status=403)
+        first = self.call("GET", "parent/pending?kind=claims", parent).json
+        second = self.call("GET", "parent/pending?cursor=" + quote(first["next_cursor"]), parent).json
+        self.assertEqual(len(first["items"]), 30)
+        self.assertEqual(len(second["items"]), 1)
+        self.assertNotIn(second["items"][0]["_id"], {row["_id"] for row in first["items"]})
+        with patch("app.billing.analysis_allowed", return_value=False):
+            self.call("GET", "parent/analysis", parent, status=403)
+            self.assertIsNone(self.call("GET", "dashboard", parent).json["trend"])
+        with patch("app.billing.analysis_allowed", return_value=True):
+            self.call("GET", "parent/analysis", kid, status=403)
+            result = self.call("GET", "parent/analysis?days=7&kid_id=" + str(self.kid), parent).json
+            self.assertEqual(result["claims"]["pending"], 31)
+            self.assertEqual(len(result["totals"]["days"]), 7)
+            self.call("GET", "parent/analysis?days=9999", parent, status=422)
