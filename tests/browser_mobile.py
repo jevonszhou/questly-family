@@ -1,4 +1,5 @@
 """Real HTTP origin, Chrome and service workers, with an isolated in-memory family."""
+import os
 from pathlib import Path
 import sys
 from threading import Thread
@@ -21,10 +22,15 @@ class Site:
         self.port = 0
         self.server = None
         self.writes = []
+        self.update = False
 
         @case.app.before_request
         def trace_actions():
             from flask import request
+            if self.update and request.path == "/service-worker.js" and case.app.config["PWA_ENABLED"]:
+                worker = Path(case.app.static_folder, "service-worker.js").read_text(encoding="utf8")
+                return case.app.response_class(worker.replace("questly-static-v", "questly-static-test-v"),
+                                               mimetype="text/javascript")
             if request.method == "POST":
                 self.writes.append(request.path)
 
@@ -57,6 +63,15 @@ def check_worker(browser, site):
     page.goto(site.origin + "/parent/settings")
     expect(page.locator("[data-check-update]")).to_be_visible()
     page.wait_for_function("navigator.serviceWorker.controller !== null")
+    print("Checking update deferral and activation", flush=True)
+    site.update = True
+    page.locator("[data-check-update]").click()
+    page.locator("[data-defer-update]").click()
+    expect(page.locator("[data-update]")).to_be_hidden()
+    page.locator("[data-check-update]").click()
+    with page.expect_navigation():
+        page.locator("[data-apply-update]").click()
+    page.wait_for_function("async () => (await caches.keys()).some(k => k.startsWith('questly-static-test-v'))")
     page.goto(site.origin + "/parent/history")
     page.evaluate("fetch('/api/v1/ledger').then(r => r.json())")
     page.evaluate("fetch('/static/icons/icon.svg?private-test=yes')")
@@ -89,6 +104,7 @@ def check_worker(browser, site):
       && !(await caches.keys()).some(k => k.startsWith('questly-static-'))""")
     expect(cold.locator('link[rel="manifest"]')).to_have_count(0)
     context.close()
+    site.update = False
     site.case.app.config["PWA_ENABLED"] = True
 
 
@@ -195,6 +211,21 @@ def check_session(browser, site, channel, width):
     case.app.config.update(QUESTLY_UI="modern", PARTIAL_FORMS=True)
 
 
+def check_install(browser, site):
+    # Use only a disposable Linux runner and the test browser's temporary profile.
+    print("Checking Chrome PWA installation and app window", flush=True)
+    cdp = browser.new_browser_cdp_session()
+    app = {"manifestId": site.origin + "/"}
+    cdp.send("PWA.install", dict(app, installUrlOrBundleUrl=site.origin + "/"))
+    try:
+        target = cdp.send("PWA.launch", app)
+        info = cdp.send("Target.getTargetInfo", target)["targetInfo"]
+        assert info["type"] == "page" and info["targetId"] == target["targetId"]
+    finally:
+        cdp.send("PWA.uninstall", app)
+        cdp.detach()
+
+
 def run():
     case = ReviewTests()
     site = None
@@ -210,6 +241,8 @@ def run():
             for width in (360, 390, 768, 1280):
                 for channel in ("web", "harmony"):
                     check_session(browser, site, channel, width)
+            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted":
+                check_install(browser, site)
             browser.close()
     finally:
         if site:

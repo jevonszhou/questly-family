@@ -13,6 +13,8 @@ jobs:
         with:
           persist-credentials: false
       - run: docker compose -f compose.test.yml run --build --rm tests
+      - name: Check restore into fresh database names
+        run: docker compose -f compose.test.yml exec -T mongo sh -es < scripts/test_restore.sh
       - if: always()
         run: docker compose -f compose.test.yml down -v
   browser-tests:
