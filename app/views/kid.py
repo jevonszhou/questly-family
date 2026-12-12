@@ -70,6 +70,10 @@ def buy(reward_id):
         flash("该奖励当前不可兑换。", "error")
         return form_result(destination, accepted=False)
 
+    expected = request.form.get("expected_cost")
+    if expected is not None and expected != str(reward["cost"]):
+        flash("奖励价格已变更，请刷新后重新确认。", "warn")
+        return form_result(destination, accepted=False)
     redemption, error = redeem(db, g.user, reward, local_now(),
                       request.form.get("idempotency_key"))
     if error:

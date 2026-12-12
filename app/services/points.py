@@ -22,6 +22,16 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _replay(db, prior, kid_id, delta, reason, actor, kind, source_type, source_id, session=None):
+    expected = (kid_id, delta, str(reason or ("积分奖励" if delta > 0 else "积分扣除"))[:240],
+                (actor or {}).get("_id"), kind, source_type, _oid(source_id) if source_id else None)
+    actual = tuple(prior.get(k) for k in (
+        "kid_id", "delta", "reason", "actor_id", "kind", "source_type", "source_id"))
+    if expected != actual:
+        return None, None
+    return db.users.find_one({"_id": kid_id}, session=session), dict(prior, replayed=True)
+
+
 def adjust_points(db, kid_id, delta, reason, actor, kind="parent_award",
                   *, idempotency_key=None, source_type="manual", source_id=None):
     """Atomically update balance, lifetime points, ledger and linked pet HP.
@@ -36,10 +46,13 @@ def adjust_points(db, kid_id, delta, reason, actor, kind="parent_award",
     delta = int(delta)
     if delta == 0:
         return None, None
-    key = str(idempotency_key or uuid.uuid4().hex)[:180]
+    key = str(idempotency_key or uuid.uuid4().hex)
+    if len(key) > 150 or (source_type == "manual" and key.startswith(
+            ("quest-approve:", "redeem:", "redemption-refund:"))):
+        return None, None
     prior = db.transactions.find_one({"idempotency_key": key})
     if prior:
-        return db.users.find_one({"_id": prior["kid_id"]}), prior
+        return _replay(db, prior, kid_oid, delta, reason, actor, kind, source_type, source_id)
 
     actor = actor or {}
     stamp = _now()
@@ -56,7 +69,8 @@ def adjust_points(db, kid_id, delta, reason, actor, kind="parent_award",
             return session.with_transaction(commit)
     except DuplicateKeyError:
         prior = db.transactions.find_one({"idempotency_key": key})
-        return (db.users.find_one({"_id": prior["kid_id"]}), prior) if prior else (None, None)
+        return (_replay(db, prior, kid_oid, delta, reason, actor, kind, source_type, source_id)
+                if prior else (None, None))
 
 
 def apply_points_in_session(db, session, kid_id, delta, reason, actor, kind,
@@ -69,7 +83,7 @@ def apply_points_in_session(db, session, kid_id, delta, reason, actor, kind,
     key = str(idempotency_key)[:180]
     prior = db.transactions.find_one({"idempotency_key": key}, session=session)
     if prior:
-        return db.users.find_one({"_id": prior["kid_id"]}, session=session), prior
+        return _replay(db, prior, kid_oid, delta, reason, actor, kind, source_type, source_id, session)
     delta = int(delta)
     actor = actor or {}
     stamp = stamp or _now()
@@ -77,6 +91,8 @@ def apply_points_in_session(db, session, kid_id, delta, reason, actor, kind,
     if delta > 0 and kind in {"quest", "parent_award"}:
         inc["lifetime_points"] = delta
     query = {"_id": kid_oid, "role": "kid"}
+    if kind != "refund":
+        query["status"] = {"$ne": "inactive"}
     if delta < 0:
         query["points"] = {"$gte": -delta}
     updated = db.users.find_one_and_update(

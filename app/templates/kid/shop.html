@@ -37,8 +37,9 @@
         {% elif afford %}
           <form method="post" action="{{ url_for('kid.buy', reward_id=r._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
             {{ csrf_field() }}{{ idempotency_field() }}
+            <input type="hidden" name="expected_cost" value="{{ r.cost }}">
             <button class="btn btn--buy" type="submit"
-                    data-confirm="确定花费 {{ r.cost }} 积分兑换「{{ r.title }}」吗？">兑换</button>
+                    data-confirm="现在扣除 {{ r.cost }} 积分兑换「{{ r.title }}」，家长拒绝交付后积分将退回。确认兑换吗？">兑换</button>
           </form>
         {% else %}
           <span class="stamp stamp--lock">还差 {{ r.cost - kid.points }} 积分</span>

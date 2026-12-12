@@ -80,11 +80,19 @@ def award():
     )
     if not kid:
         target = get_user(db, kid_id)
-        if amount < 0 and target and target.get("role") == "kid":
+        if target and target.get("status") == "inactive":
+            flash("孩子账户已停用。", "error")
+        elif target and request.form.get("idempotency_key") and db.transactions.find_one(
+                {"idempotency_key": request.form["idempotency_key"]}, {"_id": 1}):
+            flash("操作编号已使用，请刷新后重试。", "warn")
+        elif amount < 0 and target and target.get("role") == "kid":
             flash(f"积分不足。当前余额为 {target.get('points', 0)}，不能扣除 {abs(amount)}。", "error")
         else:
             flash("找不到这个孩子。", "error")
     else:
+        if entry.get("replayed"):
+            flash("这笔积分已经入账。", "info")
+            return redirect(safe_next(url_for("parent.dashboard")))
         if amount > 0:
             fanout(db, kid, "points_awarded", f"⭐ 获得 {amount} 积分",
                    compose(reason, f"来自：{g.user['name']}",
@@ -543,7 +551,18 @@ def update_kid(kid_id):
 
     action = request.form.get("action")
     if action == "delete":
-        db.users.update_one({"_id": kid["_id"]}, {"$set": {"status": "inactive"}})
+        def deactivate(session):
+            for records in (db.quest_claims, db.redemptions):
+                if records.find_one({"kid_id": kid["_id"], "status": "pending"}, session=session):
+                    return False
+            db.users.update_one({"_id": kid["_id"]},
+                                {"$set": {"status": "inactive"}}, session=session)
+            return True
+
+        with db.client.start_session() as session:
+            if not session.with_transaction(deactivate):
+                flash("请先处理该孩子的待审核任务和待交付奖励。", "warn")
+                return redirect(url_for("parent.family"))
         db.audit_logs.insert_one({
             "actor_id": g.user["_id"], "actor_role": "parent",
             "action": "kid.deactivated", "target_type": "user",

@@ -33,7 +33,9 @@ def _period_key(period, local_now):
 
 def redeem(db, kid, reward, local_now=None, idempotency_key=None):
     """Reserve stock, debit points and create both records in one transaction."""
-    key = str(idempotency_key or uuid.uuid4().hex)[:180]
+    key = str(idempotency_key or uuid.uuid4().hex)
+    if len(key) > 150:
+        return None, "请求编号过长，请刷新后重试。"
     reward_id = _oid(reward.get("_id"))
     kid_id = _oid(kid.get("_id"))
     if not reward_id or not kid_id or not reward.get("active", True):
@@ -49,10 +51,6 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None):
         return replay(prior)
     stamp = datetime.now(timezone.utc)
     local_now = local_now or stamp
-    cost = int(reward["cost"])
-    mode = reward.get("stock_mode") or ("unlimited" if reward.get("stock") is None else "fixed")
-    if mode not in {"unlimited", "fixed", "periodic"}:
-        mode = "unlimited"
     client = db.client
 
     def commit(session):
@@ -63,6 +61,13 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None):
         if not current_reward:
             return None, "这个奖励当前不可兑换。"
 
+        cost = int(current_reward["cost"])
+        if cost != int(reward["cost"]):
+            return None, "奖励价格已变更，请刷新后重新确认。"
+        mode = current_reward.get("stock_mode") or (
+            "unlimited" if current_reward.get("stock") is None else "fixed")
+        if mode not in {"unlimited", "fixed", "periodic"}:
+            return None, "奖励库存设置无效。"
         reservation = None
         if mode == "fixed":
             reserved = db.rewards.update_one(
@@ -101,7 +106,7 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None):
             "reward_emoji": current_reward.get("emoji", "🎁"), "cost": cost,
             "status": "pending", "debit_transaction_id": transaction["_id"],
             "refund_transaction_id": None, "idempotency_key": key,
-            "stock_reservation": reservation,
+            "stock_reservation": reservation, "stock_mode_at_purchase": mode,
             "created_at": stamp, "decided_at": None, "decided_by": None,
             "decided_by_id": None,
         }
@@ -150,8 +155,12 @@ def decide_redemption(db, redemption_id, approve, actor):
             if not updated:
                 raise RuntimeError("无法退款：孩子账户不存在。")
             reward = db.rewards.find_one({"_id": red.get("reward_id")}, session=session)
-            if reward and (reward.get("stock_mode") or
-                           ("unlimited" if reward.get("stock") is None else "fixed")) == "fixed":
+            original = red.get("stock_mode_at_purchase")
+            if not original and not red.get("stock_reservation") and reward:
+                original = reward.get("stock_mode") or (
+                    "unlimited" if reward.get("stock") is None else "fixed")
+            if original == "fixed" and reward and (
+                    reward.get("stock_mode") or "fixed") == "fixed" and reward.get("stock") is not None:
                 db.rewards.update_one({"_id": reward["_id"]}, {"$inc": {"stock": 1}}, session=session)
             reservation = red.get("stock_reservation")
             if reservation:

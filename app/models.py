@@ -585,6 +585,7 @@ def quests_for_kid(db, kid, local_now):
         quest = dict(quest)
         subtasks = quest.get("subtasks") or []
         ticked = quest_progress(db, quest, kid, key) if subtasks else set()
+        ticked &= {step["id"] for step in subtasks}
         quest["ticked"] = ticked
         quest["steps_done"] = len(ticked)
         quest["steps_total"] = len(subtasks)
@@ -604,70 +605,9 @@ def quests_for_kid(db, kid, local_now):
     return out
 
 
-def claim_quest(db, quest, kid, local_now, idempotency_key=None):
-    """Kid marks a quest as done; it waits for a parent to approve. A quest
-    may allow several goes per period."""
-    from pymongo.errors import DuplicateKeyError
-
-    def replay(prior):
-        if prior["quest_id"] != quest["_id"] or prior["kid_id"] != kid["_id"]:
-            return None, "提交记录不匹配，请刷新后重试。"
-        return dict(prior, replayed=True), None
-
-    if idempotency_key:
-        prior = db.quest_claims.find_one({"idempotency_key": idempotency_key})
-        if prior:
-            return replay(prior)
-    key = period_key(quest.get("repeat", "daily"), local_now)
-    limit = quest_times(quest)
-    used = len(quest_claims_in_period(db, quest, kid, key))
-    if used >= limit:
-        return None, _quest_all_done(quest, limit)
-
-    subtasks = quest.get("subtasks") or []
-    if subtasks:
-        left = len(subtasks) - len(quest_progress(db, quest, kid, key))
-        if left > 0:
-          return None, f"还差 {left} 项步骤，完成后才能提交任务。"
-
-    # Next free slot. Rejected claims keep their slot so the numbering stays
-    # unique, which is what lets the index guard against a double tap.
-    highest = db.quest_claims.find_one(
-        {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key},
-        sort=[("seq", -1)], projection={"seq": 1},
-    )
-    seq = int((highest or {}).get("seq") or 0) + 1 if highest else 0
-
-    base = {
-        "quest_id": quest["_id"],
-        "kid_id": kid["_id"],
-        "kid_name": kid["name"],
-        "kid_avatar": kid.get("avatar"),
-        "quest_title": quest["title"],
-        "quest_emoji": quest.get("emoji", "✅"),
-        "points": int(quest["points"]),
-        "period": key,
-        "status": "pending",
-        "idempotency_key": idempotency_key,
-        "created_at": now(),
-        "decided_at": None,
-        "decided_by": None,
-    }
-    for attempt in range(3):                 # lose a race, take the next slot
-        doc = dict(base, seq=seq + attempt)
-        try:
-            db.quest_claims.insert_one(doc)
-            # A repeatable quest starts its steps over for the next go.
-            if subtasks:
-                clear_progress(db, quest, kid, key)
-            return doc, None
-        except DuplicateKeyError:
-            if idempotency_key:
-                prior = db.quest_claims.find_one({"idempotency_key": idempotency_key})
-                if prior:
-                    return replay(prior)
-            continue
-    return None, "That didn't go through — try again."
+def claim_quest(db, quest, kid, local_now, idempotency_key=None, note=""):
+    from .services.quests import submit_claim
+    return submit_claim(db, quest["_id"], kid["_id"], local_now, idempotency_key, note)
 
 
 def _quest_all_done(quest, limit):
