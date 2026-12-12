@@ -4,24 +4,39 @@
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  if (window.visualViewport && document.body.hasAttribute("data-family-layout")) {
+    const keyboard = () => document.body.classList.toggle("keyboard-open",
+      innerHeight - window.visualViewport.height > 130 &&
+      document.activeElement.matches("input,textarea,[contenteditable]"));
+    window.visualViewport.addEventListener("resize", keyboard);
+    document.addEventListener("focusin", keyboard);
+    document.addEventListener("focusout", keyboard);
+  }
+
   const navToggle = document.querySelector("[data-nav-toggle]");
   if (navToggle) {
     const nav = document.getElementById(navToggle.getAttribute("aria-controls"));
-    const closeNav = function () {
-      nav.classList.remove("is-open");
-      navToggle.setAttribute("aria-expanded", "false");
+    const toggles = Array.from(document.querySelectorAll("[data-nav-toggle], [data-dock-more]"));
+    let trigger = navToggle;
+    const setOpen = function (open) {
+      nav.classList.toggle("is-open", open);
+      toggles.forEach(button => button.setAttribute("aria-expanded", String(open)));
     };
-    navToggle.addEventListener("click", function () {
-      const open = nav.classList.toggle("is-open");
-      navToggle.setAttribute("aria-expanded", String(open));
-    });
+    const closeNav = () => setOpen(false);
+    toggles.forEach(button => button.addEventListener("click", function () {
+      trigger = button;
+      setOpen(!nav.classList.contains("is-open"));
+      if (button.hasAttribute("data-dock-more") && nav.classList.contains("is-open")) {
+        nav.querySelector("a")?.focus({ preventScroll: true });
+      }
+    }));
     document.addEventListener("click", function (event) {
-      if (!nav.contains(event.target) && !navToggle.contains(event.target)) closeNav();
+      if (!nav.contains(event.target) && !toggles.some(button => button.contains(event.target))) closeNav();
     });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && nav.classList.contains("is-open")) {
         closeNav();
-        navToggle.focus();
+        trigger.focus();
       }
     });
     window.addEventListener("resize", function () {

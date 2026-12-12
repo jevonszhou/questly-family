@@ -154,6 +154,46 @@ def check_session(browser, site, channel, width):
     context.close()
     case.kid["points"] = 80
 
+    print(f"Checking parent navigation and rollback at {width}px", flush=True)
+    context = context_for(browser, viewport={"width": width, "height": 800},
+                          service_workers="block", reduced_motion="reduce",
+                          user_agent="QuestlyHarmony QuestlyHuaweiEmbed" if channel == "harmony" else "Chrome")
+    page = context.new_page()
+    page.goto(site.origin + "/parent/")
+    nav = ".parent-dock" if width <= 1080 else ".topnav"
+    expect(page.locator(".parent-dock")).to_be_visible(visible=width <= 1080)
+    page.evaluate("window.samePage = true")
+    for endpoint in ("quests", "approvals", "rewards", "dashboard"):
+        link = page.locator(f'{nav} [data-partial-link="parent.{endpoint}"]')
+        link.click()
+        expect(link).to_have_attribute("aria-current", "page")
+    assert page.evaluate("window.samePage")
+    if width <= 1080:
+        more = page.locator("[data-dock-more]")
+        more.click()
+        expect(page.locator(".topnav")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(more).to_be_focused()
+        expect(page.locator(".topnav")).to_be_hidden()
+    page.locator('[data-adjust="minus"]').click()
+    amount = page.locator('.q-dialog [name="amount"]')
+    amount.fill("12")
+    context.set_offline(True)
+    expect(page.locator("[data-connection]")).to_be_visible()
+    context.set_offline(False)
+    expect(amount).to_be_visible()
+    expect(amount).to_have_value("12")
+    page.keyboard.press("Escape")
+    case.app.config.update(QUESTLY_UI="classic_only", PARTIAL_NAVIGATION="off",
+                           KID_PARTIAL_NAVIGATION="off", PARTIAL_FORMS=False)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("body[data-family-layout]")).to_have_count(0)
+    expect(page.locator(".parent-dock, main[data-partial-scope]")).to_have_count(0)
+    expect(page.locator(".topbar")).to_be_visible()
+    assert not site.writes
+    context.close()
+    case.app.config.update(QUESTLY_UI="modern", PARTIAL_FORMS=True)
+
 
 def run():
     case = ReviewTests()
@@ -167,8 +207,9 @@ def run():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome")
             check_worker(browser, site)
-            check_session(browser, site, "web", 360)
-            check_session(browser, site, "harmony", 390)
+            for width in (360, 390, 768, 1280):
+                for channel in ("web", "harmony"):
+                    check_session(browser, site, channel, width)
             browser.close()
     finally:
         if site:

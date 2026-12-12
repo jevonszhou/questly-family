@@ -8,7 +8,7 @@
   const schema = "main-v1";
   const formSchema = "form-v1";
   const shell = main.dataset.partialShell;
-  const links = Array.from(document.querySelectorAll(":is(.topbar, .tabbar) a[data-partial-link]"));
+  const links = Array.from(document.querySelectorAll(":is(.topbar, .tabbar, .parent-dock) a[data-partial-link]"));
   const routes = new Map(links.map(link => [new URL(link.href).pathname, link.dataset.partialLink]));
   const status = document.querySelector("[data-navigation-status]");
   const retry = document.querySelector("[data-navigation-retry]");
