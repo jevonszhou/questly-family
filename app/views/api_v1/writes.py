@@ -15,12 +15,16 @@ from . import bp
 from .common import integer, payload, require_member, string
 
 
-def run(data, apply):
+def request_key():
     key = request.headers.get("Idempotency-Key", "")
     if not re.fullmatch(r"[a-zA-Z0-9._:-]{1,128}", key):
         abort(422, "请提供有效的请求编号。")
+    return key
+
+
+def run(data, apply):
     try:
-        return execute(get_db(), g.user, key, request.path, data, apply)
+        return execute(get_db(), g.user, request_key(), request.path, data, apply)
     except Conflict as error:
         abort(409, str(error))
 

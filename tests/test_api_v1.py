@@ -213,3 +213,49 @@ class DeviceTests(unittest.TestCase):
         self.call("POST", "me/quests/" + str(ObjectId()) + "/claims", kid, {"period": "once"}, "missing", 404)
         self.db.users.update_one({"_id": self.kid}, {"$set": {"status": "inactive"}})
         self.call("POST", path, kid, {"expected_cost": 30}, "disabled", 401)
+
+    @patch("app.billing.analysis_allowed", return_value=True)
+    def test_export_permission_masking_replay_and_audit(self, allowed):
+        parent = self.unlock(self.parent)["access_token"]
+        kid = self.unlock(self.kid)["access_token"]
+        url = f"parent/kids/{self.kid}/adjustments"
+        self.call("POST", url, parent, {"delta": 5, "reason": "测试"}, "credit")
+        params = dict(format="json", cols=["reason", "delta", "_id"])
+        self.call("POST", "parent/exports", kid, params, "export", 403)
+        self.call("POST", "parent/exports", parent, dict(params, cols=["pin_hash"]), "bad", 400)
+        first = self.call("POST", "parent/exports", parent, params, "export")
+        self.assertEqual(first.json[0]["原因"], "已隐藏")
+        self.assertEqual(first.json[0]["积分变动"], 5)
+        replay = self.call("POST", "parent/exports", parent, params, "export")
+        self.assertEqual(first.json, replay.json)
+        self.assertEqual(first.headers["X-Export-Id"], replay.headers["X-Export-Id"])
+        self.assertEqual(replay.headers["Idempotency-Replayed"], "true")
+        self.call("POST", "parent/exports", parent, dict(params, privacy="full"), "export", 409)
+        self.call("POST", url, parent, {"delta": 2, "reason": "第二笔"}, "second")
+        self.call("POST", "parent/exports", parent, params, "export", 409)
+        self.assertEqual(self.db.audit_logs.count_documents({"action": "history.export"}), 1)
+        allowed.return_value = False
+        self.call("POST", "parent/exports", parent, params, "export", 403)
+
+    def test_cookie_and_device_share_ledger_but_not_write_identity(self):
+        self.get = legacy.MultiFamilyTests.get.__get__(self)
+        self.post = legacy.MultiFamilyTests.post.__get__(self)
+        web = self.app.test_client()
+        self.post(web, "/login", "/login", identity="mobile-test", password=legacy.PASSWORD)
+        legacy.MultiFamilyTests.unlock(self, web, self.parent, "8391")
+        token = self.unlock(self.kid)["access_token"]
+        path = "/api/v1/ledger"
+        self.assertEqual(self.get(web, path).status_code, 200)
+        self.assertEqual(web.get(path, base_url=legacy.HOST,
+                                 headers={"Authorization": "Bearer invalid"}).status_code, 401)
+        self.assertEqual(web.post(f"/api/v1/parent/kids/{self.kid}/adjustments", base_url=legacy.HOST,
+                                  json={"delta": 80, "reason": "未提供设备令牌"}).status_code, 401)
+        self.post(web, "/parent/award", "/parent/", kid_id=str(self.kid), amount="80",
+                  reason="家务", idempotency_key="form-credit")
+        self.post(web, "/parent/award", "/parent/", kid_id=str(self.kid), amount="5",
+                  reason="整理", negate="1", idempotency_key="form-debit")
+        home = self.call("GET", "dashboard", token).json
+        self.assertEqual((home["points"], home["pet"]["hp"]), (75, 95))
+        self.assertEqual(self.get(web, path).json["items"], self.call("GET", "ledger", token).json["items"])
+        self.assertEqual(self.get(web, "/api/v1/pet-events").json["items"],
+                         self.call("GET", "pet-events", token).json["items"])

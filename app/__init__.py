@@ -120,13 +120,23 @@ def create_app(overrides=None):
     from . import cli
     cli.register(app)
 
+    @app.errorhandler(405)
+    def wrong_method(error):
+        if request.path.startswith("/api/v1/"):
+            return {"error": "请求方法无效。", "status": 405}, 405
+        return error
+
     @app.errorhandler(404)
     def not_found(_e):
+        if request.path.startswith("/api/v1/"):
+            return {"error": "找不到接口。", "status": 404}, 404
         return render_template("error.html", code=404,
                                message="找不到此页面。"), 404
 
     @app.errorhandler(500)
     def server_error(_e):
+        if request.path.startswith("/api/v1/"):
+            return {"error": "服务器发生错误，请先核对操作结果。", "status": 500}, 500
         return render_template("error.html", code=500,
                                message="服务器发生错误，请稍后重试。"), 500
 
@@ -166,7 +176,7 @@ def _register_security(app):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        if request.endpoint and not request.endpoint.startswith("static"):
+        if request.path.startswith("/api/v1/") or (request.endpoint and not request.endpoint.startswith("static")):
             response.headers["Cache-Control"] = "no-store"
         return response
 

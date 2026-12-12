@@ -291,8 +291,8 @@ def my_history():
     return _page(child=True)
 
 
-def _masked(rows, columns):
-    salt = secrets.token_bytes(32)
+def _masked(rows, columns, salt=None):
+    salt = salt or secrets.token_bytes(32)
     for row in rows:
         for key in columns:
             if row[key] == "":
@@ -316,23 +316,29 @@ def csv_cell(value):
 def export_history():
     if not may_export():
         abort(403)
-    fmt = request.form.get("format")
+    result, audit = prepare_export(request.form)
+    get_db().audit_logs.insert_one(audit)
+    return result
+
+
+def prepare_export(params, *, salt=None):
+    fmt = params.get("format")
     if fmt not in ("csv", "json"):
         abort(400)
-    privacy = request.form.get("privacy", "masked")
+    privacy = params.get("privacy", "masked")
     if privacy not in ("masked", "full"):
         abort(400)
-    data = _read(request.form, export=True, extended=True)
+    data = _read(params, export=True, extended=True)
     rows, columns = data["rows"], data["columns"]
     if privacy == "masked":
-        _masked(rows, columns)
-    get_db().audit_logs.insert_one({
+        _masked(rows, columns, salt)
+    audit = {
         "privacy": "脱敏" if privacy == "masked" else "完整", "fields": "、".join(columns.values()),
-        "record": request.form.get("record"), "transaction": request.form.get("transaction"),
+        "record": params.get("record"), "transaction": params.get("transaction"),
         "action": "history.export", "actor_id": g.user["_id"], "actor_role": "parent",
-        "target_type": data["tab"], "target_id": request.form.get("kid_id") or "all",
-        "start": request.form.get("start"), "end": request.form.get("end"),
-        "filter": request.form.get("filter"), "count": len(rows), "format": fmt, "created_at": now()})
+        "target_type": data["tab"], "target_id": params.get("kid_id") or "all",
+        "start": params.get("start"), "end": params.get("end"),
+        "filter": params.get("filter"), "count": len(rows), "format": fmt, "created_at": now()}
     if fmt == "json":
         result = jsonify([{label: row[k] for k, label in columns.items()} for row in rows])
     else:
@@ -342,4 +348,4 @@ def export_history():
         writer.writerows([csv_cell(row[k]) for k in columns] for row in rows)
         result = Response("\ufeff" + stream.getvalue(), content_type="text/csv; charset=utf-8")
     result.headers["Content-Disposition"] = f'attachment; filename="questly-{data["tab"]}.{fmt}"'
-    return result
+    return result, audit
