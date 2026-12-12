@@ -2,13 +2,6 @@
 (function () {
   "use strict";
 
-  if ("serviceWorker" in navigator &&
-      (location.protocol === "https:" || location.hostname === "localhost")) {
-    window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(function () {});
-    });
-  }
-
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const navToggle = document.querySelector("[data-nav-toggle]");
@@ -77,6 +70,7 @@
     if (event.defaultPrevented) return;
     const buttons = event.target.querySelectorAll('button[type="submit"], button:not([type])');
     setTimeout(function () {
+      if (event.defaultPrevented) return;
       buttons.forEach(function (b) {
         b.disabled = true;
         b.style.opacity = ".6";

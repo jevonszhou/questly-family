@@ -186,7 +186,8 @@ def healthz():
 @bp.get("/service-worker.js")
 def service_worker():
     response = send_from_directory(
-        os.path.join(current_app.root_path, "static"), "service-worker.js",
+        os.path.join(current_app.root_path, "static"),
+        "service-worker.js" if current_app.config["PWA_ENABLED"] else "retire-worker.js",
         mimetype="application/javascript",
     )
     response.headers["Cache-Control"] = "no-cache"

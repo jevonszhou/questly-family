@@ -1,0 +1,14 @@
+[data-install][hidden], [data-check-update][hidden], .mobile-update[hidden] { display:none; }
+.mobile-update {
+  position:fixed; z-index:90; left:50%; transform:translateX(-50%);
+  bottom:calc(100px + env(safe-area-inset-bottom,0px)); width:min(94%,32rem);
+  display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px;
+  padding:15px; border:1px solid #cde5dd; background:#fff; color:#153d36;
+  border-radius:17px; box-shadow:0 6px 26px #092d2230; font-size:.92rem;
+}
+.install-buttons { display:flex; flex-wrap:wrap; gap:10px; }
+[data-install-status]:empty { display:none; }
+@media (display-mode: standalone) {
+  body { min-height:100dvh; }
+  .page { padding-bottom:calc(32px + env(safe-area-inset-bottom,0px)); }
+}

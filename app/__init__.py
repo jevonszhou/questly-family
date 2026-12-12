@@ -36,6 +36,7 @@ def create_app(overrides=None):
     app = Flask(__name__)
     app.config.from_mapping(
         APP_NAME=APP_NAME,
+        PWA_ENABLED=os.environ.get("PWA_ENABLED", "true").lower() == "true",
         QUESTLY_UI=os.environ.get("QUESTLY_UI", "classic"),
         SUPPORT_QQ_GROUP=os.environ.get("SUPPORT_QQ_GROUP", "").strip() or "1083421363",
         SUPPORT_TELEGRAM_URL=os.environ.get("SUPPORT_TELEGRAM_URL", "").strip() or "https://t.me/questlyfamily",
