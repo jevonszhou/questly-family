@@ -1,4 +1,5 @@
 """Device contract tests run against the disposable MongoDB replica set."""
+import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -19,6 +20,25 @@ class TransportTests(unittest.TestCase):
         self.app = legacy.app_for_test()
         self.addCleanup(self.app.extensions["mongo_client"].close)
         self.web = self.app.test_client()
+
+    def test_contract_covers_every_route_and_mutation(self):
+        with self.web.get("/static/openapi-v1.json", base_url=legacy.HOST) as response:
+            contract = response.json
+        expected = {(method.lower(), re.sub(r"<(\w+)>", r"{\1}", rule.rule.removeprefix("/api/v1")))
+                    for rule in self.app.url_map.iter_rules() if rule.endpoint.startswith("api_v1.")
+                    for method in rule.methods - {"HEAD", "OPTIONS"}}
+        paths = contract["paths"]
+        self.assertEqual(expected, {(method, path) for path in paths for method in paths[path]})
+        ids = set()
+        for method, path in expected:
+            spec = paths[path][method]
+            self.assertNotIn(spec["operationId"], ids)
+            ids.add(spec["operationId"])
+            if method in ("post", "put") and not path.startswith("/devices/"):
+                self.assertIn({"$ref": "#/components/parameters/Key"}, spec["parameters"])
+            if path != "/devices/login":
+                self.assertTrue(spec["security"])
+            self.assertIn("default", spec["responses"])
 
     def test_json_errors_without_cookie_fallback(self):
         for path in ("session", "ledger", "pet-events"):
@@ -275,3 +295,20 @@ class DeviceTests(unittest.TestCase):
         self.call("GET", "session", child["access_token"], status=401)
         self.call("POST", "devices/refresh", child["refresh_token"], status=401)
         self.assertEqual(len(self.call("GET", "devices", owner).json["items"]), 1)
+
+    def test_other_family_records_are_invisible(self):
+        with self.app.app_context():
+            second_account = self.root.accounts.insert_one({"username": "test-other-family"}).inserted_id
+            other_family = create_family(second_account, "第二户", "Asia/Shanghai", "家长", "4567")
+            other = family_db(other_family)
+            other_id = create_kid(other, "家庭二", "🐰", "#123456", pin="7890")
+            claim = other.quest_claims.insert_one({"kid_id": other_id, "status": "pending", "points": 10}).inserted_id
+        parent = self.unlock(self.parent)["access_token"]
+        self.call("GET", "parent/pending?kid_id=" + str(other_id), parent, status=404)
+        self.call("POST", "devices/unlock", parent, {"member_id": str(other_id), "pin": "7890"}, status=401)
+        self.call("POST", f"parent/kids/{other_id}/adjustments", parent,
+                  {"delta": 1, "reason": "其他家庭"}, "other-family", 404)
+        self.call("POST", f"parent/claims/{claim}/decision", parent, {"decision": "approve"}, "other-claim", 404)
+        self.assertEqual(other.quest_claims.find_one({"_id": claim})["status"], "pending")
+        self.assertEqual(other.transactions.count_documents({}), 0)
+        self.assertEqual(self.db.api_commands.count_documents({}), 0)

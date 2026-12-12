@@ -28,5 +28,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt playwright==1.55.0
+      - name: Validate native API contract
+        run: |
+          python -m pip install openapi-spec-validator==0.7.2
+          python -m openapi_spec_validator app/static/openapi-v1.json
       - run: python tests/browser_smoke.py
       - run: xvfb-run -a python tests/browser_mobile.py
