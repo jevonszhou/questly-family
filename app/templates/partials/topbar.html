@@ -15,7 +15,7 @@
       <a href="{{ url_for('parent.rewards') }}" class="{{ 'is-active' if request.endpoint == 'parent.rewards' }}"{% if pilot_scope %} data-partial-link="parent.rewards"{% endif %}{% if request.endpoint == 'parent.rewards' %} aria-current="page"{% endif %}>{{ _('奖励商城') }}</a>
       <a href="{{ url_for('parent.quests') }}" class="{{ 'is-active' if request.endpoint == 'parent.quests' }}"{% if pilot_scope %} data-partial-link="parent.quests"{% endif %}{% if request.endpoint == 'parent.quests' %} aria-current="page"{% endif %}>{{ _('任务') }}</a>
       <a href="{{ url_for('parent.family') }}" class="{{ 'is-active' if request.endpoint == 'parent.family' }}">{{ _('家庭成员') }}</a>
-      {% if modern %}<a href="{{ url_for('reports.history') }}" class="{{ 'is-active' if request.endpoint == 'reports.history' }}">历史记录</a>{% endif %}
+      {% if modern %}<a href="{{ url_for('reports.history') }}" class="{{ 'is-active' if request.endpoint in ('reports.history', 'reports.data_view', 'billing.analysis') }}">历史记录</a>{% endif %}
       <a href="{{ url_for('parent.settings') }}" class="{{ 'is-active' if request.endpoint in ['parent.settings', 'parent.pet_rules'] }}">{{ _('设置') }}</a>
       <div class="topnav__language">{% include 'partials/language_picker.html' %}</div>
       <div class="topnav__account">{% include 'partials/parent_account_controls.html' %}</div>

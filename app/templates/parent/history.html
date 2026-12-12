@@ -21,6 +21,9 @@
   </nav>
   <form method="get" action="{{ url_for(endpoint) }}">
     <input type="hidden" name="tab" value="{{ tab }}">
+    {% for field in ('record', 'transaction') if fields[field] %}
+      <input type="hidden" name="{{ field }}" value="{{ fields[field] }}">
+    {% endfor %}
     {% if not child_view and tab != 'audit' %}
     <label>孩子<select name="kid_id"><option value="">全部孩子</option>
       {% for child in kids %}

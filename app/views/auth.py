@@ -322,7 +322,7 @@ def member_login(user_id):
             if not member:
                 return redirect(url_for("public.who"))
         elif not (valid_pin(pin) and verify_member_pin(member, pin)):
-            flash("请输入正确的账号密码和 4 至 6 位数字 PIN。" if setup else "PIN 不正确，请重试。", "error")
+            flash("请输入正确的账号密码和 4 至 6 位数字成员口令。" if setup else "成员口令不正确，请重试。", "error")
             return redirect(url_for("auth.member_login", user_id=user_id))
         result = registry().account_sessions.update_one(
             {"_id": g.account_session["_id"]},

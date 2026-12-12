@@ -4,14 +4,14 @@
 <a class="backlink" href="{{ url_for('parent.settings') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 家庭设置</a>
 <section class="card card--form">
   <h1 class="card__title">宠物生命值规则</h1>
-  <p class="card__note">默认 1 积分对应 1 生命值。兑换奖励和退款不会改变 生命值；生命值到达上下限时会自动截断并记录实际变化。</p>
+  <p class="card__note">默认每 1 积分对应 1 点生命值。兑换和退款不影响生命值。达到上限或下限时，系统会记录实际变化。</p>
   <form method="post" class="formgrid">
     {{ csrf_field() }}
-    <label class="field field--full"><span><input type="checkbox" name="enabled" value="1" {{ 'checked' if rules.enabled }}> 启用积分与宠物 生命值 联动</span></label>
-    <label class="field"><span>生命值 上限</span><input type="number" name="max_hp" min="1" max="10000" value="{{ rules.max_hp }}" required></label>
+    <label class="field field--full"><span><input type="checkbox" name="enabled" value="1" {{ 'checked' if rules.enabled }}> 启用积分与宠物生命值联动</span></label>
+    <label class="field"><span>生命值上限</span><input type="number" name="max_hp" min="1" max="10000" value="{{ rules.max_hp }}" required></label>
     <label class="field"><span>对应生命值点数</span><input type="number" name="ratio_numerator" min="0" max="1000" value="{{ rules.ratio_numerator }}" required></label>
     <label class="field"><span>每多少积分</span><input type="number" name="ratio_denominator" min="1" max="1000" value="{{ rules.ratio_denominator }}" required></label>
-    <output class="q-tip field--full" data-rule-preview aria-live="polite">每 {{ rules.ratio_denominator }} 积分对应 {{ rules.ratio_numerator }} 点生命值</output>
+    <output class="q-tip field--full" data-rule-preview aria-live="polite">{% if rules.enabled and rules.apply_kinds and rules.ratio_numerator %}每 {{ rules.ratio_denominator }} 积分对应 {{ rules.ratio_numerator }} 点生命值{% else %}积分变化不影响宠物生命值{% endif %}</output>
     <fieldset class="field field--full"><legend>参与联动的积分类型</legend>
       {% for value, label in [('quest','任务奖励'),('parent_award','家长奖励'),('parent_deduct','家长扣分')] %}
       <label class="checkrow"><input type="checkbox" name="apply_kinds" value="{{ value }}" {{ 'checked' if value in rules.apply_kinds }}>{{ label }}</label>

@@ -351,6 +351,16 @@ class MultiFamilyTests(unittest.TestCase):
         audit = self.get(self.web, "/parent/data?tab=audit").get_data(as_text=True)
         self.assertIn("导出数据", audit)
         self.assertNotIn("pin_hash", audit)
+        self.assertEqual(db.audit_logs.find_one({"action": "kid.created", "target_id": str(kid)})["actor_id"],
+                         family["user_id"])
+        edit = f"/parent/family/kids/{kid}"
+        self.post(self.web, edit, "/parent/family", action="delete")
+        self.assertEqual(db.users.find_one({"_id": kid})["status"], "inactive")
+        self.post(self.web, pet_page, pet_page, action="adjust", delta=-5, reason="停用时拒绝变更")
+        check_wallet(90, 100)
+        self.post(self.web, edit, "/parent/family", action="restore")
+        self.assertEqual(db.users.find_one({"_id": kid})["status"], "active")
+        check_wallet(90, 100)
         self.assertIn("全部账户账实相符", self.get(self.web, "/membership/analysis").get_data(as_text=True))
 
     def test_parent_navigation_scope_and_full_page_fallback(self):

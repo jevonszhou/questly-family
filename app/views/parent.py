@@ -90,7 +90,7 @@ def award():
     reason = request.form.get("reason", "").strip()[:240]
 
     if amount < 1 or amount > 1000:
-        flash("金额必须为 1 至 1000 的整数。", "warn")
+        flash("积分数必须为 1 至 1000 的整数。", "warn")
         return redirect(safe_next(url_for("parent.dashboard")))
 
     # Validate the positive magnitude first, then apply the deduction sign.
@@ -163,6 +163,9 @@ def kid_pet(kid_id):
         flash("找不到这个孩子。", "error")
         return redirect(url_for("parent.family"))
     if request.method == "POST":
+        if kid.get("status") == "inactive":
+            flash("孩子账户已停用，请恢复账户后再调整宠物。", "warn")
+            return redirect(url_for("parent.family"))
         action = request.form.get("action")
         if action == "adjust":
             try:
@@ -472,6 +475,18 @@ def quests():
                            repeats=REPEAT_CHOICES)
 
 
+def _task_children(db):
+    # An empty selection means everyone. Invalid IDs must never broaden access.
+    selected = list(dict.fromkeys(oid(raw) for raw in request.form.getlist("assigned_to")))
+    if not selected:
+        return []
+    if None in selected or db.users.count_documents(
+            {"role": "kid", "_id": {"$in": selected}}) != len(selected):
+        flash("分配对象已失效，请重新选择孩子。", "warn")
+        return None
+    return selected
+
+
 @bp.post("/quests")
 @parent_required
 def create_quest():
@@ -482,7 +497,9 @@ def create_quest():
         return redirect(url_for("parent.quests"))
 
     repeat = request.form.get("repeat", "daily")
-    assigned = [oid(v) for v in request.form.getlist("assigned_to")]
+    assigned = _task_children(db)
+    if assigned is None:
+        return redirect(url_for("parent.quests"))
     db.quests.insert_one({
         "title": title,
         "emoji": (request.form.get("emoji", "").strip() or "⭐")[:4],
@@ -492,7 +509,7 @@ def create_quest():
                                    default=1, low=1, high=20),
         "description": request.form.get("description", "").strip()[:240],
         "subtasks": parse_subtasks(request.form.get("subtasks", "")),
-        "assigned_to": [a for a in assigned if a],
+        "assigned_to": assigned,
         "active": True,
     })
     flash(f"已添加任务「{title}」。", "success")
@@ -519,7 +536,9 @@ def update_quest(quest_id):
         flash(f"已删除「{quest['title']}」，已提交的申请仍可审核。", "info")
     else:
         repeat = request.form.get("repeat", quest.get("repeat", "daily"))
-        assigned = [oid(v) for v in request.form.getlist("assigned_to")]
+        assigned = _task_children(db)
+        if assigned is None:
+            return redirect(url_for("parent.quests"))
         db.quests.update_one({"_id": quest["_id"]}, {"$set": {
             "title": request.form.get("title", quest["title"]).strip()[:80] or quest["title"],
             "emoji": (request.form.get("emoji", "").strip() or "⭐")[:4],
@@ -531,7 +550,7 @@ def update_quest(quest_id):
             "description": request.form.get("description", "").strip()[:240],
             "subtasks": parse_subtasks(request.form.get("subtasks", ""),
                                        quest.get("subtasks")),
-            "assigned_to": [a for a in assigned if a],
+            "assigned_to": assigned,
         }})
         flash(f"已更新「{quest['title']}」。", "success")
     return redirect(url_for("parent.quests"))
@@ -569,18 +588,16 @@ def add_kid():
 
     pin = request.form.get("pin", "").strip()
     if not valid_pin(pin):
-        flash("请设置 4 至 6 位数字 PIN。", "error")
+        flash("请用 4 至 6 位数字设置成员口令。", "error")
         return redirect(url_for("parent.family"))
 
-    create_kid(db, name,
-               request.form.get("avatar") or AVATARS[0],
-               request.form.get("color") or COLORS[0][1],
-               pin=pin or None,
-               points=as_int(request.form.get("points"), default=0, low=0, high=100000),
-               actor=g.user)
+    kid_id = create_kid(
+        db, name, request.form.get("avatar") or AVATARS[0], request.form.get("color") or COLORS[0][1],
+        pin=pin, points=as_int(request.form.get("points"), default=0, low=0, high=100000),
+        actor=g.user)
     db.audit_logs.insert_one({
         "actor_id": g.user["_id"], "actor_role": "parent", "action": "kid.created",
-        "target_type": "user", "target_id": name,
+        "target_type": "user", "target_id": str(kid_id),
         "reason": "添加家庭成员", "created_at": __import__("datetime").datetime.now(
             __import__("datetime").timezone.utc),
     })
@@ -648,7 +665,7 @@ def update_kid(kid_id):
             db.audit_logs.insert_one({
                 "actor_id": g.user["_id"], "actor_role": "parent",
                 "action": "kid.pin.updated", "target_type": "user",
-                "target_id": str(kid["_id"]), "reason": "家长重置儿童 PIN",
+                "target_id": str(kid["_id"]), "reason": "家长重置孩子的成员口令",
                 "created_at": __import__("datetime").datetime.now(
                     __import__("datetime").timezone.utc),
             })
@@ -711,11 +728,11 @@ def update_parent_access(user_id):
             if _rate_limited(db, "owner-pin", str(parent["_id"])):
                 abort(429)
             if not verify_member_pin(parent, request.form.get("current_pin", "")):
-                flash("当前家长 PIN 不正确。", "error")
+                flash("当前家长口令不正确。", "error")
                 return redirect(url_for("parent.family"))
         changes = pin_fields(pin)
     else:
-        flash("请设置 4 至 6 位数字 PIN。", "error")
+        flash("请用 4 至 6 位数字设置成员口令。", "error")
         return redirect(url_for("parent.family"))
     result = db.users.update_one(
         {"_id": parent["_id"], "status": {"$ne": "inactive"}, "pin_hash": parent["pin_hash"]},

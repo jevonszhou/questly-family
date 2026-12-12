@@ -5,7 +5,7 @@
   <a href="{{ url_for('kid.shop') }}" class="{{ 'is-active' if request.endpoint == 'kid.shop' }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}{% if request.endpoint == 'kid.shop' %} aria-current="page"{% endif %}>
     <span class="tabbar__ico">&#128717;&#65039;</span><span>{{ _('商城') }}</span>
   </a>
-  <a href="{{ url_for('kid.stuff') }}" class="{{ 'is-active' if request.endpoint == 'kid.stuff' }}"{% if pilot_scope %} data-partial-link="kid.stuff"{% endif %}{% if request.endpoint == 'kid.stuff' %} aria-current="page"{% endif %}>
+  <a href="{{ url_for('kid.stuff') }}" class="{{ 'is-active' if request.endpoint in ('kid.stuff', 'reports.my_history') }}"{% if pilot_scope %} data-partial-link="kid.stuff"{% endif %}{% if request.endpoint in ('kid.stuff', 'reports.my_history') %} aria-current="page"{% endif %}>
     <span class="tabbar__ico">&#127942;</span><span>{{ _('我的') }}</span>
   </a>
   <a href="{{ url_for('kid.theme') }}" class="{{ 'is-active' if request.endpoint == 'kid.theme' }}">

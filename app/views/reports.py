@@ -44,6 +44,7 @@ EXTRA = {
     "audit": ("操作审计", "audit_logs", {
         "actor_name": "操作人", "action": "操作", "target_type": "对象", "target_id": "对象编号",
         "result": "结果", "start": "起始日", "end": "截止日", "filter": "筛选条件",
+        "record": "筛选记录编号", "transaction": "筛选流水编号",
         "count": "导出条数", "format": "导出格式", "privacy": "脱敏方式", "fields": "导出字段"}),
 }
 ACTIONS = {"kid.created": "创建孩子", "kid.updated": "更新孩子", "kid.deactivated": "停用孩子",
@@ -298,7 +299,7 @@ def _masked(rows, columns):
         for key in columns:
             if row[key] == "":
                 continue
-            if key == "_id" or key.endswith("_id") or key == "reversal_of":
+            if key.endswith("_id") or key in {"_id", "reversal_of", "record", "transaction"}:
                 row[key] = hmac.new(salt, str(row[key]).encode(), sha256).hexdigest()[:16]
             elif key in {"kid_name", "pet_name", "actor_name", "decided_by", "submit_note",
                          "review_note", "quest_title", "reward_title", "reason"}:

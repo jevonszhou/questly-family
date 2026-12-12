@@ -246,6 +246,21 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("记得读完最后一页", page)
         self.assertIn("还可提交 3 次", page)
 
+    def test_invalid_assignments_never_turn_into_all_children(self):
+        self.catalog_fixture()
+        page = self.client.get("/parent/quests").get_data(as_text=True)
+        fields = self.form_tokens(page)
+        self.db.users.count_documents.return_value = 0
+        self.db.quests.find_one.return_value = {"_id": ObjectId(), "title": "阅读", "points": 5}
+        for target in ("bad-id", str(ObjectId())):
+            for url in ("/parent/quests", "/parent/quests/" + str(ObjectId())):
+                result = self.client.post(url, data=dict(fields, title="测试任务", assigned_to=target))
+                self.assertEqual(result.status_code, 302)
+        self.db.quests.insert_one.assert_not_called()
+        self.db.quests.update_one.assert_not_called()
+        self.client.post("/parent/quests", data=dict(fields, title="所有孩子"))
+        self.assertEqual(self.db.quests.insert_one.call_args.args[0]["assigned_to"], [])
+
     def test_restore_requires_bound_parent_and_revokes_old_unlock(self):
         self.catalog_fixture()
         self.kid["status"] = "inactive"
