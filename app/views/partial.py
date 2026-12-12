@@ -29,7 +29,8 @@ def _form_requested():
             and request.headers.get(PARTIAL_HEADER) == FORM_SCHEMA)
 
 
-def _scope():
+def member_scope():
+    """Bind an open page to the unlocked member, family, session and language."""
     identity = f'{g.account_session["_id"]}:{g.family_id}:{g.user["_id"]}:{g.locale}'
     return digest(current_app.secret_key.encode(), identity.encode(), "sha256").hex()
 
@@ -53,7 +54,7 @@ def render_navigation_page(template, **data):
     enabled = navigation_enabled()
     partial = enabled and request.headers.get(PARTIAL_HEADER) == MAIN_SCHEMA
     html = render_template(template, **data, partial=partial,
-                           pilot_scope=_scope() if enabled else "",
+                           pilot_scope=member_scope() if enabled else "",
                            pilot_schema=MAIN_SCHEMA,
                            partial_forms=enabled and current_app.config["PARTIAL_FORMS"])
     if partial:
@@ -67,7 +68,7 @@ def form_unavailable(location):
     setting = "KID_PARTIAL_NAVIGATION" if request.blueprint == "kid" else "PARTIAL_NAVIGATION"
     received = request.headers.get("X-Questly-Scope", "").encode()
     if (not current_app.config["PARTIAL_FORMS"] or not _channel_enabled(setting)
-            or not compare_digest(received, _scope().encode())):
+            or not compare_digest(received, member_scope().encode())):
         return jsonify(schema=FORM_SCHEMA, location=location), 409
     return None
 

@@ -1,3 +1,4 @@
+import re
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
@@ -40,13 +41,31 @@ class ReviewTests(unittest.TestCase):
                       "quest_title": "阅读", "points": 10, "status": "pending",
                       "created_at": datetime.now(timezone.utc), "submit_note": "<b>读完了</b>"}
 
+    def form_tokens(self, page):
+        return {key: re.search(f'name="{key}" value="([^"]+)"', page).group(1)
+                for key in ("_csrf", "_member_scope")}
+
+    def test_stale_member_cannot_adjust_and_deleted_task_keeps_claims(self):
+        with patch("app.views.parent.pending_claims", return_value=[self.claim]):
+            page = self.client.get("/parent/approvals").get_data(as_text=True)
+        fields = self.form_tokens(page)
+        self.user = dict(self.parent, _id=ObjectId())
+        self.assertEqual(self.client.post("/parent/award", data=fields).status_code, 409)
+        self.db.transactions.insert_one.assert_not_called()
+        self.user = self.parent
+        task_id = ObjectId()
+        self.db.quests.find_one.return_value = {"_id": task_id, "title": "阅读"}
+        result = self.client.post("/parent/quests/" + str(task_id), data=dict(fields, action="delete"))
+        self.assertEqual(result.status_code, 302)
+        self.db.quests.delete_one.assert_called_once_with({"_id": task_id})
+        self.db.quest_claims.delete_many.assert_not_called()
+
     def test_approval_note_is_escaped_and_route_rejects_missing_decision(self):
         with patch("app.views.parent.pending_claims", return_value=[self.claim]):
             page = self.client.get("/parent/approvals").get_data(as_text=True)
         self.assertIn("&lt;b&gt;读完了&lt;/b&gt;", page)
         self.assertIn('name="review_note"', page)
-        with self.client.session_transaction() as state:
-            data = {"_csrf": state["_csrf"], "review_note": "再读一次"}
+        data = dict(self.form_tokens(page), review_note="再读一次")
         url = "/parent/approvals/quest/" + str(self.claim["_id"])
         with patch("app.views.parent.decide_quest_claim", return_value=None) as decide:
             self.assertEqual(self.client.post(url, data=data).status_code, 400)
@@ -76,8 +95,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(query["kind"], "parent_deduct")
         dates = query["created_at"]
         self.assertEqual((dates["$lt"] - dates["$gte"]).days, 1)
-        with self.client.session_transaction() as state:
-            fields["_csrf"] = state["_csrf"]
+        fields.update(self.form_tokens(page.get_data(as_text=True)))
         url = "/parent/history/export"
         csv = self.client.post(url, data=dict(fields, format="csv")).get_data(as_text=True)
         self.assertIn("' =1+1", csv)

@@ -169,10 +169,15 @@ def _register_security(app):
             session["_csrf"] = secrets.token_urlsafe(32)
         return session["_csrf"]
 
+    def csrf_field():
+        from .views.partial import member_scope
+        field = f'<input type="hidden" name="_csrf" value="{csrf_token()}">'
+        if g.get("user") and g.get("account_session") and g.get("locale"):
+            field += f'<input type="hidden" name="_member_scope" value="{member_scope()}">'
+        return Markup(field)
+
     app.jinja_env.globals["csrf_token"] = csrf_token
-    app.jinja_env.globals["csrf_field"] = lambda: Markup(
-        f'<input type="hidden" name="_csrf" value="{csrf_token()}">'
-    )
+    app.jinja_env.globals["csrf_field"] = csrf_field
     import uuid
     app.jinja_env.globals["idempotency_field"] = lambda: Markup(
         f'<input type="hidden" name="idempotency_key" value="{uuid.uuid4().hex}">'
@@ -193,6 +198,22 @@ def _register_context(app):
             g.timezone = ZoneInfo(settings.get("timezone") or app.config["TIMEZONE"])
         except (ZoneInfoNotFoundError, ValueError):
             g.timezone = timezone.utc
+
+    @app.before_request
+    def verify_member_form():
+        from hmac import compare_digest
+        from .views.partial import FORM_ACTIONS, FORM_SCHEMA, PARTIAL_HEADER, member_scope
+        protected = FORM_ACTIONS + ("parent.award", "parent.update_quest", "kid.tick_step",
+                                    "reports.export_history")
+        if request.method != "POST" or request.endpoint not in protected or not g.get("user"):
+            return None
+        sent = request.form.get("_member_scope", "").encode()
+        if g.get("account_session") and compare_digest(sent, member_scope().encode()):
+            return None
+        if request.headers.get(PARTIAL_HEADER) == FORM_SCHEMA:
+            return {"schema": FORM_SCHEMA, "location": "/"}, 409
+        return render_template("error.html", code=409,
+                               message="操作页面已失效，请刷新并确认当前家庭和成员后重试。"), 409
 
     @app.context_processor
     def inject():

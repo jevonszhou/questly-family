@@ -131,7 +131,7 @@
             {{ _('恢复') if not q.active else _('暂停') }}
           </button>
           <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
-                  data-confirm="确定删除任务「{{ q.title }}」吗？">{{ _('删除') }}</button>
+                  data-confirm="确定删除任务「{{ q.title }}」吗？已提交的申请将保留，仍可审核。">{{ _('删除') }}</button>
         </div>
       </form>
     </details>

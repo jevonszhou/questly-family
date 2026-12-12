@@ -486,19 +486,18 @@ def update_quest(quest_id):
     db = get_db()
     quest = get_quest(db, quest_id)
     if not quest:
-        flash("Couldn't find that quest.", "error")
+        flash("没有找到该任务。", "error")
         return redirect(url_for("parent.quests"))
 
     action = request.form.get("action")
     if action == "toggle":
         db.quests.update_one({"_id": quest["_id"]},
                              {"$set": {"active": not quest.get("active", True)}})
-        flash(f"'{quest['title']}' is now "
-              f"{'paused' if quest.get('active') else 'active'}.", "info")
+        flash(f"「{quest['title']}」{'已暂停' if quest.get('active', True) else '已恢复'}。", "info")
     elif action == "delete":
         db.quests.delete_one({"_id": quest["_id"]})
-        db.quest_claims.delete_many({"quest_id": quest["_id"], "status": "pending"})
-        flash(f"Removed '{quest['title']}'.", "info")
+        # Claims retain their own title and points. They remain independently reviewable.
+        flash(f"已删除「{quest['title']}」，已提交的申请仍可审核。", "info")
     else:
         repeat = request.form.get("repeat", quest.get("repeat", "daily"))
         assigned = [oid(v) for v in request.form.getlist("assigned_to")]
@@ -515,7 +514,7 @@ def update_quest(quest_id):
                                        quest.get("subtasks")),
             "assigned_to": [a for a in assigned if a],
         }})
-        flash(f"Updated '{quest['title']}'.", "success")
+        flash(f"已更新「{quest['title']}」。", "success")
     return redirect(url_for("parent.quests"))
 
 
