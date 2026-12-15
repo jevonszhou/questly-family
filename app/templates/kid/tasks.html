@@ -1,5 +1,4 @@
 {% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
-{% from 'partials/preview_icons.html' import icon, portrait %}
 {% from 'preview/components.html' import empty, task_row with context %}
 {% block title %}{{ _('我的任务') }} · {{ family_name }}{% endblock %}
 {% block body_class %}kidview{% endblock %}
@@ -9,9 +8,6 @@
 {% block content %}
 {% if preview_ui %}
   <div class="my-tasks">
-    <button class="kid tasks-identity" type="button" data-preview-dialog="preview-role" aria-haspopup="dialog" aria-label="{{ _('切换使用模式') }} · {{ kid.name }}">
-      {{ portrait(kid.avatar) }}<b>{{ kid.name }}</b>{{ icon('down', 16) }}
-    </button>
     <section class="card" aria-labelledby="current-tasks">
       <div class="head">
         <h2 id="current-tasks">{{ _('本期任务') }}</h2>

@@ -18,9 +18,11 @@
 </header>
 {% endmacro %}
 
-<section class="settings-about" aria-labelledby="settings-about-title">
+<section class="settings-about{% if preview_ui %} card preview-card-gap{% endif %}" aria-labelledby="settings-about-title">
+  {% if preview_ui %}<div class="head">{% endif %}
   <h2 id="settings-about-title">{{ _('关于') }}</h2>
-  <ul class="card settings-about__menu">
+  {% if preview_ui %}</div>{% endif %}
+  <ul class="{% if not preview_ui %}card {% endif %}settings-about__menu">
     <li><button class="settings-about__row" type="button" data-open-sheet="release-sheet" aria-haspopup="dialog" aria-controls="release-sheet">
       {{ icon('releases') }}<span>{{ _('更新日志') }}</span><span class="settings-about__chevron" aria-hidden="true"></span>
     </button></li>
@@ -47,7 +49,7 @@
       {% for version, released_on, notes in releases %}
       <article class="release-notes" id="release-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
         <h3>{{ app_name }} {{ version }}</h3>
-        <h4>{{ _('{0}年{1}月{2}日').format(released_on.year, released_on.month, released_on.day) }}</h4>
+        <h4><time datetime="{{ released_on.isoformat() }}" title="{{ _('{0}年{1}月{2}日').format(released_on.year, released_on.month, released_on.day) }}">{{ released_on|datetime }}</time></h4>
         <ul>{% for note in notes %}<li>{{ _(note) }}</li>{% endfor %}</ul>
       </article>
       {% endfor %}
@@ -60,7 +62,7 @@
     {{ sheet_header('about-sheet-title', '关于') }}
     <div class="about-sheet__body">
       <div class="about-sheet__brand">
-        <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="88" height="88">
+        <img src="{{ url_for('static', filename='icons/preview/icon.svg' if preview_ui else 'icons/icon.svg') }}" alt="" width="88" height="88">
         <h3>{{ app_name }}</h3>
         <p>{{ _('版本') }} <strong>{{ app_version }}</strong></p>
       </div>

@@ -5,6 +5,7 @@
 {% set endpoint = 'kid.stuff' if preview_is_child else 'parent.kid_detail' %}
 {% set member = {} if preview_is_child else {'kid_id': kid._id} %}
 {% set wallet_url = url_for(endpoint, **member) %}
+{% if all_children %}{% set member = dict(member, show='all') %}{% endif %}
 {% macro history_link(mode, text) -%}
   <a class="preview-link {{ 'ok' if history_mode == mode else 'outline small' }}"
      href="{{ url_for(endpoint, tab='history', records=mode, **member) }}"{% if history_mode == mode %} aria-current="page"{% endif %}{% if pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(text) }}</a>
@@ -12,7 +13,7 @@
 {% macro ledger_row(t) -%}
 <div class="row">
   <span class="pic" style="background:#fff5dc">⭐</span>
-  <div class="grow"><b>{{ t.reason }}</b><small>{{ _(ledger_kinds.get(t.kind, '其他变动')) }} · {{ t.created_at|datetime }} · {{ _('余额') }} {{ t.balance_after }}</small>
+  <div class="grow"><b>{{ t.reason }}</b><small>{% if all_children %}{{ history_names[t.kid_id] }} · {% endif %}{{ _(ledger_kinds.get(t.kind, '其他变动')) }} · {{ t.created_at|datetime }} · {{ _('余额') }} {{ t.balance_after }}</small>
     {% if history_view and t.pet_effect and t.pet_effect.applied %}
       {{ card_link(url_for(endpoint, tab='history', records='pets', ref=t._id, **member), endpoint, '查看生命值变化') }}
     {% endif %}
@@ -21,18 +22,17 @@
 </div>
 {%- endmacro %}
 {% if history_view %}
+  {% include 'preview/selector.html' %}
   <section class="card">
     <div class="head">
       <h2>{{ _('历史记录') }}</h2>
-      {% if not preview_is_child and preview_children %}
-        <button class="outline small" type="button" data-preview-dialog="history-child-picker" aria-haspopup="dialog">{{ kid.name }} {{ icon('down', 16) }}</button>
-      {% endif %}
     </div>
     <div class="filters">
       {{ history_link('ledger', '积分流水') }}
       {{ history_link('applications', '申请记录') }}
       <form class="history-filter" method="get" action="{{ wallet_url }}" data-preview-get>
         <input type="hidden" name="tab" value="history">
+        {% if all_children %}<input type="hidden" name="show" value="all">{% endif %}
         <input type="hidden" name="records" value="{{ history_mode }}">
         {% if history_reference %}<input type="hidden" name="ref" value="{{ history_reference }}">{% endif %}
         <select id="history-filter" name="filter" aria-label="{{ _('筛选记录') }}" data-preview-submit>
@@ -71,7 +71,7 @@
             <span class="pic" aria-hidden="true">🐾</span>
             <div class="grow">
               <b>{{ item.reason or _(history_options.get(item.event_type, '生命值变化')) }}</b>
-              <small>{{ item.created_at|datetime }} · {{ _('生命值') }} {{ item.hp_before }} → {{ item.hp_after }}</small>
+              <small>{% if all_children %}{{ history_names[item.kid_id] }} · {% endif %}{{ item.created_at|datetime }} · {{ _('生命值') }} {{ item.hp_before }} → {{ item.hp_after }}</small>
             </div>
             <strong class="{{ 'red' if item.applied_hp_delta > 0 else 'green' }}">{{ item.applied_hp_delta|signed }}</strong>
           </div>
@@ -90,21 +90,11 @@
       {% endif %}
     {% endif %}
   </section>
-  {% if not preview_is_child and preview_children %}
-    <dialog class="preview-dialog" id="history-child-picker" aria-labelledby="history-child-title">
-      <div class="head"><h2 id="history-child-title">{{ _('切换孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
-      <div class="preview-member-picker">
-        {% for other in preview_children %}
-          <a class="pick" href="{{ url_for(endpoint, kid_id=other._id, **history_params) }}"{% if other._id == kid._id %} aria-current="page"{% endif %}>{{ other.avatar }} {{ other.name }}</a>
-        {% endfor %}
-      </div>
-    </dialog>
-  {% endif %}
 {% else %}
   {% include 'preview/hero.html' %}
   <section class="card wallet-summary" aria-label="{{ _('积分账户') }}">
     <div><span>{{ _('累计获得') }}</span><strong class="orange" data-wallet-earned>{{ "{:,}".format(kid.lifetime_points or 0) }}</strong></div>
-    <div><span>{{ _('本期净变动') }}</span><strong class="{{ 'red' if wallet_net > 0 else 'green' }}" data-wallet-net>{{ wallet_net|signed }}</strong></div>
+    <div aria-live="polite"><span>{{ _('本期净变动') }}</span><strong class="{{ 'red' if wallet_net > 0 else 'green' }}" data-wallet-net>{{ wallet_net|signed }}</strong></div>
     {{ period_picker(wallet_days) }}
     <p>{{ _('累计获得只计任务奖励和家长加分。净变动包括期初积分、退款及本期其他收支。') }}</p>
   </section>

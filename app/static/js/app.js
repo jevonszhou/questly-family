@@ -42,34 +42,83 @@
     });
   });
 
-  /* ---------------------------------------------------------------- confirm
-     Any button with data-confirm asks before it submits. */
-  document.addEventListener("click", function (e) {
-    const btn = e.target.closest("[data-confirm]");
-    if (btn && !window.confirm(btn.getAttribute("data-confirm"))) {
-      e.preventDefault();
-      e.stopPropagation();
+  // An action must always be explicitly confirmed. Only its result auto-dismisses.
+  const confirmBox = document.getElementById("action-confirm");
+  let pendingAction;
+  document.addEventListener("click", function (event) {
+    const button = event.target.closest("button[data-confirm]");
+    if (!button || event.defaultPrevented) return;
+    if (!confirmBox?.showModal || !button.form?.requestSubmit) {
+      if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+      return;
     }
+    event.preventDefault();
+    if (confirmBox.open) return;
+    pendingAction = button;
+    confirmBox.querySelector("#confirm-message").textContent = button.dataset.confirm;
+    const label = button.textContent.trim();
+    const accept = confirmBox.querySelector("[data-accept]");
+    accept.dataset.fallback ||= accept.textContent;
+    accept.textContent = label && label.length <= 10 ? label : accept.dataset.fallback;
+    confirmBox.showModal();
+  });
+  confirmBox?.addEventListener("click", function (event) {
+    if (event.target.closest("[data-cancel]")) {
+      pendingAction = null;
+      confirmBox.close();
+      return;
+    }
+    if (!event.target.closest("[data-accept]") || !confirmBox.open) return;
+    const action = pendingAction;
+    pendingAction = null;
+    confirmBox.close();
+    if (action?.isConnected && !action.disabled) action.form.requestSubmit(action);
   });
 
-  /* ------------------------------------------------------- dismiss flashes */
-  document.addEventListener("click", function (e) {
-    const x = e.target.closest("[data-dismiss]");
-    if (x) x.closest(".flash").remove();
-  });
-
-  function expireFlashes(root) {
-    root.querySelectorAll(".flash").forEach(function (flash) {
-      setTimeout(function () {
-        if (!flash.isConnected) return;
-        flash.style.transition = "opacity .4s, transform .4s";
-        flash.style.opacity = "0";
-        flash.style.transform = "translateY(-8px)";
-        setTimeout(() => flash.remove(), 400);
-      }, 6000);
-    });
+  const stack = document.querySelector(".notice-stack");
+  function dismiss(flash) {
+    if (!flash?.isConnected || flash.classList.contains("is-going")) return;
+    flash.classList.add("is-going");
+    setTimeout(() => {
+      const group = flash.parentElement;
+      flash.remove();
+      if (group?.matches(".flashes") && !group.childElementCount) group.remove();
+    }, reduceMotion ? 0 : 220);
   }
-  expireFlashes(document);
+
+  function present(flash) {
+    if (flash.hasAttribute("data-celebrate")) burst();
+    const long = flash.matches(".flash--error, .flash--warn");
+    let timer;
+    function schedule() {
+      clearTimeout(timer);
+      if (!flash.matches(":focus-within")) {
+        timer = setTimeout(() => dismiss(flash), long ? 8500 : 5000);
+      }
+    }
+    flash.addEventListener("pointerenter", event => {
+      if (event.pointerType === "mouse") clearTimeout(timer);
+    });
+    flash.addEventListener("pointerleave", schedule);
+    flash.addEventListener("focusin", () => clearTimeout(timer));
+    flash.addEventListener("focusout", () => setTimeout(schedule, 0));
+    flash.querySelector("[data-dismiss]").addEventListener("click", () => {
+      clearTimeout(timer);
+      dismiss(flash);
+    });
+    schedule();
+  }
+
+  let burstFrame;
+  stack?.querySelectorAll(".flash").forEach(present);
+  document.addEventListener("questly:period-error", () => {
+    const error = document.querySelector("#period-error")?.content.firstElementChild.cloneNode(true);
+    if (!stack || !error) return;
+    stack.querySelector("[data-period-error]")?.remove();
+    error.dataset.periodError = "";
+    stack.appendChild(error);
+    present(error);
+  });
 
   /* ----------------------------------------------------- double-submit guard
      Stops an excited kid tapping "Buy" or "Done!" three times. */
@@ -143,6 +192,7 @@
   /* --------------------------------------------- reward stock mode rows
      Show only the controls belonging to the selected stock mode. Works for
      any number of reward forms on the page. */
+  const stockControls = new WeakSet();
   function initStockRows(root) {
     root.querySelectorAll(".stockbox").forEach(function (box) {
       const radios = box.querySelectorAll('input[name="stock_mode"]');
@@ -156,24 +206,21 @@
         });
       }
 
-      radios.forEach(function (r) { r.addEventListener("change", sync); });
+      if (!stockControls.has(box)) {
+        stockControls.add(box);
+        box.addEventListener("change", sync);
+      }
       sync();
     });
   }
   initStockRows(document);
   document.addEventListener("questly:content", function (event) {
-    expireFlashes(event.target);
-    initStockRows(event.target);
-    if (event.detail?.celebrate) {
-      document.querySelector("[data-celebrate]")?.remove();
-      const toast = document.createElement("div");
-      toast.className = "toast-pop";
-      toast.dataset.celebrate = "";
-      toast.setAttribute("role", "status");
-      toast.textContent = event.detail.celebrate;
-      document.body.appendChild(toast);
-      showCelebration(toast);
+    const flashes = event.target.querySelector(":scope > .flashes");
+    if (flashes && stack) {
+      stack.appendChild(flashes);
+      flashes.querySelectorAll(".flash").forEach(present);
     }
+    initStockRows(event.target);
   });
 
   /* ------------------------------------------- notification channel fields
@@ -255,18 +302,6 @@
       list.hidden = false;
     });
   });
-
-  /* ------------------------------------------------------------- celebrate */
-  let burstFrame;
-  const toast = document.querySelector("[data-celebrate]");
-  if (toast) showCelebration(toast);
-  function showCelebration(toast) {
-    burst();
-    setTimeout(function () {
-      toast.classList.add("is-going");
-      setTimeout(() => toast.remove(), 400);
-    }, 3600);
-  }
 
   function burst() {
     const canvas = document.getElementById("confetti");

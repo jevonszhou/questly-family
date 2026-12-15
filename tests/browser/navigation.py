@@ -192,10 +192,45 @@ def repeated_dialog_close(p, dialog_id):
         dialog.wait_for(state="hidden")
 
 
+def local_options(p, role):
+    choose(p, "wallet")
+    p.evaluate("""() => {
+        window.walletHero = document.querySelector('.hero');
+        window.walletPeriod = document.querySelector('[data-wallet-period] select');
+    }""")
+    p.select_option("[data-wallet-period] select", "30")
+    p.wait_for_function("new URL(location.href).searchParams.get('days') === '30'")
+    assert p.evaluate("""walletHero === document.querySelector('.hero')
+        && walletPeriod === document.querySelector('[data-wallet-period] select')""")
+    if role == "parent":
+        choose(p, "gift")
+        assert p.locator("header [data-preview-approval-dot]").count() == 1
+        assert p.locator("header [data-navigation-unread]").count() == 1
+        assert not p.locator("#preview-role a[href*='/news']").count()
+        p.locator(".redeem-button").first.click()
+        dialog = p.locator(".reward-checkout[open]")
+        assert "测试儿童" in dialog.inner_text()
+        dialog.locator(".outline").click()
+        choose(p, "data")
+        p.evaluate("window.filterPicker = document.querySelector('.data-table-filter select')")
+        p.select_option(".data-table-filter select", "tasks")
+        p.wait_for_function("new URL(location.href).searchParams.get('table') === 'tasks'")
+        assert p.evaluate("filterPicker === document.querySelector('.data-table-filter select')")
+    choose(p, "home")
+
+
 def compatibility(p, timing, role, harmony):
-    repeated_dialog_close(p, "preview-role")
+    trigger = p.locator("header button.mode")
+    options = p.locator("#preview-role")
+    for _ in range(3):
+        trigger.click()
+        options.wait_for(state="visible")
+        assert not p.locator("dialog[open]").count()
+        p.keyboard.press("Escape")
+        options.wait_for(state="hidden")
     if role == "parent":
         repeated_dialog_close(p, "preview-points-add")
+    local_options(p, role)
     before = timing["GET"]
     timing["delay"] = .2
     p.evaluate(CLICK, ["tasks", 5])
@@ -371,7 +406,7 @@ def static_cache(browser, origin):
     p.evaluate("navigator.serviceWorker.register('/service-worker.js')")
     p.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=5000)
-    asset = "/static/js/partial-navigation.js?v=6"
+    asset = "/static/js/partial-navigation.js?v=9"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
     p.evaluate("fetch('/login').then(r=>r.text())")

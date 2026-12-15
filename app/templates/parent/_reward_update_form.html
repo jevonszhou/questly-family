@@ -1,9 +1,9 @@
-<form method="post" action="{{ url_for('parent.update_reward', reward_id=r._id) }}" class="formgrid">
-        {{ csrf_field() }}
+<form method="post" action="{{ url_for('parent.update_reward', reward_id=r._id) }}" class="formgrid"{% if preview_ui and partial_forms %} data-partial-form{% endif %}>
+        {{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}
         <input type="hidden" name="stock_revision" value="{{ r.stock_revision|default(0) }}">
         <label class="field field--emoji">
           <span>{{ _('图标') }}</span>
-          <input name="emoji" maxlength="4" value="{{ r.emoji }}" class="emoji-input">
+          {% from 'preview/components.html' import reward_icon with context %}{{ reward_icon(r.emoji or '🎁') }}
         </label>
         <label class="field field--grow">
           <span>{{ _('名称') }}</span>
@@ -59,9 +59,9 @@
 
         <div class="rowcard__actions">
           <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
-          <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">
-            {{ _('重新上架') if not r.active else _('下架') }}
-          </button>
+          {% if not preview_ui %}
+            <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">{{ _('重新上架') if not r.active else _('下架') }}</button>
+          {% endif %}
           <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
                   data-confirm="{{ _('确定从商城删除「{0}」吗？').format(r.title) }}">{{ _('删除') }}</button>
         </div>

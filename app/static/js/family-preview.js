@@ -27,6 +27,76 @@
     new ResizeObserver(reserveBottomSpace).observe(bottomNav, { box: "border-box" });
   }
 
+  // Keep the picker next to its trigger without trapping the rest of the page.
+  let dropdown;
+  function closeDropdown(restoreFocus = false) {
+    if (!dropdown) return;
+    const { panel, trigger } = dropdown;
+    dropdown = null;
+    trigger.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+    if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+  }
+
+  function positionDropdown() {
+    if (!dropdown) return;
+    const { trigger, panel } = dropdown;
+    const rect = trigger.getBoundingClientRect();
+    const gap = 8;
+    const top = Math.max(gap, body.querySelector(".preview-header")?.getBoundingClientRect().bottom || 0);
+    const bottom = bottomNav?.offsetHeight ? bottomNav.getBoundingClientRect().top : innerHeight;
+    if (!trigger.isConnected || rect.bottom <= 0 || rect.top >= bottom
+        || (!trigger.closest("header") && rect.bottom <= top)) return closeDropdown();
+    const above = rect.top - top - gap;
+    const below = bottom - rect.bottom - gap * 2;
+    const flip = below < Math.min(panel.scrollHeight, 230) && above > below;
+    panel.style.maxHeight = Math.max(0, flip ? above : below) + "px";
+    const x = rect.left > innerWidth / 2 ? rect.right - panel.offsetWidth : rect.left;
+    panel.style.left = Math.max(12, Math.min(x, innerWidth - panel.offsetWidth - 12)) + "px";
+    panel.style.top = (flip ? rect.top - gap - panel.offsetHeight : rect.bottom + gap) + "px";
+  }
+
+  function toggleDropdown(trigger) {
+    const same = dropdown?.trigger === trigger;
+    closeDropdown();
+    if (same) return;
+    const panel = document.getElementById(trigger.getAttribute("aria-controls"));
+    if (!panel) return;
+    const next = panel.querySelector(".language-picker input[name=next]");
+    if (next) next.value = location.pathname + location.search;
+    dropdown = { trigger, panel };
+    trigger.setAttribute("aria-expanded", "true");
+    panel.hidden = false;
+    positionDropdown();
+    const selected = panel.querySelector('[aria-current="true"]') || panel.querySelector("a, button");
+    selected?.focus({ preventScroll: true });
+    if (selected) panel.scrollTop = Math.max(0, selected.offsetTop - panel.clientHeight / 2);
+  }
+
+  function dismissOutside(event) {
+    if (dropdown && !dropdown.trigger.contains(event.target) && !dropdown.panel.contains(event.target)) {
+      closeDropdown();
+    }
+  }
+  document.addEventListener("focusin", dismissOutside);
+  document.addEventListener("click", dismissOutside, true);
+  window.addEventListener("scroll", positionDropdown, { passive: true });
+  window.addEventListener("resize", positionDropdown);
+  body.addEventListener("keydown", event => {
+    if (event.key === "Escape" && dropdown) {
+      event.preventDefault();
+      closeDropdown(true);
+    } else if (event.key === "ArrowDown" && event.target.matches("[data-preview-dropdown]")) {
+      event.preventDefault();
+      toggleDropdown(event.target);
+    } else if (dropdown && !event.target.matches("select") && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      const options = [...dropdown.panel.querySelectorAll("a, button, select")];
+      const step = event.key === "ArrowUp" ? -1 : 1;
+      event.preventDefault();
+      options[(options.indexOf(event.target) + step + options.length) % options.length]?.focus();
+    }
+  });
+
   function setMenu(open) {
     body.classList.toggle("open", open);
     for (const button of body.querySelectorAll("[data-preview-menu][aria-expanded]")) {
@@ -51,6 +121,12 @@
   }
 
   body.addEventListener("click", event => {
+    const picker = event.target.closest("[data-preview-dropdown]");
+    if (picker) {
+      toggleDropdown(picker);
+      return;
+    }
+    if (event.target.closest(".preview-dropdown a")) closeDropdown(true);
     const menu = event.target.closest("[data-preview-menu]");
     if (menu) setMenu(!body.classList.contains("open"));
     if (event.target.closest("aside a[href]")) setMenu(false);
@@ -86,5 +162,8 @@
     if (event.key === "Escape" && body.classList.contains("open")) setMenu(false);
   });
 
-  body.addEventListener("questly:content", () => setMenu(false));
+  body.addEventListener("questly:content", () => {
+    closeDropdown();
+    setMenu(false);
+  });
 })();

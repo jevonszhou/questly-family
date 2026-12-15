@@ -1,18 +1,42 @@
-{% with messages = get_flashed_messages(with_categories=true) %}
-  {% if messages %}
-    <div class="flashes">
-      {% for category, message in messages %}
-        <div class="flash flash--{{ category }}">
-          <span class="flash__icon">
-            {%- if category == 'success' -%}&#127881;
-            {%- elif category == 'error' -%}&#128557;
-            {%- elif category == 'warn' -%}&#9888;&#65039;
-            {%- else -%}&#128172;{%- endif -%}
-          </span>
-          <span>{{ _(message) }}</span>
-          <button type="button" class="flash__x" data-dismiss aria-label="Dismiss">&times;</button>
-        </div>
-      {% endfor %}
+{% from 'partials/preview_icons.html' import icon %}
+{% macro notice(category, message, celebration=false) -%}
+  {% set tone = {'warning': 'warn', 'danger': 'error'}.get(category, category) %}
+  {% if tone not in ('info', 'success', 'warn', 'error') %}{% set tone = 'info' %}{% endif %}
+  <div class="flash flash--{{ tone }}" role="{{ 'alert' if tone in ('warn', 'error') else 'status' }}"{% if celebration %} data-celebrate{% endif %}>
+    <span class="flash__icon">{{ icon(tone, 21) }}</span>
+    <span class="flash__text">{{ message }}</span>
+    <button type="button" class="flash__x" data-dismiss aria-label="{{ _('关闭') }}">{{ icon('close', 18) }}</button>
+  </div>
+{%- endmacro %}
+{% if not partial %}
+<div class="notice-stack">
+  {% if pilot_scope %}
+    <div class="partial-navigation-status" hidden>
+      <span class="flash__icon">{{ icon('info', 21) }}{{ icon('error', 21) }}</span>
+      <span class="flash__text" role="status" data-navigation-status data-loading="{{ _('正在加载…') }}" data-error="{{ _('页面加载失败，请重试。') }}"
+            data-refresh-error="{{ _('提交结果尚未确认，请先刷新状态。') }}"></span>
+      <button type="button" data-navigation-retry data-retry="{{ _('重试') }}" data-refresh="{{ _('刷新状态') }}" hidden>{{ _('重试') }}</button>
     </div>
   {% endif %}
-{% endwith %}
+{% endif %}
+  {% set messages = get_flashed_messages(with_categories=true) %}
+  {% if messages or celebrate %}
+    <div class="flashes">
+      {% for category, message in messages %}{{ notice(category, _(message)) }}{% endfor %}
+      {% if celebrate %}{{ notice('success', celebrate, true) }}{% endif %}
+    </div>
+  {% endif %}
+{% if not partial %}
+</div>
+{% if preview_ui and (pilot_scope or period_scope) %}
+  <template id="period-error">{{ notice('error', _('统计更新失败，请重新选择周期。')) }}</template>
+{% endif %}
+<dialog id="action-confirm" class="action-confirm flash--warn" aria-labelledby="confirm-heading" aria-describedby="confirm-message">
+  <div class="confirm-heading" id="confirm-heading"><span class="flash__icon">{{ icon('warn', 22) }}</span>{{ _('确认操作') }}</div>
+  <p id="confirm-message"></p>
+  <div class="confirm-buttons">
+    <button type="button" data-cancel autofocus>{{ _('取消') }}</button>
+    <button type="button" data-accept>{{ _('继续操作') }}</button>
+  </div>
+</dialog>
+{% endif %}

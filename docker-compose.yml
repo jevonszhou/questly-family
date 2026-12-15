@@ -26,6 +26,7 @@ services:
       MONGO_URI: "${MONGO_URI:-mongodb://mongo:27017/?replicaSet=rs0}"
       MONGO_DB: "${MONGO_DB:-questly_multi}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      WEBSITE_ICP_NUMBER: "${WEBSITE_ICP_NUMBER:-}"
       SUPPORT_QQ_GROUP: "${SUPPORT_QQ_GROUP:-}"
       SUPPORT_TELEGRAM_URL: "${SUPPORT_TELEGRAM_URL:-}"
       SUPPORT_EMAIL: "${SUPPORT_EMAIL:-}"

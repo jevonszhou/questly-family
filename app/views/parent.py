@@ -1,6 +1,8 @@
 from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
                    request, url_for, current_app)
+from functools import lru_cache
 from hmac import compare_digest
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from re import fullmatch
 
 from pymongo.errors import DuplicateKeyError
@@ -11,22 +13,23 @@ from ..db import get_db, registry
 from ..families import end_account, invitation_hours, issue_invitation, needs_account_setup, pin_fields, valid_pin
 from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
                       STOCK_PERIODS, STOCK_SCOPES, check_password,
-                      parse_subtasks,
+                      claim_quest, parse_subtasks,
                       create_kid, decide_quest_claim,
                       decide_redemption, get_quest, get_reward, get_user,
                       history_for, list_kids, list_parents, list_quests,
-                      list_rewards, now, oid, pending_claims, pending_redemptions,
-                      quests_for_kid, recent_activity, redemptions_for, set_kid_pin, stock_label, stock_mode,
+                      annotate_rewards, list_rewards, now, oid, pending_claims, pending_redemptions,
+                      quests_for_children, recent_activity, redemptions_for, set_kid_pin, stock_label, stock_mode,
                       verify_member_pin, add_channel, get_channel, remove_channel, update_channel)
 from ..notify import (CHANNELS, channel_summary, compose, deliver, events_for, fanout,
                       mark_all_read, notify, notify_many, recent, signal_groups, valid_parent_channel)
 from .helpers import as_int, check_goal_reached, local_now, parent_required, safe_next
 from .partial import (form_result, form_unavailable, member_scope,
                       preview_layout, render_navigation_page, vary_navigation)
-from .preview import dashboard_preview, records_preview, selected_child
+from .preview import all_children_selected, dashboard_preview, period_response, records_preview, selected_child
 from ..services.points import PointsRequestConflict, PointsRuleError, adjust_manual_points, manual_rules
 from ..services.quests import QuestNoteTooLong
-from ..services.redemptions import RefundUnavailable, display_redemptions
+from ..services.redemptions import RefundUnavailable, display_redemptions, redeem
+from .kid import notify_claim_waiting, notify_redemption_waiting
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
 from ..version import RELEASE_NOTES, __version__
@@ -54,7 +57,10 @@ def dashboard():
     db = get_db()
     if preview_layout():
         child = selected_child()
-        data = dashboard_preview(db, child, local_now()) if child else {}
+        local = local_now()
+        if response := period_response(db, child, local):
+            return response
+        data = dashboard_preview(db, child, local) if child else {}
         return render_navigation_page(
             "preview/home.html", **data, **_manual_context(db),
             claims=pending_claims(db, kid_id=child["_id"]) if child else [],
@@ -75,9 +81,11 @@ def dashboard():
 @parent_required
 def award():
     destination = safe_next(url_for("parent.dashboard"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
     if not compare_digest(request.form.get("member_scope", "").encode(), member_scope().encode()):
         flash("当前家庭或身份已变化，请刷新页面后重试。", "warn")
-        return redirect(destination)
+        return form_result(destination, accepted=False)
     db = get_db()
     kid_id = request.form.get("kid_id", "")
     raw_amount = request.form.get("amount", "").strip()
@@ -88,14 +96,14 @@ def award():
     key = request.form.get("idempotency_key", "")
     if not fullmatch(r"[0-9a-f]{32}", key):
         flash("积分表单已过期，请刷新页面后重试。", "warn")
-        return redirect(destination)
+        return form_result(destination, accepted=False)
     try:
         kid, entry = adjust_manual_points(
             db, kid_id, amount, reason, g.user, idempotency_key=key,
         )
     except (PointsRequestConflict, PointsRuleError) as error:
         flash(str(error), "warn")
-        return redirect(destination)
+        return form_result(destination, accepted=False)
     if not kid:
         target = get_user(db, kid_id)
         if target and target.get("role") == "kid" and target.get("status") == "inactive":
@@ -112,7 +120,7 @@ def award():
             check_goal_reached(db, kid["_id"])
         verb = "奖励" if amount > 0 else "扣除"
         flash(f"已为 {kid['name']}{verb} {abs(amount)} 积分。", "success")
-    return redirect(destination)
+    return form_result(destination, accepted=bool(kid))
 
 
 @bp.get("/kid/<kid_id>")
@@ -125,9 +133,13 @@ def kid_detail(kid_id):
         return redirect(url_for("parent.dashboard"))
     preview = preview_layout()
     history_view = preview and request.args.get("tab") == "history"
+    local = local_now()
+    if not history_view and (response := period_response(db, kid, local, wallet=True)):
+        return response
+    data = records_preview(db, kid, local)
     return render_navigation_page(
         "parent/kid_detail.html",
-        **records_preview(db, kid, local_now()),
+        **data,
         kid=kid,
         **_manual_context(db),
         history=[] if history_view else history_for(db, kid["_id"], limit=60),
@@ -146,6 +158,9 @@ def kid_pet(kid_id):
         flash("找不到这个孩子。", "error")
         return redirect(url_for("parent.family"))
     if request.method == "POST":
+        destination = url_for("parent.kid_pet", kid_id=kid_id)
+        if unavailable := form_unavailable(destination):
+            return unavailable
         action = request.form.get("action")
         if action == "adjust":
             try:
@@ -161,7 +176,9 @@ def kid_pet(kid_id):
                                    request.form.get("species", "cat"), g.user)
             flash(error or f"已为 {kid['name']} 设置新的宠物。",
                   "error" if error else "success")
-        return redirect(url_for("parent.kid_pet", kid_id=kid_id))
+        else:
+            abort(400)
+        return form_result(destination, accepted=not error)
     companion = active_pet(db, kid["_id"])
     if companion:
         companion["status"] = status_for(
@@ -171,9 +188,11 @@ def kid_pet(kid_id):
     history = list(db.pet_events.find({"kid_id": kid["_id"]})
                    .sort("created_at", -1).limit(100))
     pets = list(db.pets.find({"kid_id": kid["_id"]}).sort("created_at", -1))
-    return render_template("parent/pet.html", kid=kid, pet=companion,
-                           history=history, pets=pets, **_manual_context(db),
-                           preview_chart={"period": 7})
+    return render_navigation_page(
+        "parent/pet.html", kid=kid, pet=companion,
+        history=history, pets=pets, **_manual_context(db),
+        preview_chart={"period": 7},
+    )
 
 
 @bp.route("/pet-rules", methods=["GET", "POST"])
@@ -219,10 +238,14 @@ def pet_rules():
     return render_template("parent/pet_rules.html", rules=rules)
 
 
+@lru_cache(maxsize=1)
+def _timezone_options():
+    return tuple(sorted(available_timezones()))
+
+
 @bp.route("/settings", methods=["GET", "POST"])
 @parent_required
 def settings():
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
     db = get_db()
     doc = db.family_settings.find_one({"_id": "family"}) or {}
     if request.method == "POST":
@@ -231,6 +254,8 @@ def settings():
         timezone_name = request.form.get("timezone", "Asia/Shanghai")
         error = None
         try:
+            if timezone_name not in _timezone_options():
+                raise ValueError
             ZoneInfo(timezone_name)
         except (ZoneInfoNotFoundError, ValueError):
             error = "时区无效。"
@@ -263,7 +288,7 @@ def settings():
     doc.setdefault("default_locale", "zh_CN")
     doc.setdefault("timezone", "Asia/Shanghai")
     return render_navigation_page(
-        "parent/settings.html", settings=doc, app_version=__version__, releases=RELEASE_NOTES,
+        "parent/settings.html", settings=doc, timezones=_timezone_options(), app_version=__version__, releases=RELEASE_NOTES,
     )
 
 
@@ -279,7 +304,7 @@ def approvals():
     data = {}
     if preview_layout():
         child = selected_child()
-        show_all = not child or request.args.get("show") == "all"
+        show_all = not child or all_children_selected()
         finished = {"status": {"$in": ["approved", "rejected"]}}
         if not show_all:
             kid_id = child["_id"]
@@ -287,7 +312,6 @@ def approvals():
         recent = list(db.quest_claims.find(finished).sort("decided_at", -1).limit(3))
         rewards = display_redemptions(db, db.redemptions.find(finished).sort("decided_at", -1).limit(3))
         data = {
-            "approval_all": show_all,
             "recent_reviews": sorted(
                 [(item, False) for item in recent] + [(item, True) for item in rewards],
                 key=lambda pair: pair[0].get("decided_at") or pair[0]["created_at"], reverse=True,
@@ -410,19 +434,58 @@ def rewards():
     rewards = [dict(r, stock_text=stock_label(r), mode=stock_mode(r))
                for r in list_rewards(db, active_only=False)]
     child = selected_child() if preview_layout() else None
+    if child:
+        rewards = annotate_rewards(db, rewards, child, local_now())
     return render_navigation_page("parent/rewards.html", rewards=rewards,
+                           redemption_scope=member_scope() if child else "",
                            periods=STOCK_PERIODS, scopes=STOCK_SCOPES,
                            preview_redemptions=redemptions_for(db, child["_id"]) if child else [])
+
+
+@bp.post("/kid/<kid_id>/rewards/<reward_id>/redeem")
+@parent_required
+def redeem_reward(kid_id, reward_id):
+    destination = url_for("parent.rewards", kid=kid_id)
+    if unavailable := form_unavailable(destination):
+        return unavailable
+    key = request.form.get("idempotency_key", "")
+    quote = request.form.get("quoted_cost", "")
+    if (not compare_digest(request.form.get("member_scope", "").encode(), member_scope().encode())
+            or not fullmatch(r"[0-9a-f]{32}", key) or not fullmatch(r"[1-9][0-9]{0,8}", quote)):
+        flash("兑换表单已过期，请刷新后重试。", "warn")
+        return form_result(destination, accepted=False)
+
+    db = get_db()
+    # Never fall back to the first child when a stale form names a missing member.
+    child = get_user(db, kid_id)
+    reward = get_reward(db, reward_id)
+    if not child or child.get("role") != "kid" or child.get("status") == "inactive":
+        flash("找不到这个孩子。", "error")
+        return form_result(url_for("parent.rewards"), accepted=False)
+    if not reward:
+        flash("该奖励当前不可兑换。", "error")
+        return form_result(destination, accepted=False)
+
+    order, error = redeem(db, child, reward, local_now(), key, quoted_cost=quote, actor=g.user)
+    if error:
+        flash(error, "error")
+    elif not order.get("replayed"):
+        notify_redemption_waiting(db, child, reward, order)
+        flash("兑换成功，请在兑换记录中确认交付。", "success")
+    return form_result(destination, accepted=not error)
 
 
 @bp.post("/rewards")
 @parent_required
 def create_reward():
+    destination = safe_next(url_for("parent.rewards"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
     db = get_db()
     title = request.form.get("title", "").strip()[:80]
     if not title:
         flash("请填写奖励名称。", "error")
-        return redirect(url_for("parent.rewards"))
+        return form_result(destination, accepted=False)
 
     doc = {
         "title": title,
@@ -439,17 +502,20 @@ def create_reward():
                         doc.get("description"),
                         stock_label(doc) and f"Available: {stock_label(doc)}"))
     flash(f"已将「{title}」添加到奖励商城。", "success")
-    return redirect(url_for("parent.rewards"))
+    return form_result(destination, accepted=True)
 
 
 @bp.post("/rewards/<reward_id>")
 @parent_required
 def update_reward(reward_id):
+    destination = safe_next(url_for("parent.rewards"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
     db = get_db()
     reward = get_reward(db, reward_id)
     if not reward:
         flash("Couldn't find that reward.", "error")
-        return redirect(url_for("parent.rewards"))
+        return form_result(destination, accepted=False)
 
     action = request.form.get("action")
     if action == "toggle":
@@ -476,7 +542,7 @@ def update_reward(reward_id):
         submitted = request.form.get("stock_revision")
         if submitted is not None and submitted != str(revision or 0):
             flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
-            return redirect(url_for("parent.rewards"))
+            return form_result(destination, accepted=False)
         generation = reward.get("stock_generation", 0)
         changes["stock_generation"] = generation + (_stock_identity(reward) != _stock_identity(changes))
         result = db.rewards.update_one(
@@ -487,33 +553,97 @@ def update_reward(reward_id):
             flash(f"已更新「{reward['title']}」。", "success")
         else:
             flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
-    return redirect(url_for("parent.rewards"))
+            return form_result(destination, accepted=False)
+    return form_result(destination, accepted=True)
 
 
 # ---------------------------------------------------------------------------
 # quests
 # ---------------------------------------------------------------------------
 
+def _current_tasks(kids, quests, progress, show_all):
+    """Keep quest order and group a family-wide quest into one choice of recipient."""
+    by_quest = {}
+    for kid in kids:
+        for task in progress[kid["_id"]]:
+            by_quest.setdefault(task["_id"], []).append((kid, task))
+    assigned, shared = [], []
+    for quest in quests:
+        targets = by_quest.get(quest["_id"], [])
+        if show_all and not quest.get("assigned_to") and targets:
+            shared.append(targets)
+        else:
+            assigned.extend([target] for target in targets)
+    return assigned, shared
+
+
 @bp.get("/quests")
 @parent_required
 def quests():
     db = get_db()
-    child = selected_child() if preview_layout() else None
-    return render_navigation_page("parent/quests.html",
-                           quests=list_quests(db, active_only=False),
-                           kids=list_kids(db),
-                           repeats=REPEAT_CHOICES,
-                           preview_tasks=quests_for_kid(db, child, local_now()) if child else [])
+    quests = list_quests(db, active_only=False)
+    assigned, shared = [], []
+    if preview_layout():
+        child = selected_child()
+        kids = g.preview_children
+        selected = kids
+        if child and not all_children_selected():
+            selected = [child]
+            quests = [q for q in quests if not q.get("assigned_to") or child["_id"] in q["assigned_to"]]
+        progress = quests_for_children(db, selected, quests, local_now())
+        assigned, shared = _current_tasks(selected, quests, progress, all_children_selected())
+    else:
+        kids = list_kids(db)
+    return render_navigation_page(
+        "parent/quests.html", quests=quests, kids=kids, repeats=REPEAT_CHOICES,
+        assigned_tasks=assigned, shared_tasks=shared, claim_scope=member_scope() if preview_layout() else "",
+    )
+
+
+@bp.post("/quests/<quest_id>/submit")
+@parent_required
+def submit_for_child(quest_id):
+    destination = safe_next(url_for("parent.quests"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
+    key = request.form.get("idempotency_key", "")
+    if (not compare_digest(request.form.get("member_scope", "").encode(), member_scope().encode())
+            or not fullmatch(r"[0-9a-f]{32}", key)):
+        flash("提交表单已过期，请刷新后重试。", "warn")
+        return form_result(destination, accepted=False)
+
+    db = get_db()
+    child = get_user(db, request.form.get("kid_id"))
+    quest = get_quest(db, quest_id)
+    if not child or child.get("role") != "kid" or child.get("status") == "inactive":
+        flash("找不到这个孩子。", "error")
+        return form_result(destination, accepted=False)
+    if not quest:
+        flash("该任务已下架。", "error")
+        return form_result(destination, accepted=False)
+    claim, error = claim_quest(
+        db, quest, child, local_now(), key, parent=g.user,
+        expected_period=request.form.get("period"), submit_note=request.form.get("submit_note", ""),
+    )
+    if error:
+        flash(error, "warn")
+    elif not claim.get("replayed"):
+        notify_claim_waiting(db, child, quest, parent=g.user)
+        flash("已代为提交，等待审核。", "success")
+    return form_result(destination, accepted=not error)
 
 
 @bp.post("/quests")
 @parent_required
 def create_quest():
+    destination = safe_next(url_for("parent.quests"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
     db = get_db()
     title = request.form.get("title", "").strip()[:80]
     if not title:
         flash("请填写任务名称。", "error")
-        return redirect(url_for("parent.quests"))
+        return form_result(destination, accepted=False)
 
     repeat = request.form.get("repeat", "daily")
     assigned = [oid(v) for v in request.form.getlist("assigned_to")]
@@ -530,17 +660,20 @@ def create_quest():
         "active": True,
     })
     flash(f"已添加任务「{title}」。", "success")
-    return redirect(url_for("parent.quests"))
+    return form_result(destination, accepted=True)
 
 
 @bp.post("/quests/<quest_id>")
 @parent_required
 def update_quest(quest_id):
+    destination = safe_next(url_for("parent.quests"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
     db = get_db()
     quest = get_quest(db, quest_id)
     if not quest:
         flash("Couldn't find that quest.", "error")
-        return redirect(url_for("parent.quests"))
+        return form_result(destination, accepted=False)
 
     action = request.form.get("action")
     if action == "toggle":
@@ -569,7 +702,7 @@ def update_quest(quest_id):
             "assigned_to": [a for a in assigned if a],
         }})
         flash(f"Updated '{quest['title']}'.", "success")
-    return redirect(url_for("parent.quests"))
+    return form_result(destination, accepted=True)
 
 
 # ---------------------------------------------------------------------------
@@ -815,7 +948,7 @@ def news():
     db = get_db()
     items = recent(db, g.user["_id"], limit=50)
     mark_all_read(db, g.user["_id"])
-    return render_template("parent/news.html", items=items)
+    return render_navigation_page("parent/news.html", items=items)
 
 
 # ---------------------------------------------------------------------------

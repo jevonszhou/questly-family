@@ -30,7 +30,7 @@
               <div class="actions"><button type="button" class="outline" data-preview-close>{{ _('取消') }}</button><button type="submit" class="primary">{{ _('申请兑换') }}</button></div>
             </form>
           {% elif not reward.sold_out %}
-            <form method="post" action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else reward._id) }}">
+            <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else reward._id) }}">
               {{ csrf_field() }}<input type="hidden" name="next" value="{{ url_for('kid.shop') }}">
               <button class="outline small" type="submit">{{ _('取消存积分目标') if is_goal else _('设为存积分目标') }}</button>
             </form>

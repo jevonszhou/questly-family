@@ -9,7 +9,8 @@ later version. See the LICENSE file, or <https://www.gnu.org/licenses/>.
 """
 
 import os
-from datetime import datetime, timedelta, timezone
+from calendar import monthrange
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Flask, g, render_template, request, session
@@ -61,6 +62,7 @@ def create_app(overrides=None):
     app = Flask(__name__)
     app.config.from_mapping(
         APP_NAME=APP_NAME,
+        WEBSITE_ICP_NUMBER=os.environ.get("WEBSITE_ICP_NUMBER", "").strip(),
         SUPPORT_QQ_GROUP=os.environ.get("SUPPORT_QQ_GROUP", "").strip() or "1083421363",
         SUPPORT_TELEGRAM_URL=os.environ.get("SUPPORT_TELEGRAM_URL", "").strip() or "https://t.me/questlyfamily",
         SUPPORT_EMAIL=os.environ.get("SUPPORT_EMAIL", "").strip() or "jevons.zh@gmail.com",
@@ -291,6 +293,40 @@ def _register_context(app):
         }
 
 
+def _relative_time(local, reference, zh):
+    """Count elapsed minutes in UTC and calendar days/months in the family's zone."""
+    def quantity(n, cn, en):
+        return f"{n} {cn}前" if zh else f"{n} {en}{'s' if n != 1 else ''} ago"
+
+    timed = isinstance(local, datetime)
+    today = reference.date()
+    day = local.date() if timed else local
+    months = (today.year - day.year) * 12 + today.month - day.month
+    anniversary = min(day.day, monthrange(today.year, today.month)[1])
+    seconds = (reference.astimezone(timezone.utc) - local.astimezone(timezone.utc)).total_seconds() if timed else 0
+    if seconds < 0 or day > today or months > 36 or (months == 36 and today.day > anniversary):
+        pattern = "%Y年%m月%d日" if zh else "%d %b %Y"
+        return local.strftime(pattern + (" %H:%M" if timed else ""))
+    if timed and seconds < 3600:
+        if seconds < 60:
+            return "刚刚" if zh else "just now"
+        return quantity(int(seconds // 60), "分钟", "minute")
+    days = (today - day).days
+    if days == 0:
+        return "今天" if zh else "today"
+    if days == 1:
+        return "昨天" if zh else "yesterday"
+    if days < 7:
+        return quantity(days, "天", "day")
+    if today.day < anniversary:
+        months -= 1
+    if months == 0:
+        return quantity(days // 7, "周", "week")
+    if months < 12:
+        return quantity(months, "个月", "month")
+    return quantity(months // 12, "年", "year")
+
+
 def _register_filters(app):
     try:
         tz = ZoneInfo(app.config["TIMEZONE"])
@@ -304,37 +340,23 @@ def _register_filters(app):
             value = value.replace(tzinfo=timezone.utc)
         return value.astimezone(getattr(g, "timezone", tz))
 
-    @app.template_filter("datetime")
-    def fmt_datetime(value):
+    @app.template_filter("absolute_datetime")
+    def absolute_datetime(value):
         local = as_local(value)
         if not local:
             return ""
-        if getattr(g, "locale", "zh_CN") == "zh_CN":
-            return local.strftime("%Y年%m月%d日 %H:%M")
-        return local.strftime("%d %b, %I:%M%p").lstrip("0").replace("AM", "am").replace("PM", "pm")
+        return local.strftime("%Y年%m月%d日 %H:%M" if getattr(g, "locale", "zh_CN") == "zh_CN"
+                              else "%d %b %Y %H:%M")
 
+    @app.template_filter("datetime")
     @app.template_filter("ago")
-    def fmt_ago(value):
-        local = as_local(value)
-        if not local:
+    def fmt_datetime(value):
+        local = as_local(value) if isinstance(value, datetime) else value
+        if not isinstance(local, date):
             return ""
-        delta = datetime.now(getattr(g, "timezone", tz)) - local
-        secs = int(delta.total_seconds())
-        zh = getattr(g, "locale", "zh_CN") == "zh_CN"
-        if secs < 60:
-            return "刚刚" if zh else "just now"
-        if secs < 3600:
-            mins = secs // 60
-            return f"{mins} 分钟前" if zh else f"{mins} min{'s' if mins > 1 else ''} ago"
-        if secs < 86400:
-            hrs = secs // 3600
-            return f"{hrs} 小时前" if zh else f"{hrs} hour{'s' if hrs > 1 else ''} ago"
-        days = secs // 86400
-        if days < 7:
-            return f"{days} 天前" if zh else f"{days} day{'s' if days > 1 else ''} ago"
-        if zh:
-            return local.strftime("%m月%d日")
-        return local.strftime("%d %b").lstrip("0")
+        if "display_now" not in g:
+            g.display_now = datetime.now(getattr(g, "timezone", tz))
+        return _relative_time(local, g.display_now, getattr(g, "locale", "zh_CN") == "zh_CN")
 
     @app.template_filter("signed")
     def fmt_signed(value):

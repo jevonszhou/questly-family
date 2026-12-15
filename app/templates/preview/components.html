@@ -23,7 +23,7 @@
   <div class="row review-row{% if not preview_is_child and item.status == 'pending' %} actionable{% endif %}">
     {{ art(item.reward_emoji if redemption else item.quest_emoji) }}
     <div class="grow"><button class="text" type="button" data-preview-dialog="{{ dlg }}-detail">{{ title }}</button>
-      <small>{% if approval_all|default(false) %}{{ item.kid_name }} · {% endif %}{{ item.created_at|datetime }} · {{ _('提交') }}</small>
+      <small>{% if all_children %}{{ history_names.get(item.kid_id, item.kid_name) if history_names is defined else item.kid_name }} · {% endif %}{{ item.created_at|datetime }} · {% if item.submitted_by_parent_name %}{{ item.submitted_by_parent_name }} {{ _('代为提交') }}{% else %}{{ _('提交') }}{% endif %}</small>
       {% if refunded %}<small class="returned">{{ _('已退还 {0} 积分').format(item.returned_points) }}</small>{% endif %}
       {% if ledger_url %}{{ card_link(ledger_url, endpoint, '查看积分流水') }}{% endif %}
     </div>
@@ -39,7 +39,7 @@
   </div>
   <dialog class="preview-dialog" id="{{ dlg }}-detail" aria-label="{{ _('申请详情') }}">
     <div class="head"><h2>{{ _('申请详情') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
-    <p>{{ item.kid_name }}　{{ title }}</p><p>{{ _('积分') }}　{{ amount|signed }}</p><p>{{ item.created_at|datetime }}</p>
+    <p>{{ item.kid_name }}　{{ title }}</p><p>{{ _('积分') }}　{{ amount|signed }}</p><p>{{ item.created_at|absolute_datetime }}</p>
     {% if redemption %}
       <p>{{ _(state) }}{% if refunded %} · {{ _('已退还 {0} 积分').format(item.returned_points) }}{% endif %}</p>
     {% else %}
@@ -77,10 +77,10 @@
     {% endfor %}
   {% endif %}
 {%- endmacro %}
-{% macro task_row(item, loop_index=0, task_page=false) -%}
+{% macro task_row(item, loop_index=0, task_page=false, owner=none) -%}
   {% set can_submit = preview_is_child and item.state == 'open' and not item.steps_left %}
   {% set form_id = 'quest-claim-' ~ item._id %}
-  <div class="row" id="quest-{{ item._id }}">
+  <div class="row" id="quest-{% if owner %}{{ owner }}-{% endif %}{{ item._id }}">
     {% set palette = ['#eaf2ff','#fff1de','#e8f8f0','#e5f5ff','#eeeaff','#ffe9df'] if task_page else ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'] %}
     {{ art(item.emoji, palette[loop_index % (palette|length)]) }}
     <div class="grow">
@@ -151,12 +151,12 @@
     {% set amount = [10, limit]|min %}
     {% set projected = child.points + (-amount if deduct else amount) %}
     {% set insufficient = deduct and projected < manual_rules.min_balance %}
-    <form action="{{ url_for('parent.award') }}" method="post" data-points-preview data-floor="{{ manual_rules.min_balance }}">
+    <form action="{{ url_for('parent.award') }}" method="post"{% if partial_forms %} data-partial-form{% endif %} data-points-preview data-floor="{{ manual_rules.min_balance }}">
       {{ csrf_field() }}{{ idempotency_field() }}
       <input type="hidden" name="member_scope" value="{{ manual_scope }}">
-      <input type="hidden" name="next" value="{{ url_for('parent.kid_detail', kid_id=child._id, days=wallet_days) if wallet_days is defined else url_for('parent.dashboard', kid=child._id) }}">
+      <input type="hidden" name="next" value="{{ url_for('parent.kid_detail', kid_id=child._id, days=wallet_days) if wallet_days is defined else url_for('parent.kid_pet', kid_id=child._id) if request.endpoint == 'parent.kid_pet' else url_for('parent.dashboard', kid=child._id) }}">
       {% if deduct %}<input type="hidden" name="negate" value="1">{% endif %}
-      <label>{{ _('孩子') }}<select name="kid_id">{% for member in preview_children %}<option value="{{ member._id }}" data-balance="{{ member.points }}"{% if wallet_days is defined %} data-wallet-url="{{ url_for('parent.kid_detail', kid_id=member._id, days=wallet_days) }}"{% endif %}{% if member._id == child._id %} selected{% endif %}>{{ member.name }}</option>{% endfor %}</select></label>
+      <label>{{ _('孩子') }}<select name="kid_id">{% for member in preview_children %}<option value="{{ member._id }}" data-balance="{{ member.points }}"{% if wallet_days is defined %} data-wallet-url="{{ url_for('parent.kid_detail', kid_id=member._id, days=wallet_days) }}"{% elif request.endpoint == 'parent.kid_pet' %} data-wallet-url="{{ url_for('parent.kid_pet', kid_id=member._id) }}"{% endif %}{% if member._id == child._id %} selected{% endif %}>{{ member.name }}</option>{% endfor %}</select></label>
       <label>{{ _('积分数量') }}<input type="number" required name="amount" value="{{ amount }}" min="1" max="{{ limit }}" inputmode="numeric"></label>
       <small>{{ _('单次上限') }} {{ limit }}{% if deduct and manual_rules.min_balance %} · {{ _('最低保留积分') }} {{ manual_rules.min_balance }}{% endif %}</small>
       <label>{{ _('原因') }}<input type="text" required name="reason" maxlength="240"></label>
@@ -169,7 +169,7 @@
 {%- endmacro %}
 
 {% macro period_picker(period) -%}
-    <form method="get" action="{{ request.path }}" data-preview-get>
+    <form method="get" action="{{ request.path }}" data-preview-get data-wallet-period="{{ preview_child._id }}">
       {% if not preview_is_child and wallet_days is not defined %}<input type="hidden" name="kid" value="{{ preview_child._id }}">{% endif %}
       <select name="days" aria-label="{{ _('统计周期') }}" data-preview-submit>
         <option value="7"{% if period == 7 %} selected{% endif %}>{{ _('近 7 天') }}</option>
@@ -177,4 +177,58 @@
       </select>
       <noscript><button class="outline small" type="submit">{{ _('查看') }}</button></noscript>
     </form>
+{%- endmacro %}
+
+{% macro reward_icon(value) -%}
+  {% set icons = {
+    '🎁': '礼物',
+    '🎨': '绘画',
+    '📚': '阅读',
+    '🧸': '玩具',
+    '🧱': '积木',
+    '🧩': '拼图',
+    '🎮': '游戏',
+    '📱': '平板时间',
+    '📺': '看电视',
+    '🎬': '看电影',
+    '🍿': '爆米花',
+    '🍦': '冰淇淋',
+    '🍩': '甜甜圈',
+    '🍰': '蛋糕',
+    '🍫': '巧克力',
+    '🍕': '披萨',
+    '🍔': '汉堡',
+    '🥛': '牛奶或酸奶',
+    '🧋': '饮料',
+    '🍓': '水果',
+    '⚽': '足球',
+    '🚲': '骑车',
+    '🏊': '游泳',
+    '🎡': '游乐园',
+    '🏖️': '海边',
+    '🏕️': '露营',
+    '🚌': '出游',
+    '🎵': '音乐',
+    '⭐': '特别奖励',
+    '💰': '零花钱'
+  } %}
+  <select name="emoji" required>
+    {% if value and value not in icons %}<option value="{{ value }}" selected>{{ value }}　{{ _('当前图标') }}</option>{% endif %}
+    {% for emoji, label in icons.items() %}
+      <option value="{{ emoji }}"{% if emoji == value %} selected{% endif %}>{{ emoji }}　{{ _(label) }}</option>
+    {% endfor %}
+  </select>
+{%- endmacro %}
+
+{% macro pet_events(history, show_actor=false) -%}
+  {% for event in history %}
+    <div class="row">
+      <span class="feed__delta {{ 'is-up' if event.applied_hp_delta > 0 else 'is-down' if event.applied_hp_delta < 0 else 'is-neutral' }}">{{ event.applied_hp_delta|signed }}</span>
+      <div class="feed__text"><p>{{ event.reason or '宠物生命值变动' }}</p>
+        <span class="feed__when">{{ event.created_at|datetime }} · {{ event.hp_before }} → {{ event.hp_after }} HP{% if show_actor %} · {{ event.actor_name or '系统' }}{% endif %}</span>
+      </div>
+    </div>
+  {% else %}
+    <div class="empty"><p>还没有生命值变化记录。</p></div>
+  {% endfor %}
 {%- endmacro %}

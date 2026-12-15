@@ -23,7 +23,7 @@ def _oid(value):
         return None
 
 
-def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost=None):
+def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost=None, actor=None):
     """Reserve stock, debit points and create both records in one transaction."""
     key = str(idempotency_key or uuid.uuid4().hex)
     if len(f"redeem:{key}") > 180:
@@ -38,8 +38,11 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost
     except (KeyError, TypeError, ValueError):
         return None, "兑换价格无效，请刷新后重试。"
 
+    actor = actor or kid
+
     def replay(prior):
         if (prior["reward_id"] != reward_id or prior["kid_id"] != kid_id
+                or prior.get("requested_by_id", kid_id) != actor["_id"]
                 or (quoted_cost is not None and expected_cost != prior["cost"])):
             return None, "兑换记录不匹配，请刷新后重试。"
         return dict(prior, replayed=True), None
@@ -84,7 +87,7 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost
 
         updated, transaction = apply_points_in_session(
             db, session, kid_id, -cost, f"兑换奖励：{current_reward['title']}",
-            {"_id": kid_id, "name": kid.get("name", "孩子")}, "redeem",
+            actor, "redeem",
             idempotency_key=f"redeem:{key}", source_type="redemption",
             source_id=None, stamp=stamp)
         if not updated:
@@ -92,6 +95,7 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost
             raise _RejectedRedemption("积分不足，暂时还不能兑换。")
         doc = {
             "kid_id": kid_id, "kid_name": kid.get("name", "孩子"),
+            "requested_by_id": actor["_id"], "requested_by": actor.get("name"),
             "kid_avatar": kid.get("avatar"), "reward_id": reward_id,
             "reward_title": current_reward["title"],
             "reward_emoji": current_reward.get("emoji", "🎁"), "cost": cost,

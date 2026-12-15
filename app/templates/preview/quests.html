@@ -1,18 +1,83 @@
 {% from 'partials/preview_icons.html' import icon %}
-{% from 'preview/components.html' import task_row, empty with context %}
+{% from 'preview/components.html' import art, empty with context %}
+{% from 'partials/quest_applications.html' import note_field with context %}
+{% macro current_task(targets, index, shared=false) -%}
+  {% set member, task = targets[0] %}
+  {% set key = ('shared' if shared else member._id) ~ '-' ~ task._id %}
+  {% set ready = targets|rejectattr('1.pending_count')|selectattr('1.state', 'equalto', 'open')|list %}
+  {% set pending = targets|selectattr('1.pending_count')|list %}
+  {% set recipient = _('所有孩子') if shared else member.name %}
+  {% set schedule = {'daily':'每天 {0} 次', 'weekly':'每周 {0} 次', 'monthly':'每月 {0} 次', 'once':'总计 {0} 次'} %}
+  {% set once = {'daily':'每天一次', 'weekly':'每周一次', 'monthly':'每月一次', 'once':'仅一次'} %}
+  <div class="row current-task" id="quest-{{ key }}">
+    {{ art(task.emoji, ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'][index % 4]) }}
+    <div class="grow">
+      <b>{{ task.title }}</b>
+      <small>{{ recipient }} · {{ _(once.get(task.repeat, '每天一次')) if task.limit == 1 else _(schedule.get(task.repeat, '每天 {0} 次')).format(task.limit) }}</small>
+      {% if shared and pending and ready %}<small>{{ _('待审核') }} · {{ pending|map(attribute='0.name')|join('、') }}</small>{% endif %}
+    </div>
+    <strong class="red">{{ task.points|signed }}</strong>
+    {% if ready %}
+      <button type="button" class="outline small" data-preview-dialog="proxy-{{ key }}" aria-haspopup="dialog">{{ _('代为提交') }}</button>
+    {% elif pending %}
+      <button type="button" class="tag" disabled>{{ _('待审核') }}</button>
+    {% else %}
+      <span class="tag good">{{ _('已完成') }}</span>
+    {% endif %}
+  </div>
+  {% if ready %}
+    {% set eligible = ready|rejectattr('1.steps_left')|list %}
+    <dialog class="preview-dialog proxy-claim" id="proxy-{{ key }}" aria-labelledby="proxy-title-{{ key }}">
+      <div class="head"><h2 id="proxy-title-{{ key }}">{{ _('代为提交') }}</h2><button class="bare" type="button" data-preview-close aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></div>
+      <div class="row">{{ art(task.emoji) }}<div class="grow"><b>{{ task.title }}</b>{% if task.description %}<small>{{ task.description }}</small>{% endif %}</div><strong class="red">{{ task.points|signed }}</strong></div>
+      <form method="post" action="{{ url_for('parent.submit_for_child', quest_id=task._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+        {{ csrf_field() }}{{ idempotency_field() }}
+        <input type="hidden" name="member_scope" value="{{ claim_scope }}">
+        <input type="hidden" name="period" value="{{ task.period }}">
+        <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+        {% if shared %}
+          <label>{{ _('孩子') }}
+            <select name="kid_id" required>
+              <option value="" selected disabled>{{ _('请选择孩子') }}</option>
+              {% for kid, entry in targets %}
+                <option value="{{ kid._id }}"{% if entry.pending_count or entry.state == 'done' or entry.steps_left %} disabled{% endif %}>{{ kid.name }}{% if entry.pending_count %} · {{ _('待审核') }}{% elif entry.state == 'done' %} · {{ _('已完成') }}{% elif entry.steps_left %} · {{ _('还差 {0} 项步骤').format(entry.steps_left) }}{% endif %}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% else %}
+          <input type="hidden" name="kid_id" value="{{ member._id }}">
+          <p>{{ _('孩子') }} · <strong>{{ member.name }}</strong></p>
+        {% endif %}
+        {% if eligible %}
+          {{ note_field('submit_note', '申请说明（选填）') }}
+          <p>{{ _('提交后进入审核，通过后发放积分。') }}</p>
+        {% else %}
+          <p role="status">{{ _('请先在孩子模式完成任务步骤。') }}</p>
+        {% endif %}
+        <div class="actions"><button type="button" class="outline" data-preview-close>{{ _('取消') }}</button>
+          <button type="submit" class="primary"{% if not eligible %} disabled{% endif %}>{{ _('确认提交') }}</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+{%- endmacro %}
 {% include 'preview/selector.html' %}
 <section class="card">
   <div class="head"><h2>{{ _('本期任务') }}</h2><button class="primary small" type="button" data-preview-dialog="preview-quest-new">{{ icon('plus', 17) }}{{ _('新建任务') }}</button></div>
-  {% for item in preview_tasks %}{{ task_row(item, loop.index0) }}{% else %}{{ empty('暂无任务') }}{% endfor %}
+  {% for targets in assigned_tasks %}{{ current_task(targets, loop.index0) }}{% endfor %}
+  {% if shared_tasks %}
+    <h3 class="shared-heading">{{ _('所有孩子适用') }}</h3>
+    {% for targets in shared_tasks %}{{ current_task(targets, loop.index0, true) }}{% endfor %}
+  {% elif not assigned_tasks %}{{ empty('暂无任务') }}{% endif %}
 </section>
 <section class="card">
   <div class="head"><h2>{{ _('全部任务') }}</h2></div>
   {% for q in quests %}
     <div class="row"><span class="pic" style="background:{{ ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'][loop.index0 % 4] }}">{{ q.emoji }}</span>
-      <div class="grow"><b>{{ q.title }}</b><small>{{ {'daily':'每天','weekly':'每周','monthly':'每月','once':'一次'}.get(q.repeat, q.repeat) }} · {{ q.points }} {{ _('分') }}{% if not q.active %} · {{ _('已暂停') }}{% endif %}</small></div>
+      <div class="grow"><b>{{ q.title }}</b><small>{% if q.assigned_to %}{{ kids|selectattr('_id', 'in', q.assigned_to)|map(attribute='name')|join('、') or _('已停用') }}{% else %}{{ _('所有孩子') }}{% endif %} · {{ _({'daily':'每天','weekly':'每周','monthly':'每月','once':'一次'}.get(q.repeat, q.repeat)) }} · {{ q.points }} {{ _('分') }}{% if not q.active %} · {{ _('已暂停') }}{% endif %}</small></div>
       <div class="tools">
         <button type="button" class="outline small" data-preview-dialog="preview-quest-{{ q._id }}">{{ _('编辑') }}</button>
-        <form method="post" action="{{ url_for('parent.update_quest', quest_id=q._id) }}">{{ csrf_field() }}<button class="outline small" type="submit" name="action" value="toggle">{{ _('暂停') if q.active else _('恢复') }}</button></form>
+        <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('parent.update_quest', quest_id=q._id) }}">{{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}<button class="outline small" type="submit" name="action" value="toggle">{{ _('暂停') if q.active else _('恢复') }}</button></form>
       </div>
     </div>
     <dialog class="preview-dialog preview-editor" id="preview-quest-{{ q._id }}" aria-label="{{ _('编辑任务') }}">

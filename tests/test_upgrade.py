@@ -473,7 +473,7 @@ class UpgradeTests(unittest.TestCase):
         self.app.config.update(SUPPORT_QQ_GROUP="123456", SUPPORT_TELEGRAM_URL="https://t.me/questly_test",
                                SUPPORT_EMAIL="support@example.test")
         settings_page = self.get(payer, "/parent/settings").get_data(as_text=True)
-        for content in ('href="/membership"', "Questly Pro", "关于应用", "更新日志", "<h4>2026年12月9日</h4>", "123456",
+        for content in ('href="/membership"', "Questly Pro", "关于应用", "更新日志", 'datetime="2026-12-09" title="2026年12月9日"', "123456",
                         'href="https://t.me/questly_test"', 'href="mailto:support@example.test"', 'href="/privacy"'):
             self.assertIn(content, settings_page)
         self.assertNotIn('action="/membership/orders"', settings_page)
@@ -522,6 +522,13 @@ class UpgradeTests(unittest.TestCase):
             replay = self.post(self.app.test_client(), "/ops/login", "/ops/login",
                                password="test-operator-password", code="123456")
             self.assertEqual(replay.status_code, 403)
+        for section in ("invitations", "accounts", "families", "refunds"):
+            path = f"/ops?section={section}"
+            result = self.web.get(path, base_url=legacy.HOST, headers={"X-Questly-Partial": "main-v1"})
+            self.assertEqual(result.json["shell"], "ops")
+            self.assertIn("data-preview-get", result.json["mainHtml"])
+            self.assertNotIn("ops-sidebar", result.json["mainHtml"])
+            self.assertIn(result.json["scope"], self.get(self.web, path).get_data(as_text=True))
         dashboard = self.get(self.web, "/ops")
         self.assertEqual(dashboard.status_code, 200)
         for content in ('<dt>注册用户</dt><dd>1</dd>', '<dt>活跃用户</dt><dd>1</dd>',

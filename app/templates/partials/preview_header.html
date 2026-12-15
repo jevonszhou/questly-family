@@ -2,17 +2,19 @@
 <header class="preview-header">
   <button type="button" class="bare mobile preview-menu-toggle" data-preview-menu aria-label="{{ _('菜单') }}" aria-controls="preview-sidebar" aria-expanded="false">{{ icon('menu', 24) }}</button>
   <h1 class="preview-title" data-preview-heading>{{ _(preview_heading) }}</h1>
-  <span class="date preview-day">{{ icon('date', 17) }}{{ preview_day }}</span>
+  <span title="{{ preview_day }}" class="date preview-day">{{ icon('date', 17) }}{{ _('今天') }} {{ preview_day.split()[-1] }}</span>
   <div class="right">
-    {% if preview_is_child %}
-      <a class="preview-link bell bare" href="{{ url_for('kid.news') }}" aria-label="{{ _('通知') }}">
-        {{ icon('bell', 22) }}<i data-navigation-unread {% if not unread_news %}hidden{% endif %}></i>
-      </a>
-    {% else %}
-      <a class="preview-link bell bare" href="{{ url_for('parent.approvals') }}" aria-label="{{ _('查看申请') }}"{% if pilot_scope %} data-partial-link="parent.approvals"{% endif %}>
-        {{ icon('bell', 22) }}<i data-preview-approval-dot {% if not approvals_waiting %}hidden{% endif %}></i>
+    {% if not preview_is_child %}
+      <a class="preview-link bell bare" href="{{ url_for('parent.approvals', show='all', kid=preview_child._id if preview_child else none) }}"
+         aria-label="{{ _('待审核申请') }}" title="{{ _('待审核申请') }}"{% if pilot_scope %} data-partial-link="parent.approvals"{% endif %}>
+        {{ icon('pending', 22) }}<i data-preview-approval-dot {% if not approvals_waiting %}hidden{% endif %}></i>
       </a>
     {% endif %}
-    <button type="button" class="mode" data-preview-dialog="preview-role">{{ icon('pet' if preview_is_child else 'user', 18) }}{{ _('孩子模式') if preview_is_child else _('家长模式') }}{{ icon('down', 15) }}</button>
+    {% set news_endpoint = 'kid.news' if preview_is_child else 'parent.news' %}
+    <a class="preview-link bell bare" href="{{ url_for(news_endpoint, kid=preview_child._id if preview_child and not preview_is_child else none) }}"
+       aria-label="{{ _('通知') }}" title="{{ _('通知') }}"{% if pilot_scope %} data-partial-link="{{ news_endpoint }}"{% endif %}>
+      {{ icon('bell', 22) }}<i data-navigation-unread {% if not unread_news %}hidden{% endif %}></i>
+    </a>
+    <button type="button" class="mode" data-preview-dropdown aria-controls="preview-role" aria-expanded="false">{{ icon('pet' if preview_is_child else 'user', 18) }}{{ _('孩子模式') if preview_is_child else _('家长模式') }}{{ icon('down', 15) }}</button>
   </div>
 </header>

@@ -1,26 +1,12 @@
 .questly-revalidating body { visibility: hidden; }
 .questly-revalidating body * { visibility: inherit !important; }
 
-.partial-navigation-status {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  align-content: center;
-  gap: 8px;
-  padding: var(--pad);
-  pointer-events: none;
+.partial-navigation-status[hidden] { display: none; }
+.partial-navigation-status.flash--info { animation-delay: .15s; animation-fill-mode: backwards; pointer-events: none; }
+.partial-navigation-status.flash--info .flash__icon svg:last-child,
+.partial-navigation-status.flash--error .flash__icon svg:first-child { display: none; }
+.partial-navigation-status button {
+  background: var(--tint); color: var(--tone); border: 0; border-radius: 10px;
+  font: inherit; padding: 6px 10px; cursor: pointer;
 }
-.partial-navigation-status [role="status"]:not(:empty) {
-  padding: 7px 12px;
-  border-radius: 16px;
-  background: var(--paper);
-  box-shadow: var(--shadow);
-  font-size: .875rem;
-  text-align: center;
-}
-.partial-navigation-status button { pointer-events: auto; }
 [data-navigation-retry][hidden], [data-navigation-unread][hidden], [data-navigation-approvals][hidden] { display: none; }

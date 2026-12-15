@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, time, timedelta, timezone
 
-from flask import g, request, url_for
+from flask import g, jsonify, render_template, request, url_for
 
 from ..billing import current_analysis_allowed, family_data_allowed
 from ..db import get_db
@@ -13,7 +13,7 @@ from ..services.ledger import (APPLICATION_STATES, KINDS, OTHER, PET_EVENTS,
 from ..services.pets import active_pet
 from ..services.redemptions import display_redemptions
 from .helpers import local_now
-from .partial import preview_layout
+from .partial import PARTIAL_HEADER, member_scope, navigation_enabled, preview_layout
 
 
 def selected_child():
@@ -27,6 +27,12 @@ def selected_child():
             g.preview_children[0] if g.preview_children else None,
         )
     return g.preview_child
+
+
+def all_children_selected():
+    return (g.user["role"] == "parent" and request.args.get("show") == "all"
+            and (request.endpoint in {"parent.quests", "parent.approvals"}
+                 or (request.endpoint == "parent.kid_detail" and request.args.get("tab") == "history")))
 
 
 def preview_context():
@@ -44,20 +50,22 @@ def preview_context():
 
     kid_param = {"kid": selected} if selected and not is_child else {}
     member_param = {} if is_child else {"kid_id": selected}
+    show_all = all_children_selected()
+    family_filter = {"show": "all"} if show_all else {}
     items = [link("home", "我的首页" if is_child else "家庭总览", home, partial=True, **kid_param)]
     if not is_child:
         items.append(link("family", "家庭与孩子", "parent.family", partial=True, **kid_param))
     items.append(link("tasks", "我的任务" if is_child else "任务管理",
-                      "kid.tasks" if is_child else "parent.quests", partial=True, **kid_param))
+                      "kid.tasks" if is_child else "parent.quests", partial=True, **kid_param, **family_filter))
     if not is_child:
-        items.append(link("pending", "待审核申请", "parent.approvals", partial=True, **kid_param))
+        items.append(link("pending", "审核申请", "parent.approvals", partial=True, **kid_param, **family_filter))
     if child:
         items.append(link("wallet", "积分账户", ledger, partial=True, **member_param))
     items.append(link("gift", "奖励兑换", gift, partial=True, **kid_param))
     if child:
         items.extend([
-            link("pet", "宠物状态", pet, partial=is_child, **member_param),
-            link("history", "历史记录", ledger, tab="history", partial=True, **member_param),
+            link("pet", "宠物状态", pet, partial=True, **member_param),
+            link("history", "历史记录", ledger, tab="history", partial=True, **member_param, **family_filter),
         ])
     if is_child:
         items.append(link("settings", "选择外观", "kid.theme"))
@@ -82,10 +90,26 @@ def preview_context():
     return {
         "preview_ui": True, "preview_child": child, "preview_is_child": is_child,
         "preview_children": [] if is_child else g.preview_children,
+        "all_children": show_all,
         "preview_selected": active["key"] if active else "",
         "preview_heading": active["text"] if active else extra.get(request.endpoint, "Questly"),
         "preview_day": day, "preview_nav": items, "preview_mobile": mobile,
     }
+
+
+def period_response(db, child, local, *, wallet=False):
+    """Skip unrelated dashboard and ledger queries on a period-only request."""
+    if (not child or request.headers.get(PARTIAL_HEADER) != "wallet-v1"
+            or not preview_layout() or (g.user["role"] != "kid" and not navigation_enabled())):
+        return None
+    days = 30 if request.args.get("days") == "30" else 7
+    chart = _trend(db, child["_id"], local, days) if current_analysis_allowed() else None
+    data = {"preview_chart": chart}
+    if wallet:
+        data["wallet_days"] = days
+    net = chart["net"] if chart else _period_net(db, child["_id"], local, days)
+    return jsonify(schema="wallet-v1", scope=member_scope(), kid=str(child["_id"]),
+                   days=days, net=net, trend=render_template("preview/trend.html", **data))
 
 
 def dashboard_preview(db, child, local, *, quests=None, rewards=None):
@@ -164,6 +188,12 @@ def records_preview(db, child, local):
             wallet_net=chart["net"] if chart else _period_net(db, kid_id, local, period),
         )
     else:
+        if all_children_selected():
+            # Only ids from this parent's family may enter the multi-child query.
+            selected_child()
+            names = {member["_id"]: member["name"] for member in g.preview_children}
+            data["history_names"] = names
+            kid_id = {"$in": list(names)}
         data.update(history_preview(db, kid_id, local.tzinfo))
     return data
 

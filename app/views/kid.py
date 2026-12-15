@@ -1,7 +1,10 @@
+import re
+
 from flask import (Blueprint, flash, g, redirect, render_template, request,
                    session, url_for)
 
 from ..db import get_db
+from ..i18n import translate
 from ..models import (THEMES, annotate_rewards, claim_quest, get_quest,
                       period_key, toggle_subtask,
                       get_reward, goal_for, history_for, list_rewards,
@@ -12,9 +15,9 @@ from ..notify import compose, fanout, mark_all_read, notify_many, recent
 from ..services.pets import active_pet, customize_pet, pet_history, status_for
 from ..services.pets import DEFAULT_PET_RULES
 from ..services.points import EARNED_KINDS
-from .helpers import kid_required, local_now
+from .helpers import kid_required, local_now, safe_next
 from .partial import form_result, form_unavailable, preview_layout, render_navigation_page, vary_navigation
-from .preview import dashboard_preview, records_preview
+from .preview import dashboard_preview, period_response, records_preview
 
 bp = Blueprint("kid", __name__, url_prefix="/me")
 bp.after_request(vary_navigation)
@@ -26,6 +29,8 @@ def home():
     db = get_db()
     kid = g.user
     now = local_now()
+    if response := period_response(db, kid, now):
+        return response
     quests = quests_for_kid(db, kid, now)
     rewards = annotate_rewards(db, list_rewards(db), kid, now)
 
@@ -106,9 +111,12 @@ def buy(reward_id):
 
 def notify_redemption_waiting(db, child, reward, redemption):
     left = (get_user(db, child["_id"]) or {}).get("points", 0)
+    title = f"{child['name']} 兑换了 {redemption['reward_title']}"
+    if redemption.get("requested_by_id", child["_id"]) != child["_id"]:
+        title = f"{redemption['requested_by']} 为 {title}"
     notify_many(
         db, list_parents(db), "approval_waiting",
-        f"{reward.get('emoji', '')} {child['name']} 兑换了 {reward['title']}".strip(),
+        f"{redemption.get('reward_emoji', '')} {title}".strip(),
         compose(
             f"花费：{redemption['cost']} 积分",
             f"{child['name']} 还剩 {left} 积分",
@@ -118,10 +126,11 @@ def notify_redemption_waiting(db, child, reward, redemption):
     )
 
 
-def notify_claim_waiting(db, child, quest):
+def notify_claim_waiting(db, child, quest, *, parent=None):
+    submitter = f"{parent['name']} 代 {child['name']}" if parent else child["name"]
     notify_many(
         db, list_parents(db), "approval_waiting",
-        f"{quest.get('emoji', '')} {child['name']} 提交了{quest['title']}".strip(),
+        f"{quest.get('emoji', '')} {submitter} 提交了{quest['title']}".strip(),
         compose(f"任务奖励：{quest['points']} 积分", "请在 Questly 中审核任务申请。"),
     )
 
@@ -163,11 +172,14 @@ def finish_quest(quest_id):
 @kid_required
 def set_goal(reward_id):
     """Save up for a particular reward. Posting 'clear' goes back to automatic."""
+    destination = safe_next(url_for("kid.shop"))
+    if unavailable := form_unavailable(destination):
+        return unavailable
     db = get_db()
     if reward_id == "clear":
         set_kid_goal(db, g.user["_id"], None)
         flash("已恢复显示最近可兑换的奖励。", "info")
-        return redirect(request.form.get("next") or url_for("kid.shop"))
+        return form_result(destination, accepted=True)
 
     reward = get_reward(db, reward_id)
     if not reward or not reward.get("active"):
@@ -175,7 +187,7 @@ def set_goal(reward_id):
     else:
         set_kid_goal(db, g.user["_id"], reward["_id"])
         flash(f"已设定存积分目标：{reward['emoji']} {reward['title']}。", "success")
-    return redirect(request.form.get("next") or url_for("kid.shop"))
+    return form_result(destination, accepted=bool(reward and reward.get("active")))
 
 
 @bp.get("/theme")
@@ -226,13 +238,33 @@ def tick_step(quest_id, subtask_id):
     return form_result(f"{destination}#quest-{quest['_id']}", accepted=True)
 
 
+def _news_copy(item):
+    """Localize stock and goal notices on read, preserving custom descriptions and stored history."""
+    title, body = item.get("title", ""), item.get("body") or ""
+    if item.get("event") == "shop_new":
+        prefix, sep, reward = title.partition("New in the shop: ")
+        if sep and len(prefix.strip()) <= 4:
+            title = translate("奖励上新：{0}").format(reward)
+            lines = body.split("\n")
+            if cost := re.fullmatch(r"Costs (\d+) points", lines[0]):
+                lines[0] = translate("兑换需要 {0} 积分").format(cost[1])
+            if lines[-1].startswith("Available: "):
+                lines[-1] = translate("可兑换数量：{0}").format(lines[-1].removeprefix("Available: "))
+            body = "\n".join(lines)
+    elif item.get("event") == "goal_reached" and title.startswith("You can get ") and title.endswith("!"):
+        title = translate("已达成目标：{0}").format(title.removeprefix("You can get ")[:-1])
+        if cost := re.fullmatch(r"You've saved up (\d+) points\. It's waiting in the shop\.", body):
+            body = translate("已攒够 {0} 积分，可以去兑换奖励了。").format(cost[1])
+    return {**item, "title": title, "body": body}
+
+
 @bp.get("/news")
 @kid_required
 def news():
     db = get_db()
-    items = recent(db, g.user["_id"], limit=50)
+    items = [_news_copy(n) for n in recent(db, g.user["_id"], limit=50)]
     mark_all_read(db, g.user["_id"])
-    return render_template("kid/news.html", kid=g.user, items=items)
+    return render_navigation_page("kid/news.html", kid=g.user, items=items)
 
 
 @bp.get("/stuff")
@@ -241,9 +273,12 @@ def stuff():
     db = get_db()
     preview = preview_layout()
     history_view = preview and request.args.get("tab") == "history"
+    local = local_now()
+    if not history_view and (response := period_response(db, g.user, local, wallet=True)):
+        return response
     return render_navigation_page(
         "kid/stuff.html",
-        **records_preview(db, g.user, local_now()),
+        **records_preview(db, g.user, local),
         kid=g.user,
         history=[] if history_view else history_for(db, g.user["_id"], limit=100),
         redemptions=[] if preview else redemptions_for(db, g.user["_id"], limit=50),
@@ -271,8 +306,11 @@ def pet():
 @bp.post("/pet/customize")
 @kid_required
 def customize_companion():
+    destination = url_for("kid.pet")
+    if unavailable := form_unavailable(destination):
+        return unavailable
     ok = customize_pet(get_db(), g.user, request.form.get("name", ""),
                        request.form.get("species", "cat"))
     flash("宠物外观已更新。" if ok else "还没有可修改的宠物。",
           "success" if ok else "error")
-    return redirect(url_for("kid.pet"))
+    return form_result(destination, accepted=ok)

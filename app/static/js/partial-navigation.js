@@ -2,18 +2,26 @@
 (function () {
   "use strict";
 
-  const main = document.querySelector("main[data-partial-scope]");
+  const main = document.querySelector("main[data-partial-scope], main[data-period-scope]");
   if (!main || !window.fetch || !window.AbortController || !history.pushState) return;
 
   const schema = "main-v1";
   const formSchema = "form-v1";
   const shell = main.dataset.partialShell;
-  const links = Array.from(document.querySelectorAll(":is(.topbar, .tabbar, .preview-nav, .preview-bottom) a[data-partial-link]"));
+  const links = Array.from(document.querySelectorAll(":is(.topbar, .tabbar, .preview-nav, .preview-bottom, .preview-header) a[data-partial-link]"));
   const previewLinks = document.querySelectorAll("nav [data-preview-key]");
   const routes = new Map();
   function indexRoutes() {
     routes.clear();
+    if (shell === "ops") routes.set(location.pathname, "ops.home");
     for (const link of links) routes.set(new URL(link.href).pathname, link.dataset.partialLink);
+    // The shell lists one child's URLs. Register the other members' server-rendered
+    // destinations so the same endpoint can be visited without a document reload.
+    for (const link of main.querySelectorAll("#preview-child-options a[data-partial-link]")) {
+      if (links.some(item => item.dataset.partialLink === link.dataset.partialLink)) {
+        routes.set(new URL(link.href).pathname, link.dataset.partialLink);
+      }
+    }
   }
   indexRoutes();
   const routeFor = path => routes.get(path);
@@ -36,6 +44,29 @@
   let needsRefresh = false;
   let edited = false;
   let away = false;
+  let walletRequest;
+
+  // A period picker is also available when page navigation is disabled.
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    if (event.defaultPrevented || !main.contains(form) || !form.matches("form[data-wallet-period]")) return;
+    const url = new URL(form.getAttribute("action"), location.href);
+    if (url.origin !== location.origin || url.pathname !== current.pathname || form.method !== "get") return;
+    event.preventDefault();
+    if (pending?.background) {
+      pending.controller.abort();
+      pending = null;
+      main.removeAttribute("aria-busy");
+    }
+    if (pending || submitting || needsRefresh) {
+      form.elements.days.value = current.searchParams.get("days") === "30" ? "30" : "7";
+      return;
+    }
+    url.search = new URLSearchParams(new FormData(form));
+    updateWallet(form, url);
+  }, true);
+  window.addEventListener("pagehide", cancelWalletRequest);
+  if (!main.dataset.partialScope) return;
 
   function newEntry() {
     return String(performance.timeOrigin) + ":" + ++entryNumber;
@@ -55,7 +86,65 @@
     element.hidden = count === 0;
   }
 
-  function commit(payload, url, restoredEntry, refresh, background) {
+  function sameView(url) {
+    if (!main.classList.contains("body")) return false;
+    const page = routeFor(url.pathname);
+    return page && page === routeFor(current.pathname)
+      && url.searchParams.get("tab") === current.searchParams.get("tab")
+      && url.searchParams.get("section") === current.searchParams.get("section");
+  }
+
+  // Reuse stable nodes on the same screen. Keep POST forms atomic: a changed
+  // child, quote or token must never be combined with an old form's live inputs.
+  function patchChildren(parent, source) {
+    const nodes = root => Array.from(root.childNodes).filter(n => n.nodeType === 1 || n.textContent.trim());
+    const before = nodes(parent);
+    const after = nodes(source);
+    const matches = (a, b) => a && b && a.nodeName === b.nodeName && a.id === b.id
+      && a.getAttribute?.("name") === b.getAttribute?.("name");
+    let i = 0;
+    for (let j = 0; j < after.length; j++) {
+      const next = after[j];
+      if (!matches(before[i], next) && matches(before[i + 1], next)) before[i++].remove();
+      const node = before[i];
+      if (!matches(node, next)) {
+        parent.insertBefore(next, node || null);
+        continue;
+      }
+      i++;
+      if (node.isEqualNode(next)) continue;
+      if (node.nodeType === 3) {
+        node.data = next.data;
+      } else if (node.matches("dialog, form[method=post], svg, .plot, tbody")) {
+        node.replaceWith(next);
+      } else {
+        for (const attr of Array.from(node.attributes)) {
+          if (node.localName === "details" && attr.name === "open") continue;
+          if (!next.hasAttribute(attr.name)) node.removeAttribute(attr.name);
+        }
+        for (const attr of next.attributes) {
+          if (node.getAttribute(attr.name) !== attr.value) node.setAttribute(attr.name, attr.value);
+        }
+        patchChildren(node, next);
+      }
+    }
+    for (; i < before.length; i++) before[i].remove();
+  }
+
+  function updateContent(html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    // Flashes are optional siblings before the page, not part of the page layout.
+    main.querySelector(":scope > .flashes")?.remove();
+    const flashes = template.content.querySelector(".flashes");
+    flashes?.remove();
+    patchChildren(main, template.content);
+    if (flashes) main.prepend(flashes);
+    // Default values came from the server. Sync live controls on history traversal too.
+    for (const form of main.querySelectorAll("form[data-preview-get]")) form.reset();
+  }
+
+  function commit(payload, url, restoredEntry, refresh, background, local) {
     if (restoredEntry) {
       entry = restoredEntry;
     } else if (!refresh) {
@@ -65,10 +154,11 @@
     current = url;
     needsRefresh = false;
     edited = false;
-    main.innerHTML = payload.mainHtml;
-    document.title = payload.title;
+    if (local) updateContent(payload.mainHtml);
+    else main.innerHTML = payload.mainHtml;
+    if (document.title !== payload.title) document.title = payload.title;
     const heading = document.querySelector("[data-preview-heading]");
-    if (heading && payload.nav.heading) heading.textContent = payload.nav.heading;
+    if (heading && payload.nav.heading && heading.textContent !== payload.nav.heading) heading.textContent = payload.nav.heading;
     for (const link of links) {
       if (!link.closest("nav")) continue;
       const selected = link.dataset.previewKey
@@ -83,15 +173,21 @@
     }
     if (previewLinks.length && payload.nav.previewLinks) {
       const nextLinks = new Map(payload.nav.previewLinks.map(item => [item.key, item.url]));
-      let changed = false;
       for (const link of previewLinks) {
         const href = nextLinks.get(link.dataset.previewKey);
-        if (href && href !== link.getAttribute("href")) {
-          link.href = href;
-          changed = true;
+        if (href && href !== link.getAttribute("href")) link.href = href;
+      }
+      if (shell === "parent" && nextLinks.has("home")) {
+        const kid = new URL(nextLinks.get("home"), location.origin).searchParams.get("kid");
+        for (const link of links) {
+          if (!link.closest(".preview-header")) continue;
+          const target = new URL(link.href);
+          if (kid) target.searchParams.set("kid", kid);
+          else target.searchParams.delete("kid");
+          if (link.href !== target.href) link.href = target.href;
         }
       }
-      if (changed) indexRoutes();
+      indexRoutes();
     }
     showBadge(approvals, payload.nav.approvals);
     showBadge(unread, payload.nav.unread);
@@ -108,10 +204,10 @@
     }));
 
     // Don't move focus or jump back to an earlier scroll offset during an idle refresh.
-    if (background) return;
+    if (background || (local && !restoredEntry)) return;
     const position = positions.get(entry);
     const focus = (position?.focus && document.getElementById(position.focus))
-      || (refresh && main.querySelector(".flash")) || main.querySelector(".section__head--page h2")
+      || main.querySelector(".section__head--page h2")
       || main.querySelector("h2") || main;
     if (focus.tabIndex < 0) focus.tabIndex = -1;
     focus.focus({ preventScroll: true });
@@ -123,12 +219,20 @@
     else location.assign(url.href);
   }
 
+  function setStatus(message, failed = false) {
+    const panel = status.parentElement;
+    panel.hidden = !message;
+    panel.classList.toggle("flash--error", failed);
+    panel.classList.toggle("flash--info", !failed);
+    status.textContent = message;
+    retry.hidden = !failed;
+  }
+
   function showFailure(url, refresh) {
     failedUrl = url;
     failedRefresh = refresh;
-    status.textContent = needsRefresh ? status.dataset.refreshError : status.dataset.error;
     retry.textContent = refresh ? retry.dataset.refresh : retry.dataset.retry;
-    retry.hidden = false;
+    setStatus(needsRefresh ? status.dataset.refreshError : status.dataset.error, true);
   }
 
   function accessRedirect(response, payload, expectedSchema) {
@@ -140,10 +244,91 @@
     return true;
   }
 
+  // On dashboards and wallets only the period totals and chart change. Keep focus,
+  // transaction list, dialogs and scroll position intact.
+  function cancelWalletRequest() {
+    if (!walletRequest) return;
+    const { form, controller } = walletRequest;
+    walletRequest = null;
+    controller.abort();
+    form.removeAttribute("aria-busy");
+    form.elements.days.value = current.searchParams.get("days") === "30" ? "30" : "7";
+  }
+
+  async function updateWallet(form, url) {
+    const days = url.searchParams.get("days");
+    document.querySelector("[data-period-error]")?.remove();
+    cancelWalletRequest();
+    form.elements.days.value = days;
+    const controller = new AbortController();
+    walletRequest = { form, controller };
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const summary = form.closest(".wallet-summary, [data-trend-panel]");
+    form.setAttribute("aria-busy", "true");
+    try {
+      const response = await fetch(url, {
+        headers: { "X-Questly-Partial": "wallet-v1" },
+        credentials: "same-origin", cache: "no-store", redirect: "manual", signal: controller.signal
+      });
+      if (walletRequest?.controller !== controller) return;
+      if (response.type === "opaqueredirect") return location.replace(url);
+      if (!response.ok) throw new Error("Wallet unavailable");
+      const payload = await response.json();
+      if (walletRequest?.controller !== controller || !form.isConnected) return;
+      if (payload.schema !== "wallet-v1" || payload.scope !== (main.dataset.partialScope || main.dataset.periodScope) ||
+          payload.kid !== form.dataset.walletPeriod) return location.replace(url);
+      const template = document.createElement("template");
+      template.innerHTML = payload.trend;
+      const trend = template.content.querySelector("[data-trend-panel]");
+      if (!trend || String(payload.days) !== days || !Number.isInteger(payload.net)) {
+        throw new Error("Invalid wallet period");
+      }
+      const net = summary.querySelector("[data-wallet-net]");
+      const panel = main.querySelector("[data-trend-panel]");
+      if (net) {
+        net.textContent = payload.net > 0 ? "+" + payload.net : String(payload.net);
+        net.classList.toggle("red", payload.net > 0);
+        net.classList.toggle("green", payload.net <= 0);
+      }
+      if (panel.classList.contains("trend") && trend.classList.contains("trend")) {
+        for (const part of [".stats", ".plot"]) panel.querySelector(part).replaceWith(trend.querySelector(part));
+      } else if (panel.classList.contains("trend") !== trend.classList.contains("trend")) {
+        panel.replaceWith(trend);
+      }
+      for (const link of main.querySelectorAll("#preview-child-options a[data-partial-link]")) {
+        if (link.dataset.partialLink !== routeFor(url.pathname)) continue;
+        const target = new URL(link.href);
+        target.searchParams.set("days", days);
+        link.search = target.search;
+      }
+      for (const option of main.querySelectorAll("option[data-wallet-url]")) {
+        option.dataset.walletUrl = new URL(option.dataset.walletUrl, location.href).pathname + url.search;
+      }
+      for (const next of main.querySelectorAll('form[data-points-preview] input[name="next"]')) {
+        next.value = url.pathname + url.search;
+      }
+      for (const option of form.elements.days.options) option.defaultSelected = option.value === days;
+      history.replaceState(history.state, "", url);
+      current = url;
+    } catch {
+      if (walletRequest?.controller !== controller) return;
+      form.elements.days.value = current.searchParams.get("days") === "30" ? "30" : "7";
+      document.dispatchEvent(new CustomEvent("questly:period-error"));
+    } finally {
+      clearTimeout(timer);
+      if (walletRequest?.controller === controller) {
+        walletRequest = null;
+        form.removeAttribute("aria-busy");
+      }
+    }
+  }
+
   async function navigate(url, restoredEntry, refresh = false, background = false) {
+    cancelWalletRequest();
     // Multiple taps on one destination share its request. A different destination still wins.
     if (pending && pending.href === url.href && pending.entry === restoredEntry) return;
-    const duration = !refresh && !reduceMotion.matches && main.animate && window.Animation
+    const local = sameView(url);
+    const duration = !local && !refresh && !reduceMotion.matches && main.animate && window.Animation
         && "finished" in Animation.prototype
       ? parseFloat(getComputedStyle(main).getPropertyValue("--questly-page-transition")) || 220 : 0;
     const opacity = duration && animation ? Number(getComputedStyle(main).opacity) : 1;
@@ -154,10 +339,9 @@
     pending = { controller, href: url.href, entry: restoredEntry, background };
     const timeout = setTimeout(() => controller.abort(), 12000);
     failedUrl = null;
-    retry.hidden = true;
-    status.textContent = background ? "" : status.dataset.loading;
+    setStatus(background || local ? "" : status.dataset.loading);
     main.setAttribute("aria-busy", "true");
-    main.inert = !refresh;
+    main.inert = !refresh && !local;
     if (duration) {
       animation = main.animate([{ opacity }, { opacity: 0 }], {
         duration: duration * 0.4 * opacity, fill: "forwards", easing: "ease-out"
@@ -197,7 +381,7 @@
       if (background && !canRefresh()) return;
       main.inert = false;
       animation?.cancel();
-      commit(payload, url, restoredEntry, refresh, background);
+      commit(payload, url, restoredEntry, refresh, background, local);
       if (duration) {
         animation = main.animate([{ opacity: 0 }, { opacity: 1 }], {
           duration: duration * 0.6, easing: "ease-out"
@@ -210,6 +394,13 @@
         return;
       }
       animation?.cancel();
+      if (local) {
+        for (const field of main.querySelectorAll("form[data-preview-get] [data-preview-submit]")) {
+          if (field.tagName === "SELECT") {
+            field.selectedIndex = Math.max(0, Array.from(field.options).findIndex(o => o.defaultSelected));
+          } else field.value = field.defaultValue;
+        }
+      }
       showFailure(url, refresh);
     } finally {
       clearTimeout(timeout);
@@ -217,7 +408,7 @@
         pending = null;
         main.inert = false;
         main.removeAttribute("aria-busy");
-        if (!failedUrl) status.textContent = "";
+        if (!failedUrl) setStatus("");
       }
     }
   }
@@ -231,7 +422,7 @@
     event.preventDefault();
     if (submitting) return;
     link.closest("dialog[open]")?.close();
-    if (url.href !== current.href || pending) navigate(url);
+    if (url.href !== current.href || pending || walletRequest) navigate(url);
     else if (link.hasAttribute("data-partial-refresh")) navigate(url, null, true);
   });
 
@@ -247,7 +438,8 @@
   });
 
   function canRefresh() {
-    return !edited && !submitting && !document.hidden && !document.querySelector("dialog[open]")
+    return !edited && !submitting && !walletRequest && !document.hidden
+      && !document.querySelector('dialog[open], [data-preview-dropdown][aria-expanded="true"]')
       && !document.body.classList.contains("open") && !main.contains(document.activeElement?.closest("form"));
   }
   main.addEventListener("input", event => {
@@ -282,7 +474,7 @@
     const form = event.target;
     if (event.defaultPrevented || !main.contains(form)) return;
     if (form.matches("form[data-preview-get]") && form.method === "get" && !form.target) {
-      const url = new URL(form.action);
+      const url = new URL(form.getAttribute("action") || location.href, location.href);
       if (url.origin !== location.origin || !routeFor(url.pathname)) return;
       event.preventDefault();
       url.search = new URLSearchParams(new FormData(form));
@@ -291,7 +483,8 @@
     }
     if (!form.matches("form[data-partial-form]")) return;
     const button = event.submitter;
-    const action = new URL(form.action);
+    // A control named "action" shadows the built-in form.action property.
+    const action = new URL(form.getAttribute("action") || location.href, location.href);
     if (action.origin !== location.origin || form.method !== "post" || form.target
         || button?.hasAttribute("formaction")) return;
     event.preventDefault();
@@ -300,6 +493,7 @@
       pending = null;
     }
     if (pending || submitting || needsRefresh) return;
+    cancelWalletRequest();
     const body = new URLSearchParams(new FormData(form));
     if (button?.name) body.append(button.name, button.value);
     submitting = true;
@@ -309,8 +503,7 @@
     failedUrl = null;
     if (button) button.disabled = true;
     main.setAttribute("aria-busy", "true");
-    status.textContent = status.dataset.loading;
-    retry.hidden = true;
+    setStatus(status.dataset.loading);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     try {
@@ -333,11 +526,16 @@
       if (destination.origin !== location.origin || !routeFor(destination.pathname)) {
         throw new Error("Unexpected form destination");
       }
-      if (response.status === 409 || destination.pathname !== current.pathname) {
+      if (response.status === 409) {
         location.replace(destination.href);
         return;
       }
-      await navigate(current, null, true);
+      if (response.ok && form.isConnected) form.reset();
+      if (destination.pathname !== current.pathname) {
+        await navigate(destination);
+      } else {
+        await navigate(current, null, true);
+      }
     } catch {
       showFailure(current, true);
     } finally {

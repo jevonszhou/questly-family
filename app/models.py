@@ -652,62 +652,72 @@ def quest_times(quest):
 def quests_for_kid(db, kid, local_now):
     """Active quests assigned to this kid, annotated with how many times
     they've done it this period and whether another go is available."""
-    # Group by *current* period so a change of recurrence cannot reuse old progress.
+    return quests_for_children(db, [kid], list_quests(db), local_now)[kid["_id"]]
+
+
+def quests_for_children(db, kids, quests, local_now):
+    """Read progress for the selected children in two queries, even for shared tasks."""
     periods = defaultdict(list)
     step_periods = defaultdict(list)
-    out = []
-    for quest in list_quests(db, active_only=True):
-        assigned = quest.get("assigned_to") or []
-        if assigned and kid["_id"] not in assigned:
+    grouped = {kid["_id"]: [] for kid in kids}
+    for quest in quests:
+        if not quest.get("active"):
             continue
-
+        assigned = quest.get("assigned_to")
+        targets = [kid for kid in kids if not assigned or kid["_id"] in assigned]
+        if not targets:
+            continue
         key = period_key(quest.get("repeat", "daily"), local_now)
         periods[key].append(quest["_id"])
         if quest.get("subtasks"):
             step_periods[key].append(quest["_id"])
-        out.append(dict(quest, period=key))
-    if not out:
-        return out
+        for kid in targets:
+            grouped[kid["_id"]].append(dict(quest, period=key))
+    if not periods:
+        return grouped
 
     def scope(groups):
-        return {"kid_id": kid["_id"], "$or": [
+        return {"kid_id": {"$in": list(grouped)}, "$or": [
             {"period": key, "quest_id": {"$in": ids}} for key, ids in groups.items()
         ]}
 
-    counts = Counter((row["quest_id"], row["status"]) for row in db.quest_claims.find(
+    counts = Counter(((row["kid_id"], row["quest_id"]), row["status"]) for row in db.quest_claims.find(
         {**scope(periods), "status": {"$in": ["pending", "approved"]}},
-        {"quest_id": 1, "status": 1, "_id": 0},
+        {"kid_id": 1, "quest_id": 1, "status": 1, "_id": 0},
     ))
-    progress_by_quest = {row["quest_id"]: row for row in db.quest_progress.find(
-        scope(step_periods), {"quest_id": 1, "done": 1, "revision": 1},
+    progress_by_quest = {(row["kid_id"], row["quest_id"]): row for row in db.quest_progress.find(
+        scope(step_periods), {"kid_id": 1, "quest_id": 1, "done": 1, "revision": 1},
     )} if step_periods else {}
-    for quest in out:
-        key = quest["period"]
-        limit = quest_times(quest)
-        approved = counts[quest["_id"], "approved"]
-        pending = counts[quest["_id"], "pending"]
-        subtasks = quest.get("subtasks") or []
-        progress = progress_by_quest.get(quest["_id"], {})
-        ticked = {step["id"] for step in subtasks} & set(progress.get("done", []))
-        quest["ticked"] = ticked
-        quest["progress_version"] = _progress_version(kid, key, progress)
-        quest["steps_done"] = len(ticked)
-        quest["steps_total"] = len(subtasks)
-        quest["steps_left"] = max(0, len(subtasks) - len(ticked))
-        quest["limit"] = limit
-        quest["done_count"] = approved
-        quest["pending_count"] = pending
-        quest["used"] = approved + pending
-        if quest["used"] < limit:
-            quest["state"] = "open"
-        elif pending:
-            quest["state"] = "pending"
-        else:
-            quest["state"] = "done"
-    return out
+    for kid in kids:
+        for quest in grouped[kid["_id"]]:
+            pair = (kid["_id"], quest["_id"])
+            key = quest["period"]
+            limit = quest_times(quest)
+            approved = counts[pair, "approved"]
+            pending = counts[pair, "pending"]
+            subtasks = quest.get("subtasks") or []
+            progress = progress_by_quest.get(pair, {})
+            ticked = {step["id"] for step in subtasks} & set(progress.get("done", []))
+            quest["ticked"] = ticked
+            quest["progress_version"] = _progress_version(kid, key, progress)
+            quest["steps_done"] = len(ticked)
+            quest["steps_total"] = len(subtasks)
+            quest["steps_left"] = max(0, len(subtasks) - len(ticked))
+            quest["limit"] = limit
+            quest["done_count"] = approved
+            quest["pending_count"] = pending
+            quest["used"] = approved + pending
+            if quest["used"] < limit:
+                quest["state"] = "open"
+            elif pending:
+                quest["state"] = "pending"
+            else:
+                quest["state"] = "done"
+    return grouped
 
 
-def claim_quest(db, quest, kid, local_now, idempotency_key=None, *, submit_note=""):
+def claim_quest(db, quest, kid, local_now, idempotency_key=None, *, submit_note="",
+                parent=None, expected_period=None):
     """Reserve an occurrence and reset its completed steps in one transaction."""
     try:
         submit_note = normalize_quest_note(submit_note)
@@ -718,6 +728,7 @@ def claim_quest(db, quest, kid, local_now, idempotency_key=None, *, submit_note=
 
     def replay(prior):
         if (prior["quest_id"] != quest_id or prior["kid_id"] != kid_id
+                or prior.get("submitted_by_parent_id") != (parent["_id"] if parent else None)
                 or (prior.get("submit_note") or "") != submit_note):
             return None, "提交记录不匹配，请刷新后重试。"
         return dict(prior, replayed=True), None
@@ -738,6 +749,11 @@ def claim_quest(db, quest, kid, local_now, idempotency_key=None, *, submit_note=
         period = period_key(current.get("repeat", "daily"), local_now)
         limit = quest_times(current)
         scope = {"quest_id": quest_id, "kid_id": kid_id, "period": period}
+        if parent:
+            if expected_period != period:
+                return None, "任务周期已变化，请刷新后重试。"
+            if db.quest_claims.find_one({**scope, "status": "pending"}, session=session):
+                return None, "该任务已有待审核申请。"
         used = db.quest_claims.count_documents(
             {**scope, "status": {"$in": ["pending", "approved"]}}, session=session)
         if used >= limit:
@@ -777,6 +793,8 @@ def claim_quest(db, quest, kid, local_now, idempotency_key=None, *, submit_note=
             "decided_at": None,
             "decided_by": None,
         }
+        if parent:
+            claim.update(submitted_by_parent_id=parent["_id"], submitted_by_parent_name=parent["name"])
         db.quest_claims.insert_one(claim, session=session)
         if required:
             clear_progress(db, current, active_kid, period, session=session)

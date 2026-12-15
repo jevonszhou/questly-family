@@ -8,15 +8,42 @@
   {% if rewards %}
     <div class="rewards full">
     {% for r in rewards %}
-      <div>
+      <div class="reward-tile{% if not r.active %} is-off{% endif %}">
         <button class="prize" type="button" data-preview-dialog="preview-reward-{{ r._id }}">
-          <span class="pic" style="background:{{ ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5] }}">{{ r.emoji }}</span><b>{{ r.title }}</b><span>{{ coin() }}{{ r.cost }}</span>
+          <span class="pic" style="background:{{ ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5] }}">{{ r.emoji }}</span><b>{{ r.title }}{% if not r.active %} <small>{{ _('已下架') }}</small>{% endif %}</b><span>{{ coin() }}{{ r.cost }}</span>
         </button>
-        <div class="tools">
+        <div class="tools reward-actions">
+          {% set unavailable = '请先添加孩子' if not preview_child else '已下架' if not r.active else '已兑完' if r.sold_out else '' %}
+          <button type="button" class="ok redeem-button"{% if not r.active %} disabled{% endif %} data-preview-dialog="preview-redeem-{{ r._id }}"
+                  aria-label="{{ _('兑换') }} · {{ r.title }}" aria-haspopup="dialog">{{ _('兑换') }}</button>
           <button type="button" class="link" data-preview-dialog="preview-reward-{{ r._id }}">{{ _('编辑') }}</button>
-          <form method="post" action="{{ url_for('parent.update_reward', reward_id=r._id) }}">{{ csrf_field() }}<button type="submit" name="action" value="toggle" class="link">{{ _('下架') if r.active else _('上架') }}</button></form>
+          <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('parent.update_reward', reward_id=r._id) }}">{{ csrf_field() }}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}"><button type="submit" name="action" value="toggle" class="link">{{ _('下架') if r.active else _('上架') }}</button></form>
         </div>
-        <dialog class="preview-dialog preview-editor" id="preview-reward-{{ r._id }}" aria-label="{{ _('编辑奖励') }}">
+        <dialog class="preview-dialog reward-checkout" id="preview-redeem-{{ r._id }}" aria-label="{{ _('奖励兑换') }}">
+          <div class="head"><h2>{{ _('奖励兑换') }}</h2><button type="button" class="bare" data-preview-close aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></div>
+          <div class="row">
+            <span class="pic">{{ r.emoji }}</span>
+            <div class="grow"><b>{{ r.title }}</b>{% if r.description %}<small>{{ r.description }}</small>{% endif %}</div>
+            <strong class="orange">{{ coin() }} {{ r.cost }}</strong>
+          </div>
+          {% if preview_child %}
+            <p>{{ _('兑换给') }} <strong>{{ preview_child.name }}</strong></p>
+            <p>{{ _('当前可用') }} <strong>{{ preview_child.points }}</strong> {{ _('积分') }}</p>
+          {% endif %}
+          {% if unavailable %}<p role="status">{{ _(unavailable) }}</p>
+          {% elif preview_child.points < r.cost %}<p role="status">{{ _('还差 {0} 分').format(r.cost - preview_child.points) }}</p>
+          {% else %}
+            <p class="green">{{ _('兑换后预计剩余 {0} 积分').format(preview_child.points - r.cost) }}</p>
+            <p>{{ _('确认后扣除积分，奖励待交付。拒绝交付时退回积分。') }}</p>
+            <form method="post" action="{{ url_for('parent.redeem_reward', kid_id=preview_child._id, reward_id=r._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+              {{ csrf_field() }}{{ idempotency_field() }}
+              <input type="hidden" name="member_scope" value="{{ redemption_scope }}">
+              <input type="hidden" name="quoted_cost" value="{{ r.cost }}">
+              <div class="actions"><button type="button" class="outline" data-preview-close>{{ _('取消') }}</button><button type="submit" class="primary">{{ _('确认兑换') }}</button></div>
+            </form>
+          {% endif %}
+        </dialog>
+        <dialog class="preview-dialog preview-editor reward-editor" id="preview-reward-{{ r._id }}" aria-label="{{ _('编辑奖励') }}">
           <div class="head"><h2>{{ _('编辑奖励') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
           {% include 'parent/_reward_update_form.html' %}
         </dialog>
@@ -28,7 +55,7 @@
 <section class="card"><div class="head"><h2>{{ _('兑换记录') }}</h2></div>
   {% for item in preview_redemptions %}{{ approval_row(item, true) }}{% else %}{{ empty('还没有兑换记录') }}{% endfor %}
 </section>
-<dialog class="preview-dialog preview-editor" id="preview-reward-new" aria-label="{{ _('新增奖励') }}">
+<dialog class="preview-dialog preview-editor reward-editor" id="preview-reward-new" aria-label="{{ _('新增奖励') }}">
   <div class="head"><h2>{{ _('新增奖励') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
   {% include 'parent/_reward_create_form.html' %}
 </dialog>

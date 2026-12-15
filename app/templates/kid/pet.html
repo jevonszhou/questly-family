@@ -15,7 +15,7 @@
   {% if pet %}
     <div class="pet-card__face">{{ {'cat':'🐱','dog':'🐶','rabbit':'🐰','dinosaur':'🦖'}.get(pet.species, '🐾') }}</div>
     <h1>{{ pet.name }}</h1>
-    <form method="post" action="{{ url_for('kid.customize_companion') }}" class="formgrid pet-customize">
+    <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.customize_companion') }}" class="formgrid pet-customize">
       {{ csrf_field() }}
       <label class="field"><span>宠物名字</span>
         <input name="name" value="{{ pet.name }}" maxlength="40" required>
@@ -40,15 +40,8 @@
   <div class="card">
       <div class="head"><h2>{{ pet.name }} · {{ {'healthy':'活力满满','good':'精神不错','care':'需要照顾','weak':'身体抱恙','recover':'需要恢复'}.get(pet.status, '活力满满') }}</h2></div>
       <p>生命值 {{ pet.hp }} / {{ pet.max_hp }}。每获得 1 积分，生命值增加 1 点，最高为100。扣分时，每消耗 1 积分，生命值减少 1 点，最低为 0。兑换奖励不会扣除宠物生命值。</p>
-    {% for event in history %}
-      <div class="row">
-        <span class="feed__delta {{ 'is-up' if event.applied_hp_delta > 0 else 'is-down' }}">{{ event.applied_hp_delta | signed }}</span>
-        <div class="feed__text"><p>{{ event.reason or '宠物生命值变动' }}</p>
-          <span class="feed__when">{{ event.created_at | datetime }} · {{ event.hp_before }} → {{ event.hp_after }} HP</span></div>
-      </div>
-    {% else %}
-      <div class="empty"><p>还没有生命值变化记录。</p></div>
-    {% endfor %}
+    {% from 'preview/components.html' import pet_events with context %}
+    {{ pet_events(history) }}
   </div>
 </section>
 {% endblock %}

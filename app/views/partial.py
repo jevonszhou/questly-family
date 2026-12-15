@@ -9,11 +9,13 @@ PARENT_PAGES = (
     "parent.dashboard", "parent.quests", "parent.rewards", "parent.approvals",
     "parent.family", "parent.settings",
 )
-PREVIEW_PARENT_PAGES = ("parent.kid_detail", "billing.data_view")
+PREVIEW_PARENT_PAGES = ("parent.kid_detail", "parent.kid_pet", "billing.data_view", "parent.news")
 KID_PAGES = ("kid.home", "kid.tasks", "kid.shop", "kid.stuff", "kid.pet")
 FORM_ACTIONS = (
     "parent.decide_claim_route", "parent.decide_redemption_route",
-    "kid.buy", "kid.finish_quest", "kid.tick_step",
+    "parent.award", "parent.kid_pet", "parent.create_reward", "parent.update_reward",
+    "parent.submit_for_child", "parent.create_quest", "parent.update_quest", "parent.redeem_reward",
+    "kid.buy", "kid.finish_quest", "kid.tick_step", "kid.set_goal", "kid.customize_companion",
 )
 PARTIAL_HEADER = "X-Questly-Partial"
 MAIN_SCHEMA = "main-v1"
@@ -30,6 +32,8 @@ def navigation_enabled():
         return _channel_enabled("PARTIAL_NAVIGATION")
     if request.endpoint in PREVIEW_PARENT_PAGES:
         return preview_layout() and _channel_enabled("PARTIAL_NAVIGATION")
+    if request.endpoint == "kid.news":
+        return preview_layout() and _channel_enabled("KID_PARTIAL_NAVIGATION")
     return request.endpoint in KID_PAGES and _channel_enabled("KID_PARTIAL_NAVIGATION")
 
 
@@ -63,7 +67,7 @@ def access_redirect(location, status):
 
 
 def vary_navigation(response):
-    if request.endpoint in PARENT_PAGES + PREVIEW_PARENT_PAGES + KID_PAGES + FORM_ACTIONS:
+    if request.endpoint in PARENT_PAGES + PREVIEW_PARENT_PAGES + KID_PAGES + ("kid.news",) + FORM_ACTIONS:
         response.vary.add(PARTIAL_HEADER)
         response.vary.add("User-Agent")
     return response
@@ -72,7 +76,12 @@ def vary_navigation(response):
 def render_navigation_page(template, **data):
     enabled = navigation_enabled()
     partial = enabled and request.headers.get(PARTIAL_HEADER) == MAIN_SCHEMA
+    # Chart requests do not opt a device into page navigation or form interception.
+    period_only = (not enabled and request.endpoint in {"kid.home", "kid.stuff"}
+                   and not (request.endpoint == "kid.stuff" and request.args.get("tab") == "history")
+                   and preview_layout())
     html = render_template(template, **data, partial=partial,
+                           period_scope=member_scope() if period_only else "",
                            pilot_scope=member_scope() if enabled else "",
                            pilot_schema=MAIN_SCHEMA,
                            partial_forms=enabled and current_app.config["PARTIAL_FORMS"])

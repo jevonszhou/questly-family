@@ -1,5 +1,5 @@
-<form method="post" action="{{ url_for('parent.create_quest') }}" class="formgrid">
-    {{ csrf_field() }}
+<form method="post" action="{{ url_for('parent.create_quest') }}" class="formgrid"{% if preview_ui and partial_forms %} data-partial-form{% endif %}>
+    {{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}
     <label class="field field--emoji">
       <span>{{ _('图标') }}</span>
       <input name="emoji" maxlength="4" value="&#11088;" class="emoji-input">

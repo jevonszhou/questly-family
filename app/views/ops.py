@@ -20,6 +20,7 @@ from ..families import MAX_INVITE_HOURS, OPEN_FAMILY, invitation_hours, token_ke
 from ..identities import delivery_enabled
 from ..models import now, oid
 from .identities import wechat_configured
+from .partial import MAIN_SCHEMA, PARTIAL_HEADER
 from .auth import _rate_limited, account_username, normalize_phone
 
 bp = Blueprint("ops", __name__, url_prefix="/ops")
@@ -272,7 +273,17 @@ def home():
     for family_id in ids:
         settings = family_db(family_id).family_settings.find_one({"_id": "family"}, {"family_name": 1})
         labels[family_id] = (settings or {}).get("family_name") or "未命名家庭"
-    return render_template("ops/home.html", family_labels=labels, **data)
+    # Only same-section filters may update in place. A different grant or
+    # permission level must never reuse this document.
+    filters = section in {"accounts", "families", "invitations", "refunds"}
+    partial = filters and request.headers.get(PARTIAL_HEADER) == MAIN_SCHEMA
+    identity = f"ops:{g.ops['_id']}:{role}:{section}"
+    scope = hmac.digest(current_app.secret_key.encode(), identity.encode(), "sha256").hex()
+    html = render_template("ops/home.html", family_labels=labels, **data, partial=partial,
+                           pilot_scope=scope if filters else "", pilot_schema=MAIN_SCHEMA)
+    response = current_app.response_class(html, mimetype="application/json" if partial else "text/html")
+    response.vary.add(PARTIAL_HEADER)
+    return response
 
 
 def _back(section):

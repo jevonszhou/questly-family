@@ -18,7 +18,7 @@ from app import create_app
 from app import huawei
 from app.db import family_db, registry
 from app.families import pin_fields, token_key
-from app.models import now
+from app.models import now, period_key
 from app.views.partial import preview_layout
 from app.huawei import (QUICK_LOGIN, TOKEN, TOKEN_INFO, HuaweiIdentity, QuickLoginError,
                         verified_identity, verified_quick_identity)
@@ -40,6 +40,23 @@ def app_for_test():
 
 
 class LayoutConfigTests(unittest.TestCase):
+    def test_relative_time_in_family_timezone(self):
+        from zoneinfo import ZoneInfo
+        from app import _relative_time
+        tz = ZoneInfo("Asia/Shanghai")
+        ref = datetime(2026, 12, 16, 0, 20, tzinfo=tz)
+        for delta, expected in [(timedelta(seconds=45), "刚刚"), (timedelta(minutes=35), "35 分钟前"),
+                                (timedelta(hours=1), "昨天"), (timedelta(days=6), "6 天前"),
+                                (timedelta(days=7), "1 周前"), (timedelta(days=29), "4 周前"),
+                                (timedelta(days=30), "1 个月前"), (timedelta(days=365), "1 年前")]:
+            self.assertEqual(_relative_time(ref - delta, ref, True), expected)
+        self.assertEqual(_relative_time(ref, ref.replace(hour=3), True), "今天")
+        self.assertEqual(_relative_time(ref.replace(year=2023), ref, True), "3 年前")
+        self.assertEqual(_relative_time(ref.replace(year=2023, day=15), ref, True), "2023年12月15日 00:20")
+        self.assertEqual(_relative_time(ref.replace(year=2027), ref, True), "2027年12月16日 00:20")
+        self.assertEqual(_relative_time(ref.replace(day=15), ref, False), "yesterday")
+        self.assertEqual(_relative_time(ref.replace(month=1, day=31), ref.replace(month=2, day=28), True), "1 个月前")
+
     def test_family_layout_defaults_and_rollback(self):
         fid = ObjectId()
         for raw, expected in ((None, True), ("", True), (" all ", True), ("off", False),
@@ -442,7 +459,11 @@ class MultiFamilyTests(unittest.TestCase):
         for label in ('任务待审核<b class="badge">3', '奖励待交付<b class="badge">1', '通过并发分',
                       '退回修改', '确认交付', '拒绝并退款', '将退还 <strong>8</strong>'):
             self.assertIn(label, html)
+        self.assertNotIn("查看全家", html)
+        self.assertIn('aria-controls="preview-child-options"', html)
         all_rows = page(path + "&show=all")["mainHtml"]
+        self.assertIn("<b>所有</b>", all_rows)
+        self.assertNotIn("仅看当前孩子", all_rows)
         self.assertIn("待办3", all_rows)
         self.assertIn('任务待审核<b class="badge">4', all_rows)
         csrf = re.search(r'name="_csrf" value="([^"]+)"', html)[1]
@@ -927,6 +948,19 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             return response.json["mainHtml"]
 
+        all_records = path + "&show=all"
+        events = html(all_records + "&records=pets")
+        self.assertIn("别人的生命值", events)
+        self.assertIn("我的生命值联动", events)
+        self.assertIn("另一位孩子 · ", events)
+        self.assertIn('name="show" value="all"', events)
+        self.assertIn("专属奖励单", html(all_records + "&records=redemptions"))
+        combined = html(all_records + "&records=applications&filter=approved" + date_filter)
+        link = re.search(r'href="([^"]*before=[^"]+)"', combined)[1].replace("&amp;", "&")
+        self.assertIn("show=all", link)
+        self.assertIn("别人的任务", html(link))
+        self.assertIn("当日任务-00", html(link))
+        self.assertNotIn("昨日任务", html(link))
         first = html(path + "&records=applications&filter=approved" + date_filter)
         self.assertIn("当日任务-30", first)
         for hidden in ("当日任务-00", "昨日任务", "次日任务", "别人的任务", "专属奖励单"):
@@ -948,7 +982,10 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn("我的生命值联动", child_page)
         self.assertIn("95 → 100", child_page)
         self.assertNotIn("别人的生命值", child_page)
-        self.assertNotIn('id="history-child-picker"', child_page)
+        self.assertNotIn('id="preview-child-options"', child_page)
+        own = html("/me/stuff?tab=history&records=pets&show=all")
+        self.assertNotIn("别人的生命值", own)
+        self.assertIn("我的生命值联动", own)
 
 
     def test_default_layout_for_new_and_existing_family_and_rollback(self):
@@ -997,6 +1034,13 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="hero"', html)
             self.assertIn("icons/preview/icon.svg", html)
             self.assertIn('data-preview-key="wallet"', html)
+            sidebar = html.split('id="preview-sidebar"', 1)[1].split("</aside>", 1)[0]
+            self.assertIn("审核申请", sidebar)
+            self.assertNotIn("待审核申请", sidebar)
+            self.assertNotIn("家庭与孩子", sidebar)
+            self.assertEqual(sidebar.count('data-preview-key="family"'), 1)
+            self.assertIn('data-preview-key="family"', sidebar.split('class="foot"', 1)[1])
+            self.assertIn('class="pick logout"', html)
             scope = re.search(r'data-partial-scope="([^"]+)"', html)[1]
             page = self.web.get("/parent/quests", base_url=HOST, headers={
                 "User-Agent": agent, "X-Questly-Partial": "main-v1",
@@ -1018,10 +1062,222 @@ class MultiFamilyTests(unittest.TestCase):
                 self.assertEqual(payload["nav"]["page"], endpoint)
                 self.assertEqual(payload["nav"]["previewKey"], key)
                 self.assertIn(control, payload["mainHtml"])
+                if key == "settings":
+                    settings = payload["mainHtml"]
+                    self.assertNotIn("退出当前设备", settings)
+                    self.assertIn('aria-labelledby="settings-about-title"', settings)
+                    self.assertIn('data-open-sheet="about-sheet"', settings)
+                    self.assertEqual(settings.count("data-close-sheet"), 2)
+                    self.assertIn("icons/preview/icon.svg", settings)
                 self.assertNotIn('id="preview-sidebar"', payload["mainHtml"])
                 self.assertNotIn("data-partial-form", payload["mainHtml"])
         self.app.config["MODERN_UI_FAMILIES"] = {str(ObjectId())}
         self.assertNotIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
+
+    def test_parent_pet_navigation_keeps_the_selected_child_and_has_full_page_fallback(self):
+        self.app.config["PARTIAL_NAVIGATION"] = "all"
+        self.onboard(self.web, "pet-nav")
+        family = self.create_family(self.web, "pet-nav", "宠物家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        for name in ("小甲", "小乙"):
+            self.post(self.web, "/parent/family/kids", "/parent/family", name=name, pin="4321")
+        with self.app.app_context():
+            kids = list(family_db(family["family_id"]).users.find({"role": "kid"}))
+        self.assertEqual(len(kids), 2)
+        for kid in kids:
+            path = f'/parent/kid/{kid["_id"]}/pet'
+            pet_name = "团子" + kid["name"]
+            adopted = self.post(self.web, path, path, action="adopt", species="cat", name=pet_name)
+            self.assertEqual(adopted.location, path)
+            for agent in ("Browser", "QuestlyHarmony"):
+                headers = {"User-Agent": agent}
+                full = self.web.get(f'/parent/?kid={kid["_id"]}', base_url=HOST, headers=headers)
+                html = full.get_data(as_text=True)
+                for marker in ('data-preview-key="pet"', 'class="petpill"'):
+                    link = re.search(r'<a\b[^>]*' + marker + r'[^>]*>', html)[0]
+                    self.assertIn('data-partial-link="parent.kid_pet"', link)
+                    self.assertIn(f'href="{path}"', link)
+                scope = re.search(r'data-partial-scope="([^"]+)"', html)[1]
+                direct = self.web.get(path, base_url=HOST, headers=headers).get_data(as_text=True)
+                self.assertIn(f'data-partial-scope="{scope}"', direct)
+                self.assertIn('id="preview-sidebar"', direct)
+                headers["X-Questly-Partial"] = "main-v1"
+                page = self.web.get(path, base_url=HOST, headers=headers).json
+                self.assertEqual(page["scope"], scope)
+                self.assertEqual(page["nav"]["page"], "parent.kid_pet")
+                self.assertEqual(page["nav"]["previewKey"], "pet")
+                self.assertIn(pet_name, page["mainHtml"])
+                self.assertNotIn('id="preview-sidebar"', page["mainHtml"])
+                self.assertNotIn('class="preview-header"', page["mainHtml"])
+        for config in ({"PARTIAL_NAVIGATION": "off"},
+                       {"PARTIAL_NAVIGATION": "all", "MODERN_UI_FAMILIES": set()}):
+            self.app.config.update(config)
+            self.assertEqual(self.web.get(path, base_url=HOST, headers=headers).mimetype, "text/html")
+
+    def test_family_task_scopes_and_child_switch_targets(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all")
+        self.onboard(self.web, "family-menu")
+        owner = self.create_family(self.web, "family-menu", "多孩子家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        for name in ("小甲", "小乙"):
+            self.post(self.web, "/parent/family/kids", "/parent/family", name=name, pin="4321", points="8")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            a, b = [db.users.find_one({"name": name})["_id"] for name in ("小甲", "小乙")]
+            quest_id = db.quests.insert_many([
+                {"title": title, "active": True, "points": 5, "repeat": "once", "assigned_to": ids}
+                for title, ids in (("共同任务", []), ("甲的任务", [a]), ("乙的任务", [b]))
+            ]).inserted_ids[0]
+            db.quest_claims.insert_one({"kid_id": a, "quest_id": quest_id, "status": "approved",
+                                        "period": period_key("once", now()), "created_at": now()})
+            registry().families.update_one({"_id": owner["family_id"]}, {"$set": {"analysis_policy": "free"}})
+
+        def page(url):
+            return self.web.get(url, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json["mainHtml"]
+
+        single = page(f"/parent/quests?kid={a}")
+        self.assertIn("甲的任务", single)
+        self.assertNotIn("乙的任务", single)
+        combined = page(f"/parent/quests?kid={a}&show=all")
+        self.assertIn("乙的任务", combined)
+        self.assertIn("甲的任务", combined)
+        self.assertEqual(combined.count(f'id="quest-shared-{quest_id}"'), 1)
+        self.assertNotIn('class="task-member"', combined)
+        self.assertIn("小甲 · 已完成", combined)
+        self.assertIn("所有孩子适用", combined)
+        self.assertNotIn("管理家庭与孩子", combined)
+        self.assertEqual(combined.count(f'id="preview-quest-{quest_id}"'), 1)
+        self.assertIn(f'name="next" value="/parent/quests?kid={a}&amp;show=all"', combined)
+        path = f"/parent/kid/{a}"
+        self.assertIn(f'href="/parent/kid/{b}/pet"', page(path + "/pet"))
+        self.assertIn(f'href="/parent/kid/{b}?days=30"', page(path + "?days=30"))
+        self.assertNotIn("<b>所有</b>", page(path))
+        self.assertNotIn("<b>所有</b>", page(path + "/pet"))
+        self.assertEqual(page(path + "?tab=history&show=all").count("初始积分"), 2)
+        trend = self.web.get(path + "?days=30", base_url=HOST, headers={"X-Questly-Partial": "wallet-v1"}).json
+        self.assertIn('class="card trend"', trend["trend"])
+        self.assertNotIn('class="hero"', trend["trend"])
+
+    def test_parent_submits_for_assigned_child_once_and_waits_for_approval(self):
+        from app.models import create_kid
+        self.app.config.update(PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True)
+        self.onboard(self.web, "proxy-parent")
+        owner = self.create_family(self.web, "proxy-parent", "代提交家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            a = create_kid(db, "小甲", None, None, pin="4321", points=8)
+            b = create_kid(db, "小乙", None, None, pin="4322")
+            task = db.quests.insert_one({"title": "画画", "emoji": "🎨", "active": True, "repeat": "once",
+                                         "times_per_period": 2, "assigned_to": [a], "points": 6}).inserted_id
+        path = f"/parent/quests?kid={a}"
+        page = self.get(self.web, path).get_data(as_text=True)
+        dialog = page.split(f'id="proxy-{a}-{task}"')[1].split("</dialog>")[0]
+        data = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', dialog))
+        headers = {"X-Questly-Partial": "form-v1", "X-Questly-Scope": data["member_scope"]}
+
+        def submit(**fields):
+            return self.web.post(f"/parent/quests/{task}/submit", base_url=HOST, headers=headers,
+                                 data={**data, "submit_note": "完成了", **fields})
+
+        for invalid in ({"kid_id": b}, {"kid_id": ObjectId()}, {"kid_id": owner["user_id"]},
+                        {"member_scope": ""}, {"period": "yesterday"}, {"idempotency_key": ""},
+                        {"submit_note": "x" * 241}):
+            self.assertEqual(submit(**invalid).status_code, 422)
+        with self.app.app_context():
+            db.users.update_one({"_id": a}, {"$set": {"status": "inactive"}})
+            self.assertEqual(submit().status_code, 422)
+            db.users.update_one({"_id": a}, {"$set": {"status": "active"}})
+            db.quests.update_one({"_id": task}, {"$set": {"subtasks": [{"id": "a", "text": "检查"}]}})
+            self.assertEqual(submit().status_code, 422)
+            db.quests.update_one({"_id": task}, {"$unset": {"subtasks": ""}})
+            self.assertEqual(submit().status_code, 200)
+            self.assertEqual(submit().status_code, 200)
+            self.assertEqual(submit(idempotency_key="b" * 32).status_code, 422)
+            self.assertEqual(db.quest_claims.count_documents({"quest_id": task}), 1)
+            claim = db.quest_claims.find_one({"quest_id": task})
+            self.assertEqual((claim["status"], claim["kid_id"], claim["submit_note"]), ("pending", a, "完成了"))
+            self.assertEqual(claim["submitted_by_parent_id"], owner["user_id"])
+            self.assertEqual(db.users.find_one({"_id": a})["points"], 8)
+        page = self.get(self.web, path).get_data(as_text=True)
+        self.assertIn('disabled>待审核</button>', page)
+        self.assertNotIn(f'id="proxy-{a}-{task}"', page)
+
+    def test_parent_redeems_once_for_selected_child_and_can_refund(self):
+        from app.models import create_kid
+        self.app.config.update(PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True, KID_PARTIAL_NAVIGATION="all")
+        self.onboard(self.web, "redeem-parent")
+        owner = self.create_family(self.web, "redeem-parent", "兑换家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            a = create_kid(db, "小甲", None, None, pin="4321", points=40)
+            b = create_kid(db, "小乙", None, None, pin="4322", points=20)
+            reward = db.rewards.insert_one({"active": True, "cost": 8, "stock": 1, "stock_mode": "fixed",
+                                            "title": "绘本", "emoji": "📚"}).inserted_id
+
+        path = f"/parent/rewards?kid={b}"
+        html = self.get(self.web, path).get_data(as_text=True)
+        header = html.split('<header class="preview-header">')[1].split("</header>")[0]
+        self.assertLess(header.index("data-preview-approval-dot"), header.index("data-navigation-unread"))
+        self.assertIn('/parent/approvals?show=all', header)
+        self.assertNotIn("/parent/news", html.split('id="preview-role"')[1])
+        self.assertIn("兑换后预计剩余 12 积分", html)
+        dialog = html.split(f'id="preview-redeem-{reward}"')[1].split("</dialog>")[0]
+        action = f"/parent/kid/{b}/rewards/{reward}/redeem"
+        self.assertIn(f'action="{action}"', dialog)
+        data = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', dialog))
+        headers = {"X-Questly-Partial": "form-v1", "X-Questly-Scope": data["member_scope"]}
+
+        def submit(kid=b, **fields):
+            return self.web.post(f"/parent/kid/{kid}/rewards/{reward}/redeem", base_url=HOST,
+                                 data={**data, **fields}, headers=headers)
+
+        for invalid in ({"quoted_cost": "9"}, {"quoted_cost": ""}, {"idempotency_key": ""},
+                        {"member_scope": "stale"}, {"kid": ObjectId()}, {"kid": owner["user_id"]}):
+            self.assertEqual(submit(**invalid).status_code, 422)
+        with self.app.app_context():
+            for changes in ({"active": False}, {"active": True, "stock": 0}):
+                db.rewards.update_one({"_id": reward}, {"$set": changes})
+                self.assertEqual(submit().status_code, 422)
+            db.rewards.update_one({"_id": reward}, {"$set": {"stock": 1}})
+            db.users.update_one({"_id": b}, {"$set": {"status": "inactive"}})
+            self.assertEqual(submit().status_code, 422)
+            db.users.update_one({"_id": b}, {"$set": {"status": "active", "points": 2}})
+            self.assertEqual(submit().status_code, 422)
+            db.users.update_one({"_id": b}, {"$set": {"points": 20}})
+            self.assertEqual(db.rewards.find_one(reward)["stock"], 1)
+            self.assertEqual(db.redemptions.count_documents({}), 0)
+        for _ in range(2):
+            result = submit()
+            self.assertEqual((result.status_code, result.json["location"]), (200, path))
+        self.assertEqual(submit(kid=a).status_code, 422)
+        with self.app.app_context():
+            self.assertEqual(db.redemptions.count_documents({}), 1)
+            order = db.redemptions.find_one()
+            self.assertEqual((order["kid_id"], order["status"], order["requested_by_id"]),
+                             (b, "pending", owner["user_id"]))
+            self.assertEqual(db.transactions.find_one(order["debit_transaction_id"])["actor_id"], owner["user_id"])
+            self.assertEqual(db.users.find_one(a)["points"], 40)
+            self.assertEqual(db.users.find_one(b)["points"], 12)
+            self.assertEqual(db.rewards.find_one(reward)["stock"], 0)
+            self.assertEqual(db.notifications.count_documents({"event": "approval_waiting"}), 1)
+        news = self.web.get("/parent/news", base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json
+        self.assertIn("绘本", news["mainHtml"])
+        self.assertEqual((news["nav"]["unread"], news["nav"]["approvals"]), (0, 1))
+        self.post(self.web, f"/parent/approvals/redemption/{order['_id']}", path,
+                  decision="reject", quoted_refund="8")
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one(b)["points"], 20)
+            self.assertEqual(db.rewards.find_one(reward)["stock"], 1)
+
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, b, "4322")
+        self.assertEqual(submit().status_code, 403)
+        for page in ("/me/", "/me/stuff"):
+            period = self.web.get(page + "?days=30", base_url=HOST, headers={"X-Questly-Partial": "wallet-v1"}).json
+            self.assertEqual((period["kid"], period["days"]), (str(b), 30))
+            self.assertNotIn("mainHtml", period)
 
     def test_reward_editor_rejects_a_stale_inventory_form(self):
         self.onboard(self.web, "inventory-edit")
@@ -1097,6 +1353,13 @@ class MultiFamilyTests(unittest.TestCase):
         html = self.get(self.web, path + "?days=30").get_data(as_text=True)
         self.assertIn('data-wallet-earned>0<', html)
         self.assertIn('data-wallet-net>+25<', html)
+        for days, expected in ((7, 0), (30, 25)):
+            period = self.web.get(f"{path}?days={days}", base_url=HOST,
+                                  headers={"X-Questly-Partial": "wallet-v1"}).json
+            self.assertEqual((period["days"], period["net"]), (days, expected))
+            self.assertEqual(period["kid"], str(child["_id"]))
+            self.assertNotIn("mainHtml", period)
+            self.assertNotIn("class=\"plot\"", period["trend"])
         self.assertIn('name="amount" value="3" min="1" max="3"', html)
         self.assertIn(f'/parent/kid/{other["_id"]}?days=30', html)
         self.assertNotIn('class="card trend"', html)
@@ -1316,10 +1579,15 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn(f'/parent/?kid={uid}', html)
         self.assertNotIn('name="current_pin"', html)
         self.assertNotIn("家庭信息", html)
-        for _ in range(2):
-            self.assertEqual(self.post(self.web, update, page, action="deactivate").location, page)
+        self.assertEqual(self.post(self.web, update, page, action="deactivate").location, page)
         fragment = self.web.get(page, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json["mainHtml"]
         self.assertIn("小宇（已停用）", fragment)
+        self.assertIn('class="flash flash--info" role="status"', fragment)
+        self.assertIn("积分及历史记录已保留", fragment)
+        self.assertNotIn('class="notice-stack"', fragment)
+        self.assertIn('class="notice-stack"', html.split("</main>", 1)[1])
+        self.assertEqual(self.post(self.web, update, page, action="deactivate").location, page)
+        self.assertNotIn("积分及历史记录已保留", self.get(self.web, page).get_data(as_text=True))
         self.assertIn('value="restore"', fragment)
         self.assertNotIn(f'/parent/?kid={uid}', fragment)
         self.assertNotIn('value="deactivate"', fragment)
@@ -1443,6 +1711,42 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual((forbidden.status_code, forbidden.json["location"]), (403, "/me/"))
             self.assertNotIn("mainHtml", forbidden.json)
 
+    def test_child_period_refresh_without_page_navigation_and_news(self):
+        self.app.config.update(KID_PARTIAL_NAVIGATION="off", MODERN_UI_FAMILIES=None)
+        self.onboard(self.web, "period-owner")
+        owner = self.create_family(self.web, "period-owner", "测试家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321", points="8")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid = db.users.find_one({"role": "kid"})["_id"]
+            registry().families.update_one({"_id": owner["family_id"]}, {"$set": {"analysis_policy": "free"}})
+            item = {"user_id": kid, "event": "shop_new", "title": "📚 New in the shop: 图书",
+                    "body": "Costs 5 points\n自选一本\nAvailable: 每月 1 件", "created_at": now(), "read": False}
+            db.notifications.insert_one(item)
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, kid, "4321")
+        for path in ("/me/", "/me/stuff"):
+            html = self.get(self.web, path).get_data(as_text=True)
+            self.assertNotIn("data-partial-scope", html)
+            scope = re.search(r'data-period-scope="([^"]+)"', html)[1]
+            self.assertIn("data-wallet-period", html)
+            for days in [30, 7]:
+                period = self.web.get(f"{path}?days={days}", base_url=HOST,
+                                      headers={"X-Questly-Partial": "wallet-v1"}).json
+                self.assertEqual((period["kid"], period["days"], period["scope"]), (str(kid), days, scope))
+                self.assertEqual(period["trend"].count('class="dot"'), days)
+                self.assertNotIn("mainHtml", period)
+        page = self.get(self.web, "/me/news").get_data(as_text=True)
+        for text in ("奖励上新：图书", "兑换需要 5 积分", "自选一本", "可兑换数量：每月 1 件", "news-unread"):
+            self.assertIn(text, page)
+        self.assertNotIn("New in the shop", page)
+        self.assertNotIn("news-unread", self.get(self.web, "/me/news").get_data(as_text=True))
+        with self.app.app_context():
+            saved = db.notifications.find_one(item["_id"])
+            self.assertTrue(saved["read"])
+            self.assertEqual(saved["title"], item["title"])
+
     def test_child_tasks_screen_keeps_steps_and_requests_in_scope(self):
         self.app.config.update(KID_PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True)
         self.onboard(self.web, "child-task-screen")
@@ -1483,7 +1787,9 @@ class MultiFamilyTests(unittest.TestCase):
         for text in ("本期任务", "每天阅读", "每天一次", "每周 2 次", "还差 1 项步骤"):
             self.assertIn(text, markup)
         self.assertNotIn("仅小乙可见", markup)
+        self.assertNotIn("tasks-identity", markup)
         full = self.get(child, path).get_data(as_text=True)
+        self.assertIn('aria-controls="preview-role"', full)
         self.assertRegex(full, r'data-preview-key="tasks"\s+aria-current="page"')
         csrf = re.search(r'name="_csrf" value="([^"]+)"', full)[1]
 

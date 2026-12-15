@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='27') }}">
-  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='22') }}">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='28') }}">
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='27') }}">{% endif %}
   {% block styles %}{% endblock %}
-  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='3') }}">{% endif %}
+  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='4') }}">{% endif %}
 
   <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/preview/icon.svg' if auth_entry else 'icons/icon.svg') }}">
@@ -39,32 +39,29 @@
     {% block chrome %}{% include 'partials/topbar.html' %}{% endblock %}
   {% endif %}
 
-  <main class="page{% if preview_ui %} body{% endif %}"{% if pilot_scope %} data-partial-scope="{{ pilot_scope }}" data-partial-shell="{{ current_user.role }}"{% endif %}>
+  <main class="page{% if preview_ui %} body{% endif %}"{% if period_scope %} data-period-scope="{{ period_scope }}"{% elif pilot_scope %} data-partial-scope="{{ pilot_scope }}" data-partial-shell="{{ 'ops' if ops_ui else current_user.role }}"{% endif %}>
     {% if (not current_user or auth_entry) and not ops_ui %}
       {% block gate_tools %}<div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div>{% endblock %}
     {% endif %}
-    {% include 'partials/flashes.html' %}
     {% block content %}{% endblock %}
+    {% if config.WEBSITE_ICP_NUMBER and (auth_entry or request.endpoint in ('public.privacy', 'auth.email_activation')) %}
+    <footer class="site-filing" style="text-align:center;font-size:.8125rem;color:var(--ink-3,#586779);overflow-wrap:anywhere">
+      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:inherit">{{ config.WEBSITE_ICP_NUMBER }}</a>
+    </footer>
+    {% endif %}
   </main>
   {% if preview_ui %}</div>{% if not ops_ui %}{% include 'partials/preview_role.html' %}{% endif %}{% endif %}
-  {% if pilot_scope %}
-  <div class="partial-navigation-status">
-    <span role="status" data-navigation-status data-loading="{{ _('正在加载…') }}" data-error="{{ _('页面加载失败，请重试。') }}"
-          data-refresh-error="{{ _('提交结果尚未确认，请先刷新状态。') }}"></span>
-    <button class="btn btn--ghost btn--sm" type="button" data-navigation-retry data-retry="{{ _('重试') }}" data-refresh="{{ _('刷新状态') }}" hidden>{{ _('重试') }}</button>
-  </div>
-  {% endif %}
+  {% include 'partials/flashes.html' %}
 
   {% if not preview_ui %}{% block bottomnav %}{% endblock %}{% endif %}
 
   <canvas id="confetti" aria-hidden="true"></canvas>
-  {% if celebrate %}<div class="toast-pop" data-celebrate>{{ celebrate }}</div>{% endif %}
 
-  <script src="{{ url_for('static', filename='js/app.js', v='4') }}" defer></script>
-  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='8') }}" defer></script>{% endif %}
-  {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='6') }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/app.js', v='6') }}" defer></script>
+  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='9') }}" defer></script>{% endif %}
+  {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='9') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}
-  <script src="{{ url_for('static', filename='js/settings-about.js', v='2') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/settings-about.js', v='3') }}" defer></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>

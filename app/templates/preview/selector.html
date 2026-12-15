@@ -1,16 +1,41 @@
 {% from 'partials/preview_icons.html' import portrait, icon %}
 {% if preview_child and not preview_is_child %}
-<div class="sub">
-  <button class="kid" type="button" data-preview-dialog="preview-select-child">{{ portrait(preview_child.avatar) }}<b>{{ preview_child.name }}</b>{{ icon('down', 16) }}</button>
-</div>
-<dialog class="preview-dialog" id="preview-select-child" aria-label="{{ _('切换孩子') }}">
-  <div class="head"><h2>{{ _('切换孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
-  <div class="preview-member-picker">
-    {% for member in preview_children %}
-      <a class="pick" href="{{ url_for(request.endpoint, kid=member._id) }}"{% if pilot_scope %} data-partial-link="{{ request.endpoint }}"{% endif %}>
-        {{ portrait(member.avatar) }}{{ member.name }}{% if member._id == preview_child._id %}{{ icon('check') }}{% endif %}
+  {% set history_picker = request.endpoint == 'parent.kid_detail' and request.args.get('tab') == 'history' %}
+  {% set can_show_all = history_picker or request.endpoint in ('parent.quests', 'parent.approvals') %}
+  {% set in_hero = request.endpoint in ('parent.dashboard', 'parent.kid_pet', 'parent.kid_detail') and not history_picker %}
+  {% if not in_hero %}<div class="sub">{% endif %}
+  <button type="button" class="kid" data-preview-dropdown aria-controls="preview-child-options" aria-expanded="false">
+    {% if all_children %}
+      <span class="portrait" aria-hidden="true">{{ icon('family', 22) }}</span><b>{{ _('所有') }}</b>
+    {% else %}
+      {{ portrait(preview_child.avatar) }}<b>{{ preview_child.name }}</b>
+    {% endif %}
+    {{ icon('down', 16) }}
+  </button>
+  {% if not in_hero %}</div>{% endif %}
+  <div id="preview-child-options" class="preview-dropdown preview-member-picker" role="group" aria-label="{{ _('切换孩子') }}" hidden>
+    {% if can_show_all %}
+      {% set target = url_for(request.endpoint, kid_id=preview_child._id, show='all', **history_params) if history_picker else url_for(request.endpoint, kid=preview_child._id, show='all') %}
+      <a class="pick" href="{{ target }}"{% if pilot_scope %} data-partial-link="{{ request.endpoint }}"{% endif %}{% if all_children %} aria-current="true"{% endif %}>
+        <span class="portrait" aria-hidden="true">{{ icon('family', 19) }}</span>{{ _('所有') }}{% if all_children %}{{ icon('check', 17) }}{% endif %}
+      </a>
+    {% endif %}
+    {% for option in preview_children %}
+      {% if history_picker %}
+        {% set target = url_for(request.endpoint, kid_id=option._id, **history_params) %}
+      {% elif request.endpoint == 'parent.kid_detail' %}
+        {% set target = url_for(request.endpoint, kid_id=option._id, days=wallet_days) %}
+      {% elif request.endpoint == 'parent.kid_pet' %}
+        {% set target = url_for(request.endpoint, kid_id=option._id) %}
+      {% elif request.endpoint == 'parent.dashboard' %}
+        {% set target = url_for(request.endpoint, kid=option._id, days=preview_chart.period|default(7)) %}
+      {% else %}
+        {% set target = url_for(request.endpoint, kid=option._id) %}
+      {% endif %}
+      {% set current = not all_children and option._id == preview_child._id %}
+      <a class="pick" href="{{ target }}"{% if pilot_scope %} data-partial-link="{{ request.endpoint }}"{% endif %}{% if current %} aria-current="true"{% endif %}>
+        {{ portrait(option.avatar) }}<span>{{ option.name }}</span>{% if current %}{{ icon('check', 17) }}{% endif %}
       </a>
     {% endfor %}
   </div>
-</dialog>
 {% endif %}

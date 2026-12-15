@@ -55,7 +55,7 @@
     <section class="card preview-card-gap">
       <div class="head"><h2>{{ _('正在为它存积分') }}</h2>{{ card_link(url_for('kid.shop'), 'kid.shop', '查看') }}</div>
       <p>{{ goal.emoji }} {{ goal.title }} · {{ child.points }} / {{ goal.cost }}</p>
-      <form method="post" action="{{ url_for('kid.set_goal', reward_id='clear') }}">{{ csrf_field() }}
+      <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.set_goal', reward_id='clear') }}">{{ csrf_field() }}
         <input type="hidden" name="next" value="{{ url_for('kid.home') }}">
         <button type="submit" class="outline small">{{ _('取消为它存积分') }}</button>
       </form>

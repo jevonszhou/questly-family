@@ -1,6 +1,6 @@
 {% set chart = preview_chart %}
 {% if chart %}
-<section class="card trend">
+<section class="card trend" data-trend-panel>
   <div class="head">
     <h2>{{ _('积分趋势') }}</h2>
     {% if wallet_days is not defined %}
@@ -17,13 +17,13 @@
       <path fill="none" stroke="#18b988" stroke-width="3" vector-effect="non-scaling-stroke" d="{{ chart.path }}"/>
     </svg>
     {% for point in chart.points %}
-      <button class="dot" type="button" aria-label="{{ point.day }} {{ _('获得积分') }} {{ point.credit }} {{ _('消耗积分') }} {{ point.debit }}" style="left:{{ point.x }}%;top:{{ point.y }}%"><span>{{ point.label }}　+{{ point.credit }}　−{{ point.debit }}</span></button>
+      <button class="dot" type="button" aria-label="{{ point.day }} {{ _('获得积分') }} {{ point.credit }} {{ _('消耗积分') }} {{ point.debit }}" style="left:{{ point.x }}%;top:{{ point.y }}%"><span>{{ point.day|datetime }}　+{{ point.credit }}　−{{ point.debit }}</span></button>
       {% if point.mark %}<small style="left:{{ point.x }}%">{{ point.label }}</small>{% endif %}
     {% endfor %}
   </div>
 </section>
 {% else %}
-  <section class="card">
+  <section class="card" data-trend-panel>
     <div class="head">
       <h2>{{ _('今日任务进度') }}</h2>
       <a class="preview-link link" href="{{ url_for('kid.tasks') if preview_is_child else url_for('parent.quests', kid=preview_child._id) }}"

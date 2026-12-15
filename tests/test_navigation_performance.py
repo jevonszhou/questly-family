@@ -21,7 +21,7 @@ class PublicAssets(unittest.TestCase):
         with client.session_transaction() as sess:
             sess.update(account_session="fake-test-session", huawei_setup="fake-setup")
         with patch("app.families.registry", side_effect=AssertionError("private lookup")):
-            for url in ["/static/js/partial-navigation.js?v=6", "/service-worker.js", "/favicon.ico"]:
+            for url in ["/static/js/partial-navigation.js?v=9", "/service-worker.js", "/favicon.ico"]:
                 with client.get(url) as response:
                     self.assertEqual(response.status_code, 200)
                     self.assertNotIn("Set-Cookie", response.headers)

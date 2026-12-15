@@ -1,5 +1,5 @@
 {% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
-{% block title %}{{ kid.name }} &middot; {{ family_name }}{% endblock %}
+{% block title %}{{ _(preview_heading) if all_children else kid.name }} &middot; {{ family_name }}{% endblock %}
 
 {% block content %}
 {% if preview_ui %}{% include 'preview/records.html' %}{% else %}

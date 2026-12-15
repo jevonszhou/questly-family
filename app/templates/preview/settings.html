@@ -23,4 +23,3 @@
   {% include 'parent/_family_settings_form.html' %}
 </dialog>
 {% endif %}
-<form class="preview-card-gap" method="post" action="{{ url_for('auth.logout') }}">{{ csrf_field() }}<button type="submit" class="outline">{{ _('退出当前设备') }}</button></form>

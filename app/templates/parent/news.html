@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
 {% block title %}{{ _('通知') }} &middot; {{ family_name }}{% endblock %}
 
 {% block content %}

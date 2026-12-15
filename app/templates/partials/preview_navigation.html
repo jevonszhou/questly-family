@@ -13,16 +13,20 @@
     <img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" alt="" width="41" height="41">Questly
   </a>
   <nav class="preview-nav" aria-label="{{ _('家庭导航') }}">
-    {% for item in preview_nav %}
+    {% for item in preview_nav if item.key != 'family' %}
       {% if item.key == 'data' %}<hr>{% endif %}
       {{ item_link(item) }}
     {% endfor %}
+    <div class="foot">
+      {% set family_link = preview_nav | selectattr('key', 'equalto', 'family') | first %}
+      <a class="family{% if preview_selected == 'family' %} chosen is-active{% endif %}"
+         href="{{ family_link.url if family_link else url_for('kid.home') }}"
+         {% if family_link %}data-preview-key="family"{% if pilot_scope %} data-partial-link="{{ family_link.endpoint }}"{% endif %}{% endif %}
+         {% if preview_selected == 'family' %}aria-current="page"{% endif %}>
+        <span class="house" aria-hidden="true">🏡</span><span>{{ family_name }}</span>{{ icon('down', 16) }}
+      </a>
+    </div>
   </nav>
-  <div class="foot">
-    <a class="family" href="{{ url_for('kid.home' if preview_is_child else 'parent.family') }}"{% if pilot_scope and not preview_is_child %} data-partial-link="parent.family"{% endif %}>
-      <span class="house" aria-hidden="true">🏡</span><span>{{ family_name }}</span>{{ icon('down', 16) }}
-    </a>
-  </div>
 </aside>
 <nav class="bottom preview-bottom" aria-label="{{ _('家庭导航') }}">
   {% for item in preview_mobile %}{{ item_link(item, true) }}{% endfor %}
