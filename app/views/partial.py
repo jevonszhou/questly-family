@@ -39,9 +39,12 @@ def _form_requested():
 
 
 def preview_layout():
-    user = getattr(g, "user", None)
-    return (user and request.blueprint in {"parent", "kid", "billing"}
-            and str(g.family_id) in current_app.config["MODERN_UI_FAMILIES"])
+    if not getattr(g, "user", None) or not getattr(g, "family_id", None):
+        return False
+    if request.blueprint not in {"parent", "kid", "billing"}:
+        return False
+    families = current_app.config["MODERN_UI_FAMILIES"]
+    return families is None or str(g.family_id) in families
 
 
 def member_scope():

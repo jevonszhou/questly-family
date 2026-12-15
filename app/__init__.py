@@ -47,6 +47,16 @@ def _configure_family_api(config):
     config["FAMILY_API_V1"] = enabled
 
 
+def _modern_ui_families(value):
+    """None enables the new layout for every family. An empty set keeps the classic UI."""
+    value = value.strip().lower()
+    if value in ("", "all"):
+        return None
+    if value == "off":
+        return frozenset()
+    return frozenset(item.strip() for item in value.split(",") if item.strip())
+
+
 def create_app(overrides=None):
     app = Flask(__name__)
     app.config.from_mapping(
@@ -72,10 +82,7 @@ def create_app(overrides=None):
         HUAWEI_APP_SECRET=os.environ.get("HUAWEI_APP_SECRET"),
         REQUIRE_VERIFIED_EMAIL=False,
         ACCOUNT_ONBOARDING_V2=os.environ.get("ACCOUNT_ONBOARDING_V2", "false").lower() == "true",
-        MODERN_UI_FAMILIES=frozenset(
-            family.strip() for family in os.environ.get("MODERN_UI_FAMILIES", "").split(",")
-            if family.strip()
-        ),
+        MODERN_UI_FAMILIES=os.environ.get("MODERN_UI_FAMILIES", "all"),
         FAMILY_API_V1=os.environ.get("FAMILY_API_V1", "off").strip().lower(),
         FAMILY_API_V1_FAMILIES=os.environ.get("FAMILY_API_V1_FAMILIES", ""),
         PARTIAL_NAVIGATION=os.environ.get("PARTIAL_NAVIGATION", "off").strip().lower(),
@@ -105,6 +112,8 @@ def create_app(overrides=None):
     app.config.update({f"WECHAT_PAY_{name}": os.environ.get(f"WECHAT_PAY_{name}", "") for name in PAYMENT_SETTINGS})
     if overrides:
         app.config.update(overrides)
+    if isinstance(app.config["MODERN_UI_FAMILIES"], str):
+        app.config["MODERN_UI_FAMILIES"] = _modern_ui_families(app.config["MODERN_UI_FAMILIES"])
     _configure_family_api(app.config)
     if not app.config.get("SECRET_KEY"):
         raise RuntimeError("Set SECRET_KEY in the environment before starting Questly.")
@@ -263,7 +272,8 @@ def _register_context(app):
                 pass
         return {
             "app_name": app.config["APP_NAME"],
-            **(preview_context() if preview_layout() else {}),
+            # An expired CSRF token can render an error before family preferences load.
+            **(preview_context() if hasattr(g, "timezone") and preview_layout() else {}),
             "family_name": family_name or app.config["APP_NAME"],
             "locale": getattr(g, "locale", "zh_CN"),
             "languages": LANGUAGES,

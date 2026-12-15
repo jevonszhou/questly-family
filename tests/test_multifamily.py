@@ -12,12 +12,14 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from bson import ObjectId
+from flask import g
 
 from app import create_app
 from app import huawei
 from app.db import family_db, registry
 from app.families import pin_fields, token_key
 from app.models import now
+from app.views.partial import preview_layout
 from app.huawei import (QUICK_LOGIN, TOKEN, TOKEN_INFO, HuaweiIdentity, QuickLoginError,
                         verified_identity, verified_quick_identity)
 
@@ -35,6 +37,27 @@ def app_for_test():
         "PUBLIC_ORIGIN": HOST, "HUAWEI_APP_ID": "ark-app", "HUAWEI_APP_SECRET": "test",
         "HUAWEI_WEB_ID": "web-app", "HUAWEI_WEB_SECRET": "test",
     })
+
+
+class LayoutConfigTests(unittest.TestCase):
+    def test_family_layout_defaults_and_rollback(self):
+        fid = ObjectId()
+        for raw, expected in ((None, True), ("", True), (" all ", True), ("off", False),
+                              (str(ObjectId()), False), (f"{ObjectId()}, {str(fid).upper()}", True)):
+            with self.subTest(raw=raw), patch.dict(os.environ):
+                if raw is None:
+                    os.environ.pop("MODERN_UI_FAMILIES", None)
+                else:
+                    os.environ["MODERN_UI_FAMILIES"] = raw
+                app = app_for_test()
+                self.addCleanup(app.extensions["mongo_client"].close)
+                for path in ("/parent/", "/me/", "/membership", "/login", "/who"):
+                    with app.test_request_context(path, base_url=HOST):
+                        self.assertFalse(preview_layout())
+                        g.user = {"role": "kid" if path == "/me/" else "parent"}
+                        self.assertFalse(preview_layout())
+                        g.family_id = fid
+                        self.assertEqual(preview_layout(), expected and path not in ("/login", "/who"), path)
 
 
 class LoginProviderTests(unittest.TestCase):
@@ -400,6 +423,7 @@ class MultiFamilyTests(unittest.TestCase):
             db.redemptions.update_one({"_id": order["_id"]}, {"$set": {"cost": 77}})
 
         path = f"/parent/approvals?kid={kid}"
+        self.app.config["MODERN_UI_FAMILIES"] = set()
         classic = self.get(self.web, path).get_data(as_text=True)
         for label in ("任务待审核 · 4", "奖励待交付 · 1", "向小甲退还 8 积分"):
             self.assertIn(label, classic)
@@ -927,13 +951,40 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn('id="history-child-picker"', child_page)
 
 
+    def test_default_layout_for_new_and_existing_family_and_rollback(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="all")
+        self.onboard(self.web, "default-family")
+        owner = self.create_family(self.web, "default-family", "新家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.assertIn("添加第一个孩子", self.get(self.web, "/parent/").get_data(as_text=True))
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
+        with self.app.app_context():
+            kid = family_db(owner["family_id"]).users.find_one({"role": "kid"})
+        child = self.app.test_client()
+        self.post(child, "/login", "/login", identity="default-family", password=PASSWORD)
+        self.unlock(child, kid["_id"], "4321")
+        default = self.app.config["MODERN_UI_FAMILIES"]
+        for client, path in ((self.web, "/parent/"), (child, "/me/")):
+            for agent in ("Browser", "QuestlyHarmony"):
+                scopes = []
+                for selection, modern in ((default, True), (set(), False), (default, True)):
+                    self.app.config["MODERN_UI_FAMILIES"] = selection
+                    headers = {"User-Agent": agent}
+                    page = client.get(path, base_url=HOST, headers=headers)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertEqual(b'family-layout.css' in page.data, modern)
+                    fragment = client.get(path, base_url=HOST, headers={**headers, "X-Questly-Partial": "main-v1"})
+                    scopes.append(fragment.json["scope"])
+                self.assertNotEqual(scopes[0], scopes[1])
+                self.assertEqual(scopes[0], scopes[2])
+
     def test_modern_layout_keeps_parent_navigation_and_respects_the_family_allowlist(self):
         self.app.config["PARTIAL_NAVIGATION"] = "all"
         self.onboard(self.web, "modern-family")
         family = self.create_family(self.web, "modern-family", "试点家庭")
         self.unlock(self.web, family["user_id"], "904321")
         self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
-        self.assertNotIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
+        self.assertIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
 
         self.app.config["MODERN_UI_FAMILIES"] = {str(family["family_id"])}
         for agent in ("Browser", "QuestlyHarmony"):
@@ -1000,12 +1051,17 @@ class MultiFamilyTests(unittest.TestCase):
         self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
         html = self.get(self.web, "/parent/").get_data(as_text=True)
         fields = {name: re.search(fr'name="{name}" value="([^"]+)"', html)[1]
-                  for name in ("_csrf", "member_scope", "idempotency_key", "kid_id")}
+                  for name in ("_csrf", "member_scope", "idempotency_key")}
+        fields["kid_id"] = re.search(r'<select name="kid_id"><option value="([^"]+)"[^>]+ selected>', html)[1]
         with self.app.app_context():
             db = family_db(family["family_id"])
             db.family_settings.update_one({"_id": "family"}, {"$set": {"points_rules.max_manual_delta": 10}})
         updated = self.get(self.web, "/parent/").get_data(as_text=True)
-        self.assertIn('name="amount" min="1" max="10"', updated)
+        self.assertIn('name="amount" value="10" min="1" max="10"', updated)
+        with patch.dict(self.app.config, MODERN_UI_FAMILIES=set()):
+            classic = self.get(self.web, "/parent/").get_data(as_text=True)
+            self.assertIn('name="amount" min="1" max="10"', classic)
+            self.assertIn(f'name="kid_id" value="{fields["kid_id"]}"', classic)
         self.assertNotIn('name="amount" value="25"', updated)
         award = {**fields, "amount": "10", "reason": "阅读"}
         for invalid in ("-5", "11", "3.5", "0"):
@@ -1328,8 +1384,8 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(valid.location, "/who")
         self.assertEqual(self.unlock(self.web, uid, "7654").location, "/parent/")
 
-    def test_parent_navigation_scope_and_full_page_fallback(self):
-        self.app.config["PARTIAL_NAVIGATION"] = "all"
+    def test_classic_parent_navigation_scope_and_full_page_fallback(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", MODERN_UI_FAMILIES=set())
         headers = {"X-Questly-Partial": "main-v1"}
         path = "/parent/quests"
         anonymous = self.app.test_client().get(path, base_url=HOST, headers=headers)
@@ -1501,7 +1557,14 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn("每天阅读", classic.get_data(as_text=True))
 
 
+    def test_classic_child_navigation_and_partial_forms(self):
+        self.app.config["MODERN_UI_FAMILIES"] = set()
+        self._check_child_navigation_and_partial_forms("等待家长审批")
+
     def test_child_navigation_and_partial_forms(self):
+        self._check_child_navigation_and_partial_forms("待交付")
+
+    def _check_child_navigation_and_partial_forms(self, pending_label):
         self.app.config.update(PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="harmony", PARTIAL_FORMS=True)
         self.onboard(self.web, "partial-form-owner")
         owner = self.create_family(self.web, "partial-form-owner", "局部提交测试")
@@ -1540,7 +1603,9 @@ class MultiFamilyTests(unittest.TestCase):
         self.app.config["PARTIAL_FORMS"] = False
         self.assertEqual(submit(buy, "/me/shop", scope, idempotency_key="buy-once").status_code, 409)
         self.app.config["PARTIAL_FORMS"] = True
-        self.assertEqual(self.web.post(buy, base_url=HOST, headers={"X-Questly-Partial": "form-v1"}).status_code, 400)
+        expired = self.web.post(buy, base_url=HOST, headers={"X-Questly-Partial": "form-v1"})
+        self.assertEqual(expired.status_code, 400)
+        self.assertIn("页面已过期", expired.get_data(as_text=True))
         for _ in range(2):
             self.assertEqual(submit(done, "/me/", scope, idempotency_key="claim-once").status_code, 200)
             result = submit(buy, "/me/shop", scope, idempotency_key="buy-once")
@@ -1554,7 +1619,7 @@ class MultiFamilyTests(unittest.TestCase):
             redemption = db.redemptions.find_one()
         shop = self.web.get("/me/shop", base_url=HOST, headers=headers).json
         self.assertEqual(shop["nav"]["points"], 17)
-        self.assertIn("等待家长审批", shop["mainHtml"])
+        self.assertIn(pending_label, shop["mainHtml"])
 
         self.post(self.web, "/switch", "/me/")
         self.unlock(self.web, owner["user_id"], "904321")

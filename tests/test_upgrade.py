@@ -502,9 +502,11 @@ class UpgradeTests(unittest.TestCase):
             ])
         analysis = self.get(other, "/membership/analysis").get_data(as_text=True)
         self.assertIn("家庭时区", analysis)
-        self.assertIn("获得积分 10", analysis)
-        self.assertIn("兑换退款 4", analysis)
-        self.assertIn("积分净变动 +10", analysis)
+        with patch.dict(self.app.config, MODERN_UI_FAMILIES=set()):
+            classic = self.get(other, "/membership/analysis").get_data(as_text=True)
+        for label, value in (("获得积分", "10"), ("兑换退款", "4"), ("积分净变动", "+10")):
+            self.assertIn(f"<td>{label}</td><td>{value}</td>", analysis)
+            self.assertIn(f"{label} {value}", classic)
         self.assertEqual(self.post(other, order_path + "/refund", "/parent/settings", reason="不允许代退款").status_code, 404)
         self.assertEqual(self.post(payer, order_path + "/refund", order_path, reason="整单退款").location, order_path)
         self.assertIn("待处理", self.get(payer, order_path).get_data(as_text=True))
