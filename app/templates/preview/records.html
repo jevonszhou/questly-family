@@ -1,0 +1,119 @@
+{% from 'partials/preview_icons.html' import icon %}
+{% from 'preview/components.html' import period_picker, points_dialog, empty, card_link, approval_row with context %}
+{% set child = kid %}
+{% set history_view = request.args.get('tab') == 'history' %}
+{% set endpoint = 'kid.stuff' if preview_is_child else 'parent.kid_detail' %}
+{% set member = {} if preview_is_child else {'kid_id': kid._id} %}
+{% set wallet_url = url_for(endpoint, **member) %}
+{% macro history_link(mode, text) -%}
+  <a class="preview-link {{ 'ok' if history_mode == mode else 'outline small' }}"
+     href="{{ url_for(endpoint, tab='history', records=mode, **member) }}"{% if history_mode == mode %} aria-current="page"{% endif %}{% if pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(text) }}</a>
+{%- endmacro %}
+{% macro ledger_row(t) -%}
+<div class="row">
+  <span class="pic" style="background:#fff5dc">⭐</span>
+  <div class="grow"><b>{{ t.reason }}</b><small>{{ _(ledger_kinds.get(t.kind, '其他变动')) }} · {{ t.created_at|datetime }} · {{ _('余额') }} {{ t.balance_after }}</small>
+    {% if history_view and t.pet_effect and t.pet_effect.applied %}
+      {{ card_link(url_for(endpoint, tab='history', records='pets', ref=t._id, **member), endpoint, '查看生命值变化') }}
+    {% endif %}
+  </div>
+  <strong class="{{ 'red' if t.delta > 0 else 'green' }}">{{ t.delta|signed }}</strong>
+</div>
+{%- endmacro %}
+{% if history_view %}
+  <section class="card">
+    <div class="head">
+      <h2>{{ _('历史记录') }}</h2>
+      {% if not preview_is_child and preview_children %}
+        <button class="outline small" type="button" data-preview-dialog="history-child-picker" aria-haspopup="dialog">{{ kid.name }} {{ icon('down', 16) }}</button>
+      {% endif %}
+    </div>
+    <div class="filters">
+      {{ history_link('ledger', '积分流水') }}
+      {{ history_link('applications', '申请记录') }}
+      <form class="history-filter" method="get" action="{{ wallet_url }}" data-preview-get>
+        <input type="hidden" name="tab" value="history">
+        <input type="hidden" name="records" value="{{ history_mode }}">
+        {% if history_reference %}<input type="hidden" name="ref" value="{{ history_reference }}">{% endif %}
+        <select id="history-filter" name="filter" aria-label="{{ _('筛选记录') }}" data-preview-submit>
+          <option value="">{{ _('全部') }}</option>
+          {% for code, text in history_options.items() %}
+            <option value="{{ code }}"{% if history_params.filter == code %} selected{% endif %}>{{ _(text) }}</option>
+          {% endfor %}
+        </select>
+        {{ history_link('redemptions', '奖励订单') }}
+        {{ history_link('pets', '宠物事件') }}
+        <div class="history-search">
+          <input name="q" maxlength="120" value="{{ history_params.q }}" type="search" placeholder="{{ _('搜索记录') }}" aria-label="{{ _('搜索记录') }}">
+          <button type="submit" class="outline small">{{ _('搜索') }}</button>
+        </div>
+        <details class="history-dates"{% if history_params.start or history_params.end or history_error %} open{% endif %}>
+          <summary>{{ _('日期范围') }}</summary>
+          <div class="filters history-date-fields">
+            <label>{{ _('开始日期') }} <input name="start" type="date" value="{{ history_params.start }}" data-preview-submit></label>
+            <label>{{ _('结束日期') }} <input name="end" type="date" value="{{ history_params.end }}" data-preview-submit></label>
+          </div>
+        </details>
+      </form>
+    </div>
+    {% if history_reference %}
+      {% set params = dict(history_params, **member) %}
+      <p>{{ _('仅显示关联记录') }} {{ card_link(url_for(endpoint, **params), endpoint, '清除关联筛选') }}</p>
+    {% endif %}
+    {% if history_error %}
+      <p role="alert">{{ _(history_error) }}</p>
+    {% else %}
+      {% for item in history_page.rows %}
+        {% if history_mode == 'ledger' %}
+          {{ ledger_row(item) }}
+        {% elif history_mode == 'pets' %}
+          <div class="row">
+            <span class="pic" aria-hidden="true">🐾</span>
+            <div class="grow">
+              <b>{{ item.reason or _(history_options.get(item.event_type, '生命值变化')) }}</b>
+              <small>{{ item.created_at|datetime }} · {{ _('生命值') }} {{ item.hp_before }} → {{ item.hp_after }}</small>
+            </div>
+            <strong class="{{ 'red' if item.applied_hp_delta > 0 else 'green' }}">{{ item.applied_hp_delta|signed }}</strong>
+          </div>
+        {% else %}
+          {% set redemption = history_mode == 'redemptions' %}
+          {% set linked = item.debit_transaction_id or item.refund_transaction_id if redemption else item.transaction_id %}
+          {% set ledger_url = url_for(endpoint, tab='history', ref=item._id, **member) if linked else '' %}
+          {{ approval_row(item, redemption, ledger_url, endpoint) }}
+        {% endif %}
+      {% else %}
+        {{ empty('没有符合条件的记录') }}
+      {% endfor %}
+      {% if history_page.next_cursor %}
+        {% set params = dict(history_params, **member) %}
+        {{ card_link(url_for(endpoint, before=history_page.next_cursor, ref=history_reference or none, **params), endpoint, '查看更多') }}
+      {% endif %}
+    {% endif %}
+  </section>
+  {% if not preview_is_child and preview_children %}
+    <dialog class="preview-dialog" id="history-child-picker" aria-labelledby="history-child-title">
+      <div class="head"><h2 id="history-child-title">{{ _('切换孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+      <div class="preview-member-picker">
+        {% for other in preview_children %}
+          <a class="pick" href="{{ url_for(endpoint, kid_id=other._id, **history_params) }}"{% if other._id == kid._id %} aria-current="page"{% endif %}>{{ other.avatar }} {{ other.name }}</a>
+        {% endfor %}
+      </div>
+    </dialog>
+  {% endif %}
+{% else %}
+  {% include 'preview/hero.html' %}
+  <section class="card wallet-summary" aria-label="{{ _('积分账户') }}">
+    <div><span>{{ _('累计获得') }}</span><strong class="orange" data-wallet-earned>{{ "{:,}".format(kid.lifetime_points or 0) }}</strong></div>
+    <div><span>{{ _('本期净变动') }}</span><strong class="{{ 'red' if wallet_net > 0 else 'green' }}" data-wallet-net>{{ wallet_net|signed }}</strong></div>
+    {{ period_picker(wallet_days) }}
+    <p>{{ _('累计获得只计任务奖励和家长加分。净变动包括期初积分、退款及本期其他收支。') }}</p>
+  </section>
+  <div class="grid">
+    <section class="card">
+      <div class="head"><h2>{{ _('最近流水') }}</h2>{{ card_link(wallet_url ~ '?tab=history', endpoint) }}</div>
+      {% for item in history[:5] %}{{ ledger_row(item) }}{% else %}{{ empty('还没有流水') }}{% endfor %}
+    </section>
+    {% include 'preview/trend.html' %}
+  </div>
+  {% if not preview_is_child %}{{ points_dialog(child) }}{{ points_dialog(child, true) }}{% endif %}
+{% endif %}

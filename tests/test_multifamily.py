@@ -1,10 +1,15 @@
+import csv
+import io
+import json
 import os
 import re
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import parse_qs, urlsplit
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, unquote, urlsplit
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 from bson import ObjectId
 
@@ -12,6 +17,7 @@ from app import create_app
 from app import huawei
 from app.db import family_db, registry
 from app.families import pin_fields, token_key
+from app.models import now
 from app.huawei import (QUICK_LOGIN, TOKEN, TOKEN_INFO, HuaweiIdentity, QuickLoginError,
                         verified_identity, verified_quick_identity)
 
@@ -113,7 +119,9 @@ class LoginProviderTests(unittest.TestCase):
         self.assertIsNotNone(login_card)
         self.assertRegex(login_card[1], r'(?s)</form>.*?<embed id="questly-huawei-login"')
         self.assertIn('type="native/questly-huawei-login"', login_card[1])
-        self.assertNotIn("使用华为账号登录", embedded)
+        self.assertIn("width:100%;height:46px", login_card[1])
+        self.assertNotIn('action="/auth/huawei/web"', embedded)
+        self.assertIn('href="/forgot-password"', embedded)
         for path in ("/device", "/disconnect", "/families", "/families/join",
                      "/family/access", "/auth/huawei/confirm"):
             self.assertEqual(client.get(path, base_url=HOST).status_code, 404, path)
@@ -144,8 +152,6 @@ class MultiFamilyTests(unittest.TestCase):
         html = self.get(client, page).get_data(as_text=True)
         self.assertRegex(html, r'name="_csrf" value="[^"]+"', page)
         data["_csrf"] = re.search(r'name="_csrf" value="([^"]+)"', html)[1]
-        if scope := re.search(r'name="_member_scope" value="([^"]+)"', html):
-            data["_member_scope"] = scope[1]
         return client.post(path, data=data, base_url=HOST)
 
     def huawei(self, client, union_id, **contacts):
@@ -178,6 +184,923 @@ class MultiFamilyTests(unittest.TestCase):
     def unlock(self, client, user_id, pin, **fields):
         path = f"/hi/{user_id}"
         return self.post(client, path, path, pin=pin, **fields)
+
+    def test_family_api_uses_live_member_scope_and_shared_transactions(self):
+        root_url = "/api/v1"
+        self.assertEqual(self.get(self.web, root_url + "/session").status_code, 404)
+        self.app.config["FAMILY_API_V1"] = True
+        self.assertEqual(self.get(self.web, root_url + "/session").status_code, 401)
+        self.onboard(self.web, "family-api")
+        owner = self.create_family(self.web, "family-api", "接口之家")
+        locked = self.get(self.web, root_url + "/session").json
+        self.assertIsNone(locked["member"])
+        self.assertEqual(self.get(self.web, root_url + "/dashboard").status_code, 403)
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.app.config["MODERN_UI_FAMILIES"] = {str(owner["family_id"])}
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小乙", pin="4322")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            child = db.users.find_one({"name": "小甲"})
+            sibling = db.users.find_one({"name": "小乙"})
+            task = db.quests.insert_one({
+                "title": "阅读", "active": True, "points": 10, "repeat": "daily",
+                "subtasks": [{"id": "page", "text": "读一页"}],
+            }).inserted_id
+            reward = db.rewards.insert_one({"title": "玩具", "active": True, "cost": 5,
+                                             "stock_mode": "fixed", "stock": 1}).inserted_id
+
+        kid = self.app.test_client()
+        self.post(kid, "/login", "/login", identity="family-api", password=PASSWORD)
+        self.unlock(kid, child["_id"], "4321")
+        kid_session = self.get(kid, root_url + "/session").json
+        parent_session = self.get(self.web, root_url + "/session").json
+
+        def call(client, identity, method, path, body, request_key=""):
+            return client.open(
+                root_url + path, base_url=HOST, method=method, json=body,
+                headers={"X-CSRF-Token": identity["csrf_token"], "X-Questly-Scope": identity["scope"],
+                         "Idempotency-Key": request_key},
+            )
+
+        # A restrictive manual cap must not block quest awards, redemptions or refunds.
+        with self.app.app_context():
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"points_rules.max_manual_delta": 2}})
+        kid_dashboard = self.get(kid, root_url + "/dashboard").json
+        self.assertIsNone(kid_dashboard["trend"])
+        self.assertIn("今日任务进度", self.get(kid, "/me/").get_data(as_text=True))
+        self.assertNotIn('class="card trend"', self.get(kid, "/me/").get_data(as_text=True))
+        self.assertEqual(self.get(kid, root_url + f"/ledger?kid_id={sibling['_id']}").status_code, 404)
+        self.assertEqual(self.get(self.web, root_url + "/parent/analysis").status_code, 403)
+        step_url = f"/me/quests/{task}/steps/page"
+        version = kid_dashboard["tasks"][0]["progress_version"]
+        state = {"completed": True, "progress_version": version}
+        self.assertEqual(kid.put(root_url + step_url, base_url=HOST, json=state).json["error"]["code"], "invalid_csrf")
+        self.assertEqual(kid.put(root_url + step_url, base_url=HOST, json=state,
+                                 headers={"X-CSRF-Token": "é"}).status_code, 400)
+        step = call(kid, kid_session, "PUT", step_url, state)
+        self.assertEqual(step.json["completed_steps"], ["page"])
+        self.assertNotEqual(step.json["progress_version"], version)
+        self.assertEqual(call(kid, kid_session, "PUT", step_url, dict(state, completed=False)).status_code, 409)
+        claim_url = f"/me/quests/{task}/claims"
+        claim_key = "test-api-claim-0001"
+        result = call(kid, kid_session, "POST", claim_url, {"submit_note": "完成一页"}, claim_key)
+        self.assertEqual(result.status_code, 201)
+        claim = result.json["claim"]
+        self.assertEqual(call(kid, kid_session, "POST", claim_url, {"submit_note": "完成一页"}, claim_key).status_code, 200)
+        self.assertEqual(call(kid, kid_session, "POST", claim_url, {"submit_note": "改写"}, claim_key).status_code, 409)
+        self.assertEqual(self.get(self.web, root_url + "/parent/pending").json["items"][0]["id"], claim["id"])
+        self.assertEqual(self.get(kid, root_url + "/parent/pending").status_code, 403)
+
+        review = call(self.web, parent_session, "POST", f"/parent/claims/{claim['id']}/decision",
+                      {"decision": "approve", "review_note": "再接再厉"})
+        self.assertEqual(review.json["claim"]["review_note"], "再接再厉")
+        ledger = self.get(kid, root_url + "/ledger").json["items"]
+        self.assertEqual([row["delta"] for row in ledger], [10])
+        self.assertEqual(ledger[0]["id"], review.json["claim"]["transaction_id"])
+        self.assertIn(ledger[0]["id"], self.get(kid, "/me/").get_data(as_text=True))
+        self.assertIn("再接再厉", self.get(kid, "/me/news").get_data(as_text=True))
+        pet_events = self.get(kid, root_url + "/pet-events").json["items"]
+        self.assertEqual(pet_events[0]["transaction_id"], ledger[0]["id"])
+
+        order_url = f"/me/rewards/{reward}/redemptions"
+        order_key = "test-api-order-0001"
+        order = call(kid, kid_session, "POST", order_url, {"quoted_cost": 5}, order_key)
+        self.assertEqual(order.status_code, 201)
+        self.assertEqual(call(kid, kid_session, "POST", order_url, {"quoted_cost": 6}, order_key).status_code, 409)
+        refund = f"/parent/redemptions/{order.json['redemption']['id']}/decision"
+        self.assertEqual(order.json["redemption"]["charged_points"], 5)
+        queue = root_url + "/parent/pending?category=redemptions"
+        self.assertEqual(self.get(self.web, queue).json["items"][0]["charged_points"], 5)
+        for quote in (0, True, "5", None):
+            self.assertEqual(call(self.web, parent_session, "POST", refund,
+                                  {"decision": "reject", "quoted_refund": quote}).status_code, 422)
+        wrong = {"decision": "reject", "quoted_refund": 6}
+        self.assertEqual(call(self.web, parent_session, "POST", refund, wrong).status_code, 409)
+        self.assertEqual(len(self.get(self.web, queue).json["items"]), 1)
+        for body in ({"decision": "reject", "quoted_refund": 5}, {"decision": "reject"}):
+            self.assertEqual(call(self.web, parent_session, "POST", refund, body).json["redemption"]["refund_amount"], 5)
+        self.assertEqual(call(self.web, parent_session, "POST", refund, wrong).status_code, 409)
+        for path in ("/ledger?kind=unknown", "/ledger?limit=0", "/ledger?limit=101",
+                     "/pet-events?type=missing", "/pet-events?before=bad", "/ledger?before="):
+            self.assertEqual(self.get(kid, root_url + path).status_code, 422, path)
+        for path in ("/parent/pending?category=invalid", "/parent/pending?limit=one", "/parent/pending?before=x"):
+            self.assertEqual(self.get(self.web, root_url + path).status_code, 422, path)
+        for path in ("/ledger", "/pet-events"):
+            self.assertEqual(self.get(kid, root_url + path + "?before=" + str(ObjectId())).status_code, 404)
+        self.assertEqual(self.get(kid, root_url + "/ledger?kind=refund&before=" + ledger[0]["id"]).status_code, 404)
+        page = self.get(kid, root_url + "/ledger?limit=1").json
+        more = self.get(kid, root_url + "/ledger?limit=1&before=" + page["next_cursor"]).json
+        self.assertEqual([page["items"][0]["delta"], more["items"][0]["delta"]], [5, -5])
+        adjustment = f"/parent/kids/{child['_id']}/adjustments"
+        for value in (3, -3, 0, 1.2, "1", True, None):
+            invalid = call(self.web, parent_session, "POST", adjustment,
+                           {"delta": value, "reason": "测试上限"}, "test-api-too-large")
+            self.assertEqual(invalid.status_code, 422)
+        amount = {"delta": -2, "reason": "测试扣分"}
+        self.assertEqual(call(self.web, parent_session, "POST", adjustment, amount, "test-api-adjustment").json["points"], 8)
+        self.assertEqual(call(self.web, parent_session, "POST", adjustment, amount, "test-api-adjustment").status_code, 200)
+
+        with self.app.app_context():
+            registry().families.update_one({"_id": owner["family_id"]}, {"$set": {"analysis_policy": "free"}})
+        self.assertEqual(self.get(self.web, root_url + "/parent/analysis").json["totals"]["net"], 8)
+        self.assertEqual(len(self.get(kid, root_url + "/dashboard").json["trend"]), 7)
+        self.assertEqual(self.get(kid, root_url + "/parent/analysis").status_code, 403)
+        output = call(self.web, parent_session, "POST", "/parent/exports?column=0&column=4", {"format": "csv", "table": "ledger"})
+        self.assertEqual(output.status_code, 200)
+        self.assertEqual(next(csv.reader(io.StringIO(output.get_data(as_text=True).lstrip("\ufeff")))), ["编号", "积分变动"])
+        with self.app.app_context():
+            audit = db.audit_logs.find_one({"action": "family_data.exported"})
+            self.assertEqual((audit["status"], audit["row_count"], audit["actor_id"]),
+                             ("completed", 4, owner["user_id"]))
+            self.assertEqual(db.rewards.find_one({"_id": reward})["stock"], 1)
+
+        self.post(kid, "/switch", "/me/")
+        self.unlock(kid, sibling["_id"], "4322")
+        self.assertEqual(call(kid, kid_session, "POST", claim_url, {}, "test-api-stale-role").status_code, 409)
+        self.assertEqual(self.get(kid, root_url + "/ledger").json["items"], [])
+        native = self.app.test_client()
+        csrf = self.get(native, root_url + "/session/bootstrap").json["csrf_token"]
+        signed_in = native.post(root_url + "/session/login", base_url=HOST,
+                                json={"identity": "family-api", "password": PASSWORD},
+                                headers={"X-CSRF-Token": csrf})
+        self.assertEqual(signed_in.status_code, 200)
+        native_scope = self.get(native, root_url + "/session").json
+        self.assertIsNone(native_scope["member"])
+        native_headers = {"X-CSRF-Token": native_scope["csrf_token"]}
+        unlocked = native.post(root_url + "/session/unlock", base_url=HOST,
+                               json={"member_id": str(child["_id"]), "pin": "4321"}, headers=native_headers)
+        self.assertEqual(unlocked.json["member_id"], str(child["_id"]))
+        old_scope = self.get(native, root_url + "/session").json
+        prior_cookie = native.get_cookie(self.app.config["SESSION_COOKIE_NAME"], domain="questly.test")
+        old_device = self.app.test_client()
+        old_device.set_cookie(prior_cookie.key, prior_cookie.value, domain="questly.test")
+        renewed = native.post(root_url + "/session/renew", base_url=HOST,
+                              json={"password": PASSWORD}, headers=native_headers)
+        self.assertEqual(renewed.status_code, 200)
+        self.assertNotEqual(renewed.json["scope"], old_scope["scope"])
+        self.assertEqual(renewed.json["scope"], self.get(native, root_url + "/session").json["scope"])
+        self.assertEqual(call(native, old_scope, "POST", claim_url, {}, "test-api-stale-login").status_code, 409)
+        self.assertEqual(self.get(old_device, root_url + "/session").status_code, 401)
+        self.assertEqual(self.get(native, root_url + "/session").json["member"]["id"], str(child["_id"]))
+        self.assertEqual(native.post(root_url + "/session/lock", base_url=HOST, headers=native_headers).status_code, 204)
+        self.assertIsNone(self.get(native, root_url + "/session").json["member"])
+        self.assertEqual(native.post(root_url + "/session/logout", base_url=HOST, headers=native_headers).status_code, 204)
+        self.assertEqual(self.get(native, root_url + "/session").status_code, 401)
+        self.assertEqual(self.get(self.web, root_url + "/session").status_code, 200)
+
+        manual = self.get(self.web, "/membership/data/self-hosting")
+        self.assertIn("下载 API 文档", manual.get_data(as_text=True))
+        package = self.get(self.web, "/membership/data/release.zip")
+        with ZipFile(io.BytesIO(package.data)) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertIn("docker-compose.yml", archive.namelist())
+            self.assertIn("app/views/api_v1/__init__.py", archive.namelist())
+            self.assertIn(b"FAMILY_API_V1=off", archive.read(".env.example"))
+            self.assertNotIn(".env", archive.namelist())
+            self.assertFalse(any("backup" in name or "mongo-data" in name for name in archive.namelist()))
+        self.assertEqual(self.get(kid, "/membership/data/release.zip").status_code, 403)
+        checked = self.app.test_cli_runner().invoke(args=["family-check", "--family-id", str(owner["family_id"])])
+        self.assertEqual(checked.exit_code, 0, checked.output)
+        report = json.loads(checked.output)
+        self.assertEqual(report["pending_redemptions"], 0)
+        self.assertEqual(report["ledger_discontinuities"], 0)
+        self.assertEqual(report["child_balances_different_from_ledger"], 0)
+        self.assertEqual(report["linked_pet_events_without_transaction"], 0)
+
+        outsider = self.app.test_client()
+        self.onboard(outsider, "family-api-outsider")
+        other = self.create_family(outsider, "family-api-outsider", "接口另一家")
+        self.unlock(outsider, other["user_id"], "904321")
+        self.assertEqual(self.get(outsider, root_url + f"/ledger?kid_id={child['_id']}").status_code, 404)
+
+    def test_approval_groups_and_original_debit_refund(self):
+        from app.models import create_kid
+        from app.services.redemptions import redeem
+
+        self.onboard(self.web, "review-parent")
+        owner = self.create_family(self.web, "review-parent", "验收家庭")
+        fid = owner["family_id"]
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(fid)
+            kid = create_kid(db, "小甲", None, None, pin="4321", points=40)
+            sibling = create_kid(db, "小乙", None, None, pin="4322")
+            for index, uid in enumerate((kid, kid, kid, sibling)):
+                db.quest_claims.insert_one({
+                    "kid_id": uid, "kid_name": "小甲" if uid == kid else "小乙",
+                    "quest_title": f"待办{index}", "quest_emoji": "⭐", "quest_id": ObjectId(),
+                    "created_at": now(), "period": "2026-12-14", "seq": 1, "points": 5, "status": "pending",
+                })
+            reward = {"title": "绘本", "emoji": "🎁", "active": True, "stock_mode": "fixed", "stock": 1, "cost": 8}
+            db.rewards.insert_one(reward)
+            order, error = redeem(db, db.users.find_one(kid), reward, idempotency_key="review-order")
+            self.assertIsNone(error)
+            db.rewards.update_one({"_id": reward["_id"]}, {"$set": {"cost": 90}})
+            db.redemptions.update_one({"_id": order["_id"]}, {"$set": {"cost": 77}})
+
+        path = f"/parent/approvals?kid={kid}"
+        classic = self.get(self.web, path).get_data(as_text=True)
+        for label in ("任务待审核 · 4", "奖励待交付 · 1", "向小甲退还 8 积分"):
+            self.assertIn(label, classic)
+        self.app.config.update(MODERN_UI_FAMILIES={str(fid)}, PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True)
+        home = self.get(self.web, f"/parent/?kid={kid}").get_data(as_text=True)
+        self.assertIn("奖励待交付 · 1", home)
+        self.assertIn('name="quoted_refund" value="8"', home)
+
+        def page(url):
+            return self.web.get(url, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json
+
+        data = page(path)
+        html = data["mainHtml"]
+        self.assertEqual(data["nav"]["approvals"], 5)
+        self.assertNotIn("待办3", html)
+        for label in ('任务待审核<b class="badge">3', '奖励待交付<b class="badge">1', '通过并发分',
+                      '退回修改', '确认交付', '拒绝并退款', '将退还 <strong>8</strong>'):
+            self.assertIn(label, html)
+        all_rows = page(path + "&show=all")["mainHtml"]
+        self.assertIn("待办3", all_rows)
+        self.assertIn('任务待审核<b class="badge">4', all_rows)
+        csrf = re.search(r'name="_csrf" value="([^"]+)"', html)[1]
+
+        def reject(quote):
+            return self.web.post(f"/parent/approvals/redemption/{order['_id']}", base_url=HOST,
+                                 data={"_csrf": csrf, "decision": "reject", "quoted_refund": quote, "next": path},
+                                 headers={"X-Questly-Partial": "form-v1", "X-Questly-Scope": data["scope"]})
+
+        for invalid in ("-8", "77"):
+            self.assertEqual(reject(invalid).status_code, 422)
+        with self.app.app_context():
+            self.assertEqual(db.redemptions.find_one(order["_id"])["status"], "pending")
+            self.assertEqual(db.users.find_one(kid)["points"], 32)
+            self.assertEqual(db.rewards.find_one(reward["_id"])["stock"], 0)
+        self.assertEqual(reject("8").status_code, 200)
+        updated = page(path)
+        self.assertEqual(updated["nav"]["approvals"], 4)
+        for label in ("已向小甲退还 8 积分", "已退还 8 积分", "暂无待交付奖励"):
+            self.assertIn(label, updated["mainHtml"])
+        self.assertIn("已退还 8 积分", self.get(
+            self.web, f"/parent/kid/{kid}?tab=history&records=redemptions").get_data(as_text=True))
+        self.assertEqual(reject("8").status_code, 422)
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one(kid)["points"], 40)
+            self.assertEqual(db.rewards.find_one(reward["_id"])["stock"], 1)
+            self.assertEqual(db.transactions.count_documents({"kind": "refund"}), 1)
+
+    def test_family_exports_require_own_active_parent_binding_and_entitlement(self):
+        from app.families import issue_invitation, join_family, leave_family
+        from app.models import create_kid
+
+        self.onboard(self.web, "export-owner")
+        owner = self.create_family(self.web, "export-owner", "导出家庭")
+        fid = owner["family_id"]
+        self.unlock(self.web, owner["user_id"], "904321")
+        peer = self.app.test_client()
+        self.onboard(peer, "export-peer")
+        with self.app.app_context():
+            root = registry()
+            account = root.accounts.find_one({"username": "export-peer"})["_id"]
+            join_family(account, issue_invitation(fid, owner["account_id"]), "受邀家长", "4567")
+            member = root.memberships.find_one({"account_id": account})
+            root.families.update_one({"_id": fid}, {"$set": {"analysis_policy": "free"}})
+            db = family_db(fid)
+            managed = db.users.insert_one({"role": "parent", "managed_parent": True, "status": "active",
+                                           "name": "托管家长", **pin_fields("3456")}).inserted_id
+            child = create_kid(db, "小甲", None, None, pin="4321")
+        self.unlock(peer, member["user_id"], "4567")
+        self.app.config.update(FAMILY_API_V1=True, MODERN_UI_FAMILIES={str(fid)})
+        paths = ["/membership/data/export/family.json", "/membership/data/export/children.csv"]
+
+        def check_access(client, allowed):
+            session = self.get(client, "/api/v1/session").json
+            self.assertEqual("family_export" in session["capabilities"], allowed)
+            headers = {"X-CSRF-Token": session["csrf_token"], "X-Questly-Scope": session["scope"]}
+            for path, body in zip(paths, ({"format": "json"}, {"format": "csv", "table": "children"})):
+                for source in ("web", "api"):
+                    response = (self.get(client, path) if source == "web" else
+                                client.post("/api/v1/parent/exports", json=body, headers=headers, base_url=HOST))
+                    self.assertEqual(response.status_code, 200 if allowed else 403, (path, source))
+                    content = response.get_data(as_text=True)
+                    self.assertNotIn("pin_hash", content)
+                    self.assertNotIn("export-owner", content)
+                    self.assertEqual(str(child) in content, allowed)
+            return headers
+
+        check_access(self.web, True)
+        peer_headers = check_access(peer, True)
+        with self.app.app_context():
+            for actor in (owner, member):
+                for source in ("web", "api"):
+                    self.assertEqual(db.audit_logs.count_documents({
+                        "action": "family_data.exported", "account_id": actor["account_id"],
+                        "membership_role": actor["role"], "family_id": fid, "source": source,
+                        "status": "completed", "row_count": {"$gt": 0},
+                    }), 2)
+            root.families.update_one({"_id": fid}, {"$set": {"analysis_policy": "disabled"}})
+        check_access(peer, False)
+        with self.app.app_context():
+            root.families.update_one({"_id": fid}, {"$set": {"analysis_policy": "free"}})
+            leave_family(account, fid)
+        for path in paths:
+            self.assertIn(self.get(peer, path).status_code, (302, 403))
+        self.assertIn(peer.post("/api/v1/parent/exports", json={"format": "json"}, headers=peer_headers,
+                                base_url=HOST).status_code, (401, 403, 409))
+        for uid, pin in ((managed, "3456"), (child, "4321")):
+            self.post(self.web, "/switch", "/parent/")
+            self.unlock(self.web, uid, pin)
+            self.assertEqual(self.get(self.web, "/api/v1/session").json["member"]["id"], str(uid))
+            check_access(self.web, False)
+        with self.app.app_context():
+            self.assertEqual(db.audit_logs.count_documents({"action": "family_data.exported"}), 8)
+
+    def join_peer(self, owner, username):
+        from app.families import issue_invitation, join_family
+
+        peer = self.app.test_client()
+        self.onboard(peer, username)
+        with self.app.app_context():
+            root = registry()
+            account_id = root.accounts.find_one({"username": username})["_id"]
+            code = issue_invitation(owner["family_id"], owner["account_id"])
+            join_family(account_id, code, "受邀家长", "4567")
+            member = root.memberships.find_one({"account_id": account_id})
+        self.unlock(peer, member["user_id"], "4567")
+        return peer, member
+
+    def test_last_parent_only_can_restore_archive_and_must_unlock_again(self):
+        from app.families import issue_invitation, leave_family
+        from app.models import create_kid
+
+        self.app.config["FAMILY_API_V1"] = True
+        self.onboard(self.web, "former-owner")
+        owner = self.create_family(self.web, "former-owner", "原家庭")
+        peer, member = self.join_peer(owner, "last-parent")
+        fid = owner["family_id"]
+        with self.app.app_context():
+            root, db = registry(), family_db(fid)
+            kid_id = create_kid(db, "孩子", None, None, pin="4321", points=40)
+            opening = db.transactions.find_one({"kid_id": kid_id})
+            code = issue_invitation(fid, member["account_id"])
+            leave_family(owner["account_id"], fid)
+        self.assertEqual(self.post(peer, "/family/leave", "/parent/family", confirm="yes").location, "/who")
+        html = self.get(peer, "/who").get_data(as_text=True)
+        self.assertIn("原家庭", html)
+        token = re.search(r'value="([a-f0-9]{24}:[0-9]+)"', html)[1]
+        self.assertTrue(token.startswith(str(fid) + ":"))
+        owner_page = self.get(self.web, "/who").get_data(as_text=True)
+        for secret in ("原家庭", "restore-family", token):
+            self.assertNotIn(secret, owner_page)
+        form = dict(archive=token, password=PASSWORD, pin="4567", confirm="yes")
+
+        def restore(client, **overrides):
+            return self.post(client, "/who/restore", "/who", **{**form, **overrides})
+
+        self.assertEqual(restore(self.web, pin="904321").location, "/who")
+        self.assertEqual(restore(peer, confirm="").status_code, 403)
+        self.assertEqual(restore(peer, password="wrong").location, "/who")
+        self.assertEqual(restore(peer, pin="4321").location, "/who")
+        self.assertEqual(root.families.find_one(fid)["status"], "archived")
+        self.assertEqual(db.audit_logs.count_documents({"action": "family.restored"}), 0)
+        self.assertEqual(restore(peer).location, "/who")
+        self.assertIsNone(self.get(peer, "/api/v1/session").json["member"])
+        self.assertEqual(self.get(peer, "/api/v1/dashboard").status_code, 403)
+        self.assertNotIn("restore-family", self.get(peer, "/who").get_data(as_text=True))
+        self.assertEqual(restore(peer).status_code, 409)
+        self.assertEqual(self.unlock(peer, member["user_id"], "4567").location, "/parent/")
+        restored = root.memberships.find_one(member["_id"])
+        self.assertEqual((restored["status"], restored["role"]), ("active", "parent"))
+        self.assertNotIn("left_at", restored)
+        self.assertEqual(root.memberships.find_one(owner["_id"])["status"], "left")
+        self.assertEqual(db.users.find_one(owner["user_id"])["status"], "inactive")
+        self.assertEqual(db.users.find_one(kid_id)["points"], 40)
+        self.assertEqual(db.transactions.find_one(opening["_id"]), opening)
+        self.assertEqual(root.family_invitations.find_one(token_key(code))["status"], "revoked")
+        self.post(peer, "/family/leave", "/parent/family", confirm="yes")
+        self.assertEqual(restore(peer).location, "/who")
+        self.assertEqual(root.families.find_one(fid)["status"], "archived")
+        self.assertEqual(db.audit_logs.count_documents({"action": "family.restored"}), 1)
+
+    def test_archive_selection_requires_its_own_pin_and_a_live_password_session(self):
+        from app.families import create_family, leave_family, restore_family, RestoreDenied
+
+        self.onboard(self.web, "multi-archive")
+        member = self.create_family(self.web, "multi-archive", "较早的家庭")
+        aid, fid = member["account_id"], member["family_id"]
+        with self.app.app_context():
+            root = registry()
+            leave_family(aid, fid)
+            second = create_family(aid, "最近的家庭", "Asia/Shanghai", "家长", "5555")
+            leave_family(aid, second)
+            revision = root.families.find_one(fid)["members_revision"]
+            session = root.account_sessions.find_one({"account_id": aid})
+            root.account_sessions.delete_one({"_id": session["_id"]})
+            with self.assertRaises(RestoreDenied):
+                restore_family(session, fid, revision, PASSWORD, "904321")
+        self.post(self.web, "/login", "/login", identity="multi-archive", password=PASSWORD)
+        html = self.get(self.web, "/who").get_data(as_text=True)
+        self.assertEqual(html.count('name="archive"'), 2)
+        self.assertLess(html.index("最近的家庭"), html.index("较早的家庭"))
+        self.assertNotRegex(html, r'name="archive"[^>]+checked')
+        archive = f"{fid}:{revision}"
+        data = {"confirm": "yes", "archive": archive, "password": PASSWORD, "pin": "904321"}
+        self.assertEqual(self.web.post("/who/restore", base_url=HOST, data=data).status_code, 400)
+        self.assertEqual(self.post(self.web, "/who/restore", "/who", **dict(data, archive="")).status_code, 400)
+        self.post(self.web, "/who/restore", "/who", **dict(data, pin="5555"))
+        self.assertEqual(root.families.count_documents({"status": "archived"}), 2)
+        self.post(self.web, "/who/restore", "/who", **data)
+        self.assertEqual(root.families.find_one(fid)["status"], "active")
+        self.assertEqual(root.families.find_one(second)["status"], "archived")
+        self.assertEqual(self.post(self.web, "/who/restore", "/who", **data).status_code, 409)
+        with self.app.app_context():
+            leave_family(aid, fid)
+            root.accounts.update_one({"_id": aid}, {"$unset": {"password_hash": ""}})
+        html = self.get(self.web, "/who").get_data(as_text=True)
+        self.assertIn("暂时无法自助恢复", html)
+        self.assertNotIn('action="/who/restore"', html)
+        data["archive"] = f"{fid}:{root.families.find_one(fid)['members_revision']}"
+        self.post(self.web, "/who/restore", "/who", **data)
+        self.assertEqual(root.families.count_documents({"status": "archived"}), 2)
+
+    def test_archive_recovery_rejects_locked_families_and_limits_attempts(self):
+        from app.families import leave_family
+
+        self.onboard(self.web, "archive-owner")
+        owner = self.create_family(self.web, "archive-owner", "已归档")
+        fid = owner["family_id"]
+        with self.app.app_context():
+            leave_family(owner["account_id"], fid)
+            root = registry()
+            token = f"{fid}:{root.families.find_one(fid)['members_revision']}"
+        form = dict(archive=token, password=PASSWORD, pin="904321", confirm="yes")
+        root.families.update_one({"_id": fid}, {"$set": {"status": "frozen"}})
+        self.assertNotIn("restore-family", self.get(self.web, "/who").get_data(as_text=True))
+        self.post(self.web, "/who/restore", "/who", **form)
+        self.assertEqual(root.families.find_one(fid)["status"], "frozen")
+        root.families.update_one({"_id": fid}, {"$set": {"status": "archived"},
+                                               "$unset": {"archived_by_account_id": ""}})
+        self.assertNotIn("restore-family", self.get(self.web, "/who").get_data(as_text=True))
+        for _ in range(4):
+            self.assertEqual(self.post(self.web, "/who/restore", "/who", **form).status_code, 302)
+        self.assertEqual(self.post(self.web, "/who/restore", "/who", **form).status_code, 429)
+        self.assertEqual(root.families.find_one(fid)["status"], "archived")
+
+    def test_archive_recovery_and_creation_are_mutually_exclusive_across_devices(self):
+        from threading import Barrier
+        from app.families import leave_family
+
+        self.onboard(self.web, "race-recovery")
+        owner = self.create_family(self.web, "race-recovery", "原家庭")
+        device = self.app.test_client()
+        self.post(device, "/login", "/login", identity="race-recovery", password=PASSWORD)
+        fid = owner["family_id"]
+        with self.app.app_context():
+            leave_family(owner["account_id"], fid)
+            root = registry()
+            token = f"{fid}:{root.families.find_one(fid)['members_revision']}"
+        start = Barrier(2, timeout=10)
+
+        def submit(client, path, fields):
+            page = self.get(client, "/who").get_data(as_text=True)
+            fields["_csrf"] = re.search(r'name="_csrf" value="([^"]+)"', page)[1]
+            start.wait()
+            return client.post(path, data=fields, base_url=HOST).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            restore = pool.submit(submit, self.web, "/who/restore",
+                                  dict(archive=token, password=PASSWORD, pin="904321", confirm="yes"))
+            create = pool.submit(submit, device, "/who/family",
+                                 dict(name="新家庭", display_name="家长", pin="1234", timezone="Asia/Shanghai"))
+            self.assertIn(restore.result(), (302, 409))
+            self.assertIn(create.result(), (302, 409))
+        self.assertEqual(root.memberships.count_documents({"account_id": owner["account_id"], "status": "active"}), 1)
+        self.assertEqual(root.families.count_documents({"status": "active"}), 1)
+        self.assertNotIn("restore-family", self.get(device, "/who").get_data(as_text=True))
+
+    def test_family_api_off_hides_all_routes_including_writes(self):
+        routes = [r for r in self.app.url_map.iter_rules() if r.endpoint.startswith("api_v1.")]
+        self.assertEqual(len(routes), 19)
+        self.app.config["FAMILY_API_V1"] = False
+        for rule in routes:
+            path = re.sub(r"<[^>]+>", str(ObjectId()), rule.rule)
+            method, = rule.methods - {"OPTIONS", "HEAD"}
+            resp = self.web.open(path, base_url=HOST, method=method)
+            self.assertEqual(resp.status_code, 404, path)
+            self.assertTrue(resp.cache_control.no_store, path)
+        self.assertEqual(self.get(self.web, "/login").status_code, 200)
+
+    def test_family_api_competing_parents_and_foreign_scope(self):
+        from threading import Barrier
+        from app.models import claim_quest, create_kid, redeem
+
+        self.app.config["FAMILY_API_V1"] = True
+        self.onboard(self.web, "api-owner")
+        owner = self.create_family(self.web, "api-owner", "接口并发")
+        self.unlock(self.web, owner["user_id"], "904321")
+        peer, _ = self.join_peer(owner, "api-parent")
+        outside = self.app.test_client()
+        self.onboard(outside, "api-foreign")
+        other = self.create_family(outside, "api-foreign", "其他家庭")
+        self.unlock(outside, other["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid_id = create_kid(db, "孩子", None, None, pin="4321", points=40)
+            kid = db.users.find_one(kid_id)
+            quest = {"title": "测试", "active": True, "points": 10, "repeat": "daily", "subtasks": []}
+            db.quests.insert_one(quest)
+            claim, error = claim_quest(db, quest, kid, now(), "test-race-claim")
+            self.assertIsNone(error)
+            reward = {"title": "画笔", "active": True, "stock_mode": "fixed", "stock": 1, "cost": 8}
+            db.rewards.insert_one(reward)
+            order, error = redeem(db, kid, reward, idempotency_key="test-race-redeem")
+            self.assertIsNone(error)
+        headers = {}
+        for client in (self.web, peer, outside):
+            ctx = self.get(client, "/api/v1/session").json
+            headers[client] = {"X-CSRF-Token": ctx["csrf_token"], "X-Questly-Scope": ctx["scope"]}
+        self.assertEqual(self.get(outside, f"/api/v1/ledger?kid_id={kid_id}").status_code, 404)
+        for category, item, body in (("claims", claim, {"decision": "approve"}),
+                                     ("redemptions", order, {"decision": "reject", "quoted_refund": 8})):
+            path = f"/api/v1/parent/{category}/{item['_id']}/decision"
+            self.assertEqual(outside.post(path, json=body, headers=headers[outside], base_url=HOST).status_code, 404)
+            start = Barrier(2, timeout=10)
+
+            def decide(client):
+                start.wait()
+                return client.post(path, json=body, headers=headers[client], base_url=HOST).status_code
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(decide, (self.web, peer)))
+            self.assertEqual(sorted(results), [200, 409])
+            winner = (self.web, peer)[results.index(200)]
+            self.assertEqual(winner.post(path, json=body, headers=headers[winner], base_url=HOST).status_code, 200)
+        self.assertEqual(db.users.find_one(kid_id)["points"], 50)
+        self.assertEqual(db.rewards.find_one(reward["_id"])["stock"], 1)
+        self.assertCountEqual(db.transactions.distinct("kind"), ["opening_balance", "quest", "redeem", "refund"])
+        self.assertEqual(db.transactions.count_documents({"kid_id": kid_id}), 4)
+
+    def test_harmony_skips_website_oauth_and_blocks_checkout_even_with_web_providers(self):
+        embedded = {"User-Agent": "Mozilla/5.0 QuestlyHarmony QuestlyHuaweiEmbed"}
+
+        def app_page(path):
+            return self.web.get(path, headers=embedded, base_url=HOST).get_data(as_text=True)
+
+        def app_post(path, page, **data):
+            data["_csrf"] = re.search(r'name="_csrf" value="([^"]+)"', app_page(page))[1]
+            return self.web.post(path, data=data, headers=embedded, base_url=HOST)
+
+        self.assertNotIn("/auth/wechat/web", self.get(self.web, "/login").get_data(as_text=True))
+        channel = Mock()
+        channel.enabled.return_value = True
+        self.app.config.update(WECHAT_WEB_ID="test-site", WECHAT_WEB_SECRET="test-only",
+                               WECHAT_PLATFORM_NAMESPACE="test-namespace", PAYMENT_GATEWAY=channel)
+        self.assertIn("/auth/wechat/web", self.get(self.web, "/login").get_data(as_text=True))
+        self.assertIn("questly-huawei-login", app_page("/login"))
+        self.assertNotIn("/auth/wechat/web", app_page("/login"))
+        with patch("app.views.identities.https_json") as request_token:
+            self.assertEqual(app_post("/auth/wechat/web", "/login").status_code, 404)
+            callback = self.web.get("/auth/wechat/callback?state=test&code=test", headers=embedded, base_url=HOST)
+            self.assertEqual(callback.status_code, 404)
+            request_token.assert_not_called()
+        self.onboard(self.web, "harmony-parent")
+        owner = self.create_family(self.web, "harmony-parent", "鸿蒙家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.assertNotIn("/auth/wechat/web", app_page("/parent/account"))
+        self.assertEqual(app_post("/auth/wechat/web", "/parent/account").status_code, 404)
+        with self.app.app_context():
+            root = registry()
+            price = root.membership_prices.insert_one({"plan": "month", "name": "月度会员", "days": 30,
+                                                        "amount": 600, "online": True, "active": True,
+                                                        "effective_at": now()}).inserted_id
+            order_id = "a" * 32
+            root.payment_orders.insert_one({"_id": order_id, "family_id": owner["family_id"],
+                                            "account_id": owner["account_id"], "status": "pending",
+                                            "name": "测试订单", "days": 30, "amount": 600, "created_at": now()})
+        path = "/membership/orders/" + order_id
+        self.assertIn("微信支付购买", self.get(self.web, "/membership").get_data(as_text=True))
+        self.assertIn("显示微信付款码", self.get(self.web, path).get_data(as_text=True))
+        page = app_page("/membership")
+        self.assertIn("鸿蒙端暂未开放会员购买", page)
+        self.assertIn("测试订单", page)
+        self.assertNotIn("微信支付购买", page)
+        detail = app_page(path)
+        self.assertIn("刷新订单状态", detail)
+        self.assertIn("鸿蒙端暂未开放支付", detail)
+        self.assertNotIn("显示微信付款码", detail)
+        self.assertEqual(app_post("/membership/orders", "/membership", price_id=str(price),
+                                  idempotency_key="b" * 32).status_code, 403)
+        self.assertEqual(app_post(path + "/qr", path).status_code, 403)
+        self.assertEqual(root.payment_orders.count_documents({}), 1)
+        channel.create_order.assert_not_called()
+
+    def test_data_view_and_exports_share_the_family_boundary_and_selected_tables(self):
+        self.onboard(self.web, "family-data")
+        owner = self.create_family(self.web, "family-data", "验收家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        link = "/membership/data"
+        csv_path = link + "/export/ledger.csv"
+        json_path = link + "/export/family.json"
+        self.assertEqual(self.get(self.web, link).status_code, 403)
+        self.assertEqual(self.get(self.web, csv_path).status_code, 403)
+        self.assertEqual(self.get(self.web, json_path).status_code, 403)
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="测试孩子", pin="4321")
+
+        outsider = self.app.test_client()
+        self.onboard(outsider, "outsider-data")
+        other = self.create_family(outsider, "outsider-data", "其他家庭")
+        with self.app.app_context():
+            family_id = owner["family_id"]
+            registry().families.update_one({"_id": family_id}, {"$set": {"analysis_policy": "free"}})
+            family_db(other["family_id"]).transactions.insert_one({"reason": "另一家庭的记录"})
+            db = family_db(family_id)
+            kid = db.users.find_one({"role": "kid"})
+            task = db.quests.insert_one({"title": "测试任务", "points": 10, "assigned_to": [kid["_id"]]}).inserted_id
+            gift = db.rewards.insert_one({"title": "测试奖励", "cost": 3}).inserted_id
+            db.quest_claims.insert_one({"quest_id": task, "quest_title": "任务申请", "kid_id": kid["_id"], "status": "pending"})
+            db.redemptions.insert_one({"reward_id": gift, "reward_title": "兑换申请", "kid_id": kid["_id"], "status": "rejected"})
+            db.transactions.insert_one({"kid_id": kid["_id"], "reason": " =1+1", "kind": "redeem", "delta": -3,
+                                        "balance_after": 10, "created_at": now()})
+        self.app.config.update(MODERN_UI_FAMILIES={str(family_id)}, PARTIAL_NAVIGATION="all")
+
+        for table, value in (("children", "测试孩子"), ("tasks", "测试任务"), ("rewards", "测试奖励"),
+                             ("applications", "兑换申请"), ("ledger", " =1+1")):
+            page = self.web.get(f"{link}?table={table}", base_url=HOST, headers={"X-Questly-Partial": "main-v1"})
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(value, page.json["mainHtml"])
+            self.assertIn("导出当前表", page.json["mainHtml"])
+        self.assertEqual(self.get(self.web, link + "?table=users").status_code, 404)
+
+        export = self.get(self.web, csv_path)
+        self.assertIn("积分流水.csv", unquote(export.headers["Content-Disposition"]))
+        self.assertEqual(export.headers["Cache-Control"], "no-store")
+        rows = list(csv.DictReader(io.StringIO(export.data.decode("utf-8-sig"))))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["名称"], "' =1+1")
+        self.assertEqual(rows[0]["积分变动"], "-3")
+
+        export = self.get(self.web, json_path)
+        self.assertIn("家庭积分.json", unquote(export.headers["Content-Disposition"]))
+        body = export.json
+        self.assertEqual(body["家庭"], "验收家庭")
+        self.assertEqual(set(body), {"家庭", "每积分生命值", "数据版本", "孩子", "任务", "奖励", "申请", "积分流水"})
+        self.assertEqual({row["类别"] for row in body["申请"]}, {"任务", "兑换"})
+        self.assertEqual(body["积分流水"][0]["名称"], " =1+1")
+        self.assertEqual(len(body["积分流水"]), 1)
+        self.assertNotIn("pin_hash", body["孩子"][0])
+
+        self.unlock(self.web, kid["_id"], "4321")
+        self.assertEqual(self.get(self.web, csv_path).status_code, 403)
+        self.assertEqual(self.get(self.web, json_path).status_code, 403)
+
+    def test_history_filters_before_pagination_and_links_only_current_child_records(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="all")
+        self.onboard(self.web, "history-owner")
+        family = self.create_family(self.web, "history-owner", "历史试点")
+        self.app.config["MODERN_UI_FAMILIES"] = {str(family["family_id"])}
+        self.unlock(self.web, family["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="历史孩子", pin="4321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="另一位孩子", pin="7832")
+        start = datetime(2026, 12, 12, 16, tzinfo=timezone.utc)
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            child = db.users.find_one({"name": "历史孩子"})["_id"]
+            other = db.users.find_one({"name": "另一位孩子"})["_id"]
+            claim = ObjectId()
+            transaction = db.transactions.insert_one({
+                "kid_id": child, "reason": "关联积分入账",
+                "kind": "quest", "delta": 10, "balance_after": 20, "created_at": start,
+                "pet_effect": {"applied": True, "hp_after": 100, "applied_hp_delta": 5},
+            }).inserted_id
+            db.quest_claims.insert_many([
+                {"_id": claim if i == 0 else ObjectId(), "kid_id": child, "kid_name": "历史孩子",
+                 "quest_id": ObjectId(), "quest_title": f"当日任务-{i:02}", "points": 10,
+                 "status": "approved", "created_at": start + timedelta(seconds=i),
+                 **({"transaction_id": transaction} if i == 0 else {})}
+                for i in range(31)
+            ])
+            for name, stamp, kid_id in (
+                ("昨日任务", start - timedelta(seconds=1), child),
+                ("次日任务", start + timedelta(days=1), child),
+                ("别人的任务", start, other),
+            ):
+                db.quest_claims.insert_one({
+                    "kid_id": kid_id, "kid_name": "孩子", "quest_id": ObjectId(), "quest_title": name,
+                    "points": 10, "status": "approved", "created_at": stamp,
+                })
+            db.redemptions.insert_one({"kid_id": child, "reward_title": "专属奖励单", "cost": 3,
+                                       "status": "approved", "created_at": start})
+            db.pet_events.insert_many([
+                {"kid_id": kid_id, "transaction_id": txn, "event_type": "points_linked",
+                 "reason": title, "hp_before": 95, "hp_after": 100, "applied_hp_delta": 5,
+                 "created_at": start}
+                for kid_id, txn, title in [(child, transaction, "我的生命值联动"), (other, ObjectId(), "别人的生命值")]
+            ])
+        path = f"/parent/kid/{child}?tab=history"
+        date_filter = "&start=2026-12-13&end=2026-12-13"
+        headers = {"X-Questly-Partial": "main-v1"}
+
+        def html(url):
+            response = self.web.get(url, base_url=HOST, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            return response.json["mainHtml"]
+
+        first = html(path + "&records=applications&filter=approved" + date_filter)
+        self.assertIn("当日任务-30", first)
+        for hidden in ("当日任务-00", "昨日任务", "次日任务", "别人的任务", "专属奖励单"):
+            self.assertNotIn(hidden, first)
+        cursor = re.search(r"before=([a-f0-9]{24})", first)[1]
+        last = html(path + "&records=applications&filter=approved" + date_filter + f"&before={cursor}")
+        self.assertIn("当日任务-00", last)
+        self.assertIn(f"ref={claim}", last)
+        self.assertNotIn("当日任务-01", last)
+        self.assertIn("专属奖励单", html(path + "&records=redemptions"))
+        ledger = html(path + f"&ref={claim}" + date_filter)
+        self.assertIn("关联积分入账", ledger)
+        self.assertIn(f"ref={transaction}", ledger)
+        self.assertIn("开始日期不能晚于结束日期", html(path + "&start=2026-12-14&end=2026-12-13"))
+
+        self.post(self.web, "/switch", "/parent/family")
+        self.unlock(self.web, child, "4321")
+        child_page = html(f"/me/stuff?tab=history&records=pets&kid_id={other}&ref={transaction}")
+        self.assertIn("我的生命值联动", child_page)
+        self.assertIn("95 → 100", child_page)
+        self.assertNotIn("别人的生命值", child_page)
+        self.assertNotIn('id="history-child-picker"', child_page)
+
+
+    def test_modern_layout_keeps_parent_navigation_and_respects_the_family_allowlist(self):
+        self.app.config["PARTIAL_NAVIGATION"] = "all"
+        self.onboard(self.web, "modern-family")
+        family = self.create_family(self.web, "modern-family", "试点家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
+        self.assertNotIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
+
+        self.app.config["MODERN_UI_FAMILIES"] = {str(family["family_id"])}
+        for agent in ("Browser", "QuestlyHarmony"):
+            full = self.web.get("/parent/", base_url=HOST, headers={"User-Agent": agent})
+            html = full.get_data(as_text=True)
+            self.assertIn("modern-parent", html)
+            self.assertIn('class="preview-ui"', html)
+            self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
+            self.assertIn("family-layout.css", html)
+            self.assertIn('class="hero"', html)
+            self.assertIn("icons/preview/icon.svg", html)
+            self.assertIn('data-preview-key="wallet"', html)
+            scope = re.search(r'data-partial-scope="([^"]+)"', html)[1]
+            page = self.web.get("/parent/quests", base_url=HOST, headers={
+                "User-Agent": agent, "X-Questly-Partial": "main-v1",
+            })
+            self.assertEqual(page.json["scope"], scope)
+            self.assertEqual(page.json["nav"]["page"], "parent.quests")
+            self.assertEqual(page.json["nav"]["previewKey"], "tasks")
+            self.assertNotIn('id="preview-sidebar"', page.json["mainHtml"])
+            for path, endpoint, key, control in (
+                ("/parent/family", "parent.family", "family", 'data-preview-dialog="preview-kid-add"'),
+                ("/parent/settings", "parent.settings", "settings", 'data-open-sheet="release-sheet"'),
+            ):
+                self.assertIn(f'data-partial-link="{endpoint}"', html)
+                response = self.web.get(path, base_url=HOST, headers={
+                    "User-Agent": agent, "X-Questly-Partial": "main-v1",
+                })
+                payload = response.json
+                self.assertEqual(payload["scope"], scope)
+                self.assertEqual(payload["nav"]["page"], endpoint)
+                self.assertEqual(payload["nav"]["previewKey"], key)
+                self.assertIn(control, payload["mainHtml"])
+                self.assertNotIn('id="preview-sidebar"', payload["mainHtml"])
+                self.assertNotIn("data-partial-form", payload["mainHtml"])
+        self.app.config["MODERN_UI_FAMILIES"] = {str(ObjectId())}
+        self.assertNotIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
+
+    def test_reward_editor_rejects_a_stale_inventory_form(self):
+        self.onboard(self.web, "inventory-edit")
+        family = self.create_family(self.web, "inventory-edit", "库存家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            reward_id = db.rewards.insert_one({
+                "title": "礼物", "cost": 10, "active": True, "stock": 0,
+                "stock_mode": "fixed", "stock_generation": 1, "stock_revision": 0,
+            }).inserted_id
+        rewards_url = "/parent/rewards"
+        submit = f"{rewards_url}/{reward_id}"
+        page = self.get(self.web, rewards_url).get_data(as_text=True)
+        self.assertRegex(page, r'name="stock" min="0" max="9999" value="0"')
+        payload = {"stock_mode": "fixed", "stock": "3", "cost": "12", "stock_revision": "0"}
+        self.post(self.web, submit, rewards_url, **payload)
+        self.post(self.web, submit, rewards_url, **{**payload, "stock": "7"})
+        with self.app.app_context():
+            reward = db.rewards.find_one(reward_id)
+            self.assertEqual((reward["cost"], reward["stock"], reward["stock_generation"]), (12, 3, 2))
+
+    def test_manual_award_uses_signed_form_scope_and_deduplicates_submissions(self):
+        self.onboard(self.web, "award-scope")
+        family = self.create_family(self.web, "award-scope", "积分家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
+        html = self.get(self.web, "/parent/").get_data(as_text=True)
+        fields = {name: re.search(fr'name="{name}" value="([^"]+)"', html)[1]
+                  for name in ("_csrf", "member_scope", "idempotency_key", "kid_id")}
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"points_rules.max_manual_delta": 10}})
+        updated = self.get(self.web, "/parent/").get_data(as_text=True)
+        self.assertIn('name="amount" min="1" max="10"', updated)
+        self.assertNotIn('name="amount" value="25"', updated)
+        award = {**fields, "amount": "10", "reason": "阅读"}
+        for invalid in ("-5", "11", "3.5", "0"):
+            self.web.post("/parent/award", data={**award, "amount": invalid}, base_url=HOST)
+        with self.app.app_context():
+            self.assertEqual(db.transactions.count_documents({}), 0)
+        for data in ({**award, "member_scope": "outdated"}, award, award, {**award, "amount": "11"}):
+            self.web.post("/parent/award", data=data, base_url=HOST)
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            kid = db.users.find_one({"role": "kid"})
+            self.assertEqual(kid["points"], 10)
+            self.assertEqual(db.transactions.count_documents({"kid_id": kid["_id"]}), 1)
+            self.assertEqual(db.notifications.count_documents({
+                "user_id": kid["_id"], "event": "points_awarded",
+            }), 1)
+
+    def test_wallet_for_both_roles_without_analysis_and_with_analysis(self):
+        self.onboard(self.web, "wallet-scope")
+        owner = self.create_family(self.web, "wallet-scope", "积分账户家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.app.config.update(MODERN_UI_FAMILIES={str(owner["family_id"])},
+                               PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="all")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321", points="25")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小乙", pin="4322", points="150")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            child = db.users.find_one({"name": "小甲"})
+            other = db.users.find_one({"name": "小乙"})
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"points_rules.max_manual_delta": 3}})
+            db.transactions.update_one({"kid_id": child["_id"]}, {"$set": {"created_at": now() - timedelta(days=9)}})
+        path = f"/parent/kid/{child['_id']}"
+        html = self.get(self.web, path + "?days=30").get_data(as_text=True)
+        self.assertIn('data-wallet-earned>0<', html)
+        self.assertIn('data-wallet-net>+25<', html)
+        self.assertIn('name="amount" value="3" min="1" max="3"', html)
+        self.assertIn(f'/parent/kid/{other["_id"]}?days=30', html)
+        self.assertNotIn('class="card trend"', html)
+        fields = {name: re.search(fr'name="{name}" value="([^"]+)"', html)[1]
+                  for name in ("_csrf", "member_scope", "idempotency_key", "next")}
+        award = {**fields, "amount": "3", "reason": "阅读", "kid_id": str(child["_id"])}
+        response = self.web.post("/parent/award", data=award, base_url=HOST)
+        self.assertEqual(response.location, path + "?days=30")
+        headers = {"X-Questly-Partial": "main-v1"}
+        parent = self.web.get(path, base_url=HOST, headers=headers).json["mainHtml"]
+        self.assertIn("data-wallet-earned>3<", parent)
+        self.assertIn("data-wallet-net>+3<", parent)
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, child["_id"], "4321")
+        page = self.get(self.web, "/me/stuff?days=30&kid=" + str(other["_id"])).get_data(as_text=True)
+        self.assertIn("data-wallet-net>+28<", page)
+        self.assertNotIn('class="card trend"', page)
+        self.assertNotIn("初始积分", self.get(self.web, "/me/").get_data(as_text=True))
+        with self.app.app_context():
+            registry().families.update_one({"_id": owner["family_id"]}, {"$set": {"analysis_policy": "free"}})
+        partial = self.web.get("/me/stuff?days=30", base_url=HOST, headers=headers).json["mainHtml"]
+        self.assertIn("data-wallet-earned>3<", partial)
+        self.assertIn("data-wallet-net>+28<", partial)
+        self.assertEqual(partial.count('name="days"'), 1)
+        self.assertIn('class="card trend"', partial)
+        self.assertIn("期初积分", partial)
+
+    def test_two_sessions_share_task_approval_and_the_actual_pet_effect(self):
+        self.onboard(self.web, "two-session")
+        family = self.create_family(self.web, "two-session", "验收家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            kid = db.users.find_one({"role": "kid"})
+            db.users.update_one({"_id": kid["_id"]}, {"$set": {"points": 80}})
+            db.pets.update_one({"kid_id": kid["_id"]}, {"$set": {"hp": 95}})
+            quest = db.quests.insert_one({
+                "title": "阅读", "active": True, "repeat": "daily", "points": 10,
+            }).inserted_id
+        child = self.app.test_client()
+        self.post(child, "/login", "/login", identity="two-session", password=PASSWORD)
+        self.unlock(child, kid["_id"], "4321")
+        self.post(child, f"/me/quests/{quest}/done", "/me/", idempotency_key="task")
+        with self.app.app_context():
+            claim = db.quest_claims.find_one({"quest_id": quest})
+            self.assertEqual(db.users.find_one(kid["_id"])["points"], 80)
+
+        for _ in range(2):
+            self.post(self.web, f"/parent/approvals/quest/{claim['_id']}",
+                      "/parent/approvals", decision="approve")
+
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one(kid["_id"])["points"], 90)
+            self.assertEqual(db.pets.find_one({"kid_id": kid["_id"]})["hp"], 100)
+            self.assertEqual(db.transactions.count_documents({"source_id": claim["_id"]}), 1)
+            entry = db.transactions.find_one({"source_id": claim["_id"]})
+        receipt = self.get(child, "/me/").get_data(as_text=True)
+        self.assertIn(str(entry["_id"]), receipt)
+        self.assertIn("生命值变化 +5", receipt)
 
     def native_ticket(self, client, union_id, quick=False, **contacts):
         verifier = "verified_quick_identity" if quick else "verified_identity"
@@ -272,12 +1195,17 @@ class MultiFamilyTests(unittest.TestCase):
         self.post(self.web, "/switch", "/me/")
         self.assertEqual(self.unlock(self.web, parent["_id"], "3456").location, "/parent/")
         self.assertNotIn('name="username"', self.get(self.web, "/parent/account").get_data(as_text=True))
+        self.assertNotIn('id="family-invitations"', self.get(self.web, "/parent/family").get_data(as_text=True))
+        self.assertEqual(self.post(self.web, "/parent/family", "/parent/family", action="invite").status_code, 403)
+        self.assertEqual(self.post(self.web, f"/parent/family/kids/{child['_id']}", "/parent/family",
+                                   action="deactivate").status_code, 403)
         self.assertEqual(self.post(self.web, "/parent/account", "/parent/account",
                                    action="username", username="越权").status_code, 403)
         self.post(self.web, "/switch", "/parent/family")
         self.unlock(self.web, first["user_id"], "904321")
         update = f"/parent/family/parents/{parent['_id']}"
-        self.post(self.web, update, "/parent/family", action="pin", pin="54321")
+        self.assertIn("重置「家长甲」的 PIN", self.get(self.web, "/parent/account").get_data(as_text=True))
+        self.post(self.web, update, "/parent/account", action="pin", pin="54321")
         self.post(self.web, "/switch", "/parent/family")
         self.assertTrue(self.unlock(self.web, parent["_id"], "3456").location.startswith("/hi/"))
         self.assertEqual(self.unlock(self.web, parent["_id"], "54321").location, "/parent/")
@@ -287,81 +1215,118 @@ class MultiFamilyTests(unittest.TestCase):
         self.post(self.web, "/switch", "/parent/family")
         self.assertEqual(self.get(self.web, f"/hi/{parent['_id']}").status_code, 404)
 
-    def test_family_reports_follow_real_claim_refund_and_pet_events(self):
-        self.onboard(self.web, "report-owner")
-        family = self.create_family(self.web, "report-owner", "积分之家")
+    def test_identity_picker_and_pin_follow_the_signed_in_account(self):
+        self.onboard(self.web, "profile-choice")
+        page = self.get(self.web, "/who").get_data(as_text=True)
+        self.assertIn('action="/who/family"', page)
+        self.assertIn('action="/who/join"', page)
+        self.assertNotIn('href="/hi/', page)
+        owner = self.create_family(self.web, "profile-choice", "小家 & Friends")
+        path = f"/hi/{owner['user_id']}"
+        page = self.get(self.web, "/who").get_data(as_text=True)
+        self.assertIn("小家 &amp; Friends", page)
+        self.assertIn('href="' + path + '"', page)
+        self.assertNotIn('action="/who/family"', page)
+        self.assertNotIn('action="/who/join"', page)
+        self.assertIn('action="/logout"', page)
+        pin = self.get(self.web, path).get_data(as_text=True)
+        self.assertIn('href="/who"', pin)
+        self.assertIn('id="pin-dots"', pin)
+        self.assertNotIn("904321", pin)
+        self.assertEqual(self.unlock(self.web, owner["user_id"], "904321").location, "/parent/")
+        self.assertEqual(self.post(self.web, "/logout", "/who").location, "/login")
+        self.assertEqual(self.get(self.web, "/who").location, "/login")
+
+    def test_family_inactive_child_stays_manageable_but_old_sessions_stay_locked(self):
+        self.onboard(self.web, "kids-owner")
+        owner = self.create_family(self.web, "kids-owner", "测试家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        page = "/parent/family"
+        self.post(self.web, page + "/kids", page, name="小宇", pin="4321", points="25")
         with self.app.app_context():
-            registry().families.update_one({"_id": family["family_id"]},
-                                           {"$set": {"analysis_policy": "free"}})
-            db = family_db(family["family_id"])
-        self.unlock(self.web, family["user_id"], "904321")
-        self.post(self.web, "/parent/family/kids", "/parent/family", name="甲甲", pin="4321", points=80)
-        self.post(self.web, "/parent/family/kids", "/parent/family", name="乙乙", pin="6789", points=20)
-        kid = db.users.find_one({"name": "甲甲"})["_id"]
-        other = db.users.find_one({"name": "乙乙"})["_id"]
-        pet_page = f"/parent/kid/{kid}/pet"
-        self.post(self.web, pet_page, pet_page, action="adjust", delta=-5, reason="核对上限")
-        self.post(self.web, "/parent/quests", "/parent/quests", title="读故事", points=10,
-                  repeat="daily", assigned_to=str(kid))
-        self.post(self.web, "/parent/rewards", "/parent/rewards", title="野餐", cost=30,
-                  stock_mode="periodic", stock_period="weekly", stock_scope="family", stock_limit=1)
-        task = db.quests.find_one({"title": "读故事"})["_id"]
-        reward = db.rewards.find_one({"title": "野餐"})["_id"]
+            db = family_db(owner["family_id"])
+            kid = db.users.find_one({"role": "kid"})
+            uid = kid["_id"]
+            db.pets.update_one({"kid_id": uid}, {"$set": {"hp": 0, "name": "奶糖"}})
+        update = f"{page}/kids/{uid}"
+        other = self.app.test_client()
+        self.huawei(other, "kids-owner")
+        self.assertEqual(self.unlock(other, uid, "4321").location, "/me/")
+        self.assertEqual(self.post(other, update, "/me/", action="deactivate").location, "/me/")
+        self.app.config.update(MODERN_UI_FAMILIES={str(owner["family_id"])}, PARTIAL_NAVIGATION="all")
+        html = self.get(self.web, page).get_data(as_text=True)
+        self.assertIn("可用积分 25 · 奶糖的生命值 0", html)
+        self.assertIn('value="deactivate"', html)
+        self.assertIn(f'/parent/?kid={uid}', html)
+        self.assertNotIn('name="current_pin"', html)
+        self.assertNotIn("家庭信息", html)
+        for _ in range(2):
+            self.assertEqual(self.post(self.web, update, page, action="deactivate").location, page)
+        fragment = self.web.get(page, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json["mainHtml"]
+        self.assertIn("小宇（已停用）", fragment)
+        self.assertIn('value="restore"', fragment)
+        self.assertNotIn(f'/parent/?kid={uid}', fragment)
+        self.assertNotIn('value="deactivate"', fragment)
+        self.assertNotIn("小宇", self.get(self.web, "/parent/").get_data(as_text=True))
+        self.assertEqual(self.get(self.web, f"/parent/kid/{uid}").location, "/parent/")
+        self.assertEqual(self.get(self.web, f"/parent/kid/{uid}/pet").location, page)
+        self.assertNotEqual(self.get(other, "/me/").status_code, 200)
+        self.assertNotIn("小宇", self.get(other, "/who").get_data(as_text=True))
+        self.assertEqual(self.get(other, f"/hi/{uid}").status_code, 404)
+        self.app.config["MODERN_UI_FAMILIES"] = set()
+        classic = self.get(self.web, page).get_data(as_text=True)
+        self.assertIn("小宇（已停用）", classic)
+        self.assertIn('value="restore"', classic)
+        self.post(self.web, update, page, action="save", name="小宇同学")
+        for _ in range(2):
+            self.assertEqual(self.post(self.web, update, page, action="restore").location, page)
+        self.assertNotEqual(self.get(other, "/me/").status_code, 200)
+        self.assertEqual(self.unlock(other, uid, "4321").location, "/me/")
+        with self.app.app_context():
+            restored = db.users.find_one({"_id": uid})
+            self.assertEqual((restored["name"], restored["status"], restored["points"]), ("小宇同学", "active", 25))
+            self.assertEqual(restored["pin_hash"], kid["pin_hash"])
+            self.assertEqual(restored["auth_version"], kid.get("auth_version", 0) + 2)
+            self.assertEqual(db.pets.find_one({"kid_id": uid})["hp"], 0)
+            for action in ("kid.deactivated", "kid.restored"):
+                self.assertEqual(db.audit_logs.count_documents({"action": action, "target_id": str(uid)}), 1)
 
-        def check_wallet(points, hp):
-            self.assertEqual(db.users.find_one({"_id": kid})["points"], points)
-            self.assertEqual(db.pets.find_one({"kid_id": kid, "is_active": True})["hp"], hp)
-
-        def switch(page, member, pin):
-            self.post(self.web, "/switch", page)
-            self.unlock(self.web, member, pin)
-
-        switch("/parent/family", kid, "4321")
-        self.post(self.web, f"/me/quests/{task}/done", "/me/", submit_note="读完了",
-                  idempotency_key="read-once")
-        check_wallet(80, 95)
-        claim = db.quest_claims.find_one({"kid_id": kid})
-        switch("/me/", family["user_id"], "904321")
-        self.post(self.web, f"/parent/approvals/quest/{claim['_id']}", "/parent/approvals", decision="approve")
-        check_wallet(90, 100)
-        credit = db.transactions.find_one({"source_id": claim["_id"]})
-        self.assertEqual(credit["pet_effect"]["applied_hp_delta"], 5)
-        switch("/parent/family", kid, "4321")
-        self.assertEqual(self.get(self.web, f"/me/history?kid_id={other}").status_code, 403)
-        sibling = db.transactions.find_one({"kid_id": other})
-        self.assertNotIn("乙乙", self.get(self.web, f"/me/history?record={sibling['_id']}").get_data(as_text=True))
-        self.assertIn(str(credit["_id"]), self.get(self.web, "/me/history?tab=tasks").get_data(as_text=True))
-        self.post(self.web, f"/me/shop/{reward}/buy", "/me/shop", expected_cost=30, idempotency_key="picnic")
-        check_wallet(60, 100)
-        order = db.redemptions.find_one({"kid_id": kid})
-        switch("/me/", family["user_id"], "904321")
-        self.post(self.web, f"/parent/approvals/redemption/{order['_id']}", "/parent/approvals", decision="reject")
-        check_wallet(90, 100)
-        self.assertEqual(db.stock_usage.find_one({"reward_id": reward})["used"], 0)
-        for tab, phrase in (("accounts", "甲甲"), ("tasks", "读完了"), ("orders", "已退款"),
-                            ("pets", "核对上限"), ("ledger", "查看事件")):
-            response = self.get(self.web, f"/parent/data?tab={tab}&kid_id={kid}")
-            self.assertEqual(response.status_code, 200, tab)
-            self.assertIn(phrase, response.get_data(as_text=True))
-        result = self.post(self.web, "/parent/history/export", "/parent/data",
-                           format="json", tab="orders", kid_id=str(kid))
-        self.assertEqual(result.json[0]["奖励名称"], "已隐藏")
-        self.assertEqual(result.json[0]["状态"], "已退款")
-        self.assertEqual(result.json[0]["原库存周期"], order["stock_reservation"]["period"])
-        audit = self.get(self.web, "/parent/data?tab=audit").get_data(as_text=True)
-        self.assertIn("导出数据", audit)
-        self.assertNotIn("pin_hash", audit)
-        self.assertEqual(db.audit_logs.find_one({"action": "kid.created", "target_id": str(kid)})["actor_id"],
-                         family["user_id"])
-        edit = f"/parent/family/kids/{kid}"
-        self.post(self.web, edit, "/parent/family", action="delete")
-        self.assertEqual(db.users.find_one({"_id": kid})["status"], "inactive")
-        self.post(self.web, pet_page, pet_page, action="adjust", delta=-5, reason="停用时拒绝变更")
-        check_wallet(90, 100)
-        self.post(self.web, edit, "/parent/family", action="restore")
-        self.assertEqual(db.users.find_one({"_id": kid})["status"], "active")
-        check_wallet(90, 100)
-        self.assertIn("全部账户账实相符", self.get(self.web, "/membership/analysis").get_data(as_text=True))
+    def test_family_invitations_inline_and_parent_pin_on_account_only(self):
+        self.onboard(self.web, "invite-owner")
+        owner = self.create_family(self.web, "invite-owner", "邀请家庭")
+        uid = owner["user_id"]
+        self.unlock(self.web, uid, "904321")
+        self.app.config["MODERN_UI_FAMILIES"] = {str(owner["family_id"])}
+        page = "/parent/family"
+        account = "/parent/account"
+        update = f"{page}/parents/{uid}"
+        self.assertEqual(self.get(self.web, "/family/invitations").status_code, 404)
+        html = self.get(self.web, page).get_data(as_text=True)
+        self.assertLess(html.index('id="family-invitations"'), html.index('class="card family-parents"'))
+        self.assertIn('action="/family/leave"', html)
+        self.assertNotIn('name="current_pin"', html)
+        self.assertIn('href="/parent/account#parent-pin"', self.get(self.web, "/parent/settings").get_data(as_text=True))
+        profile = self.get(self.web, account).get_data(as_text=True).split('id="account-info"')[1].split("</section>")[0]
+        self.assertIn('id="parent-pin"', profile)
+        self.assertIn('name="current_pin"', profile)
+        self.assertIn(f'action="{update}"', profile)
+        issued = self.post(self.web, page, page, action="invite")
+        self.assertEqual(issued.cache_control.no_store, True)
+        code = re.search(r'<code>([^<]+)</code>', issued.get_data(as_text=True))[1]
+        pending = self.get(self.web, page).get_data(as_text=True)
+        self.assertNotIn(code, pending)
+        revoke = f"{page}/invites/{token_key(code)}/revoke"
+        self.assertIn(revoke, pending)
+        self.assertEqual(self.post(self.web, revoke, page).location, page + "#family-invitations")
+        self.assertNotIn(revoke, self.get(self.web, page).get_data(as_text=True))
+        with self.app.app_context():
+            self.assertEqual(registry().family_invitations.find_one({"_id": token_key(code)})["status"], "revoked")
+        self.assertEqual(self.post(self.web, "/family/leave", page).status_code, 403)
+        wrong = self.post(self.web, update, account, action="pin", current_pin="1111", pin="7654")
+        self.assertEqual(wrong.location, account + "#parent-pin")
+        valid = self.post(self.web, update, account, action="pin", current_pin="904321", pin="7654")
+        self.assertEqual(valid.location, "/who")
+        self.assertEqual(self.unlock(self.web, uid, "7654").location, "/parent/")
 
     def test_parent_navigation_scope_and_full_page_fallback(self):
         self.app.config["PARTIAL_NAVIGATION"] = "all"
@@ -398,17 +1363,216 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn("data-partial-scope", without_pilot.get_data(as_text=True))
         native = self.web.get(path, base_url=HOST, headers={**headers, "User-Agent": "QuestlyHarmony QuestlyHuaweiEmbed"})
         self.assertEqual(native.json["scope"], scope)
+        for route, endpoint in (("/parent/family", "parent.family"), ("/parent/settings", "parent.settings")):
+            web = self.web.get(route, base_url=HOST, headers=headers)
+            self.assertFalse(web.is_json)
+            self.assertNotIn("data-partial-scope", web.get_data(as_text=True))
+            native = self.web.get(route, base_url=HOST, headers={
+                **headers, "User-Agent": "QuestlyHarmony QuestlyHuaweiEmbed",
+            })
+            self.assertEqual(native.json["scope"], scope)
+            self.assertEqual(native.json["nav"]["page"], endpoint)
+            self.assertIn("X-Questly-Partial", native.vary)
+            self.assertEqual(native.headers["Cache-Control"], "no-store")
+        self.assertIn("settings-about.js", web.get_data(as_text=True))
         self.app.config["PARTIAL_NAVIGATION"] = "all"
-        self.assertFalse(self.web.get("/parent/family", base_url=HOST, headers=headers).is_json)
 
         self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
         with self.app.app_context():
             child = family_db(owner["family_id"]).users.find_one({"role": "kid"})
         self.post(self.web, "/switch", "/parent/family")
         self.unlock(self.web, child["_id"], "4321")
-        forbidden = self.web.get(path, base_url=HOST, headers=headers)
-        self.assertEqual((forbidden.status_code, forbidden.json["location"]), (403, "/me/"))
-        self.assertNotIn("mainHtml", forbidden.json)
+        for route in (path, "/parent/family", "/parent/settings"):
+            forbidden = self.web.get(route, base_url=HOST, headers=headers)
+            self.assertEqual((forbidden.status_code, forbidden.json["location"]), (403, "/me/"))
+            self.assertNotIn("mainHtml", forbidden.json)
+
+    def test_child_tasks_screen_keeps_steps_and_requests_in_scope(self):
+        self.app.config.update(KID_PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True)
+        self.onboard(self.web, "child-task-screen")
+        owner = self.create_family(self.web, "child-task-screen", "任务页家庭")
+        self.app.config["MODERN_UI_FAMILIES"] = {str(owner["family_id"])}
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="任务小甲", pin="4321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="任务小乙", pin="4322")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid = db.users.find_one({"name": "任务小甲"})
+            sibling = db.users.find_one({"name": "任务小乙"})
+            task = db.quests.insert_one({
+                "title": "每天阅读", "active": True, "repeat": "daily", "points": 10,
+                "assigned_to": [kid["_id"]], "subtasks": [{"id": "read", "text": "阅读一章"}],
+            }).inserted_id
+            db.quests.insert_one({"title": "每周整理", "active": True, "repeat": "weekly",
+                                  "points": 5, "times_per_period": 2})
+            db.quests.insert_one({"title": "仅小乙可见", "active": True, "points": 3,
+                                  "assigned_to": [sibling["_id"]]})
+
+        headers = {"X-Questly-Partial": "main-v1", "User-Agent": "QuestlyHarmony"}
+        self.assertEqual(self.web.get("/me/tasks", base_url=HOST, headers=headers).status_code, 403)
+        child = self.app.test_client()
+        self.post(child, "/login", "/login", identity="child-task-screen", password=PASSWORD)
+        self.unlock(child, kid["_id"], "4321")
+        path = "/me/tasks"
+
+        def page():
+            reply = child.get(f"{path}?kid_id={sibling['_id']}", base_url=HOST, headers=headers)
+            self.assertEqual(reply.status_code, 200)
+            return reply.json
+
+        first = page()
+        self.assertEqual(first["nav"]["page"], "kid.tasks")
+        self.assertEqual(first["nav"]["previewKey"], "tasks")
+        markup = first["mainHtml"]
+        for text in ("本期任务", "每天阅读", "每天一次", "每周 2 次", "还差 1 项步骤"):
+            self.assertIn(text, markup)
+        self.assertNotIn("仅小乙可见", markup)
+        full = self.get(child, path).get_data(as_text=True)
+        self.assertRegex(full, r'data-preview-key="tasks"\s+aria-current="page"')
+        csrf = re.search(r'name="_csrf" value="([^"]+)"', full)[1]
+
+        def submit(action, **data):
+            return child.post(action, base_url=HOST, data={"_csrf": csrf, "return_to": "tasks", **data},
+                              headers={"X-Questly-Partial": "form-v1", "X-Questly-Scope": first["scope"]})
+
+        done = f"/me/quests/{task}/done"
+        step = f"/me/quests/{task}/step/read"
+        self.assertEqual(submit(done, idempotency_key="child-task-screen").status_code, 422)
+        for _ in range(2):
+            self.assertEqual(submit(step, complete="1").status_code, 200)
+        complete = page()["mainHtml"]
+        self.assertIn('aria-pressed="true"', complete)
+        self.assertIn(f'form="quest-claim-{task}"', complete)
+        self.assertIn('name="submit_note"', complete)
+        self.assertEqual(submit(done, idempotency_key="child-task-screen", submit_note="字" * 241).status_code, 422)
+        submission_note = "阅读了第一章 <记录>"
+        for note in ("  " + submission_note + "\r\n补充说明  ", submission_note + "\n补充说明"):
+            result = submit(done, idempotency_key="child-task-screen", submit_note=note)
+            self.assertEqual((result.status_code, result.json["location"]), (200, path))
+        self.assertEqual(submit(done, idempotency_key="child-task-screen", submit_note="修改后的说明").status_code, 422)
+        pending = page()
+        self.assertIn("待审核", pending["mainHtml"])
+        self.assertEqual(pending["nav"]["points"], 0)
+        with self.app.app_context():
+            self.assertEqual(db.quest_claims.count_documents({"quest_id": task}), 1)
+            claim = db.quest_claims.find_one({"quest_id": task})
+            self.assertEqual(claim["submit_note"], submission_note + "\n补充说明")
+            self.assertEqual(claim["submitted_steps"], ["阅读一章"])
+            db.quests.update_one({"_id": task}, {"$set": {"subtasks": [{"id": "new", "text": "改版后的步骤"}]}})
+        parent_page = "/parent/approvals?show=all"
+        pending_html = self.get(self.web, parent_page).get_data(as_text=True)
+        self.assertIn("阅读了第一章 &lt;记录&gt;", pending_html)
+        self.assertIn("阅读一章", pending_html)
+        self.assertNotIn("改版后的步骤", pending_html)
+        approval_url = f"/parent/approvals/quest/{claim['_id']}"
+        self.post(self.web, approval_url, parent_page, decision="approve", review_note="字" * 241)
+        with self.app.app_context():
+            self.assertEqual(db.quest_claims.find_one({"_id": claim["_id"]})["status"], "pending")
+        self.post(self.web, approval_url, parent_page, decision="approve", review_note="  继续加油  ")
+        self.post(self.web, approval_url, parent_page, decision="reject", review_note="重复操作")
+        approved = page()
+        self.assertIn('class="tag good">已完成', approved["mainHtml"])
+        self.assertEqual(approved["nav"]["points"], 10)
+        with self.app.app_context():
+            self.assertEqual(db.quest_claims.find_one({"_id": claim["_id"]})["review_note"], "继续加油")
+            self.assertEqual(db.transactions.count_documents({"source_id": claim["_id"]}), 1)
+            weekly = db.quests.find_one({"title": "每周整理"})["_id"]
+        self.assertIn("继续加油", self.get(child, "/me/news").get_data(as_text=True))
+
+        weekly_url = f"/me/quests/{weekly}/done"
+        self.assertEqual(self.post(child, weekly_url, path, submit_note="我整理了书架").status_code, 302)
+        with self.app.app_context():
+            rejected = db.quest_claims.find_one({"quest_id": weekly})
+        self.post(self.web, f"/parent/approvals/quest/{rejected['_id']}", parent_page,
+                  decision="reject", review_note="请再整理桌面")
+        self.assertIn("请再整理桌面", self.get(child, "/me/news").get_data(as_text=True))
+        self.assertIn("请再整理桌面", self.get(child, "/me/stuff?tab=history&records=applications").get_data(as_text=True))
+        self.assertEqual(submit(weekly_url, idempotency_key="try-again").status_code, 200)
+        sibling_browser = self.app.test_client()
+        self.post(sibling_browser, "/login", "/login", identity="child-task-screen", password=PASSWORD)
+        self.unlock(sibling_browser, sibling["_id"], "4322")
+        self.assertNotIn("请再整理桌面", self.get(sibling_browser, "/me/stuff?tab=history&records=applications").get_data(as_text=True))
+        self.app.config["MODERN_UI_FAMILIES"] = set()
+        classic_history = self.get(child, "/me/stuff").get_data(as_text=True)
+        self.assertIn("请再整理桌面", classic_history)
+        self.assertIn("我整理了书架", classic_history)
+        classic = self.get(child, path)
+        self.assertIn('class="tabbar"', classic.get_data(as_text=True))
+        self.assertIn("每天阅读", classic.get_data(as_text=True))
+
+
+    def test_child_navigation_and_partial_forms(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="harmony", PARTIAL_FORMS=True)
+        self.onboard(self.web, "partial-form-owner")
+        owner = self.create_family(self.web, "partial-form-owner", "局部提交测试")
+        self.unlock(self.web, owner["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321", points="25")
+        self.post(self.web, "/parent/rewards", "/parent/rewards", title="测试奖励", cost="8",
+                  stock_mode="fixed", stock="1")
+        self.post(self.web, "/parent/quests", "/parent/quests", title="测试任务", points="4", times_per_period="2")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            child = db.users.find_one({"role": "kid"})
+            reward = db.rewards.find_one()
+            quest = db.quests.find_one()
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, child["_id"], "4321")
+
+        headers = {"X-Questly-Partial": "main-v1", "User-Agent": "QuestlyHarmony"}
+        self.assertFalse(self.web.get("/me/", base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).is_json)
+        for path in ("/me/", "/me/shop", "/me/stuff", "/me/pet"):
+            payload = self.web.get(path, base_url=HOST, headers=headers).json
+            self.assertEqual(payload["shell"], "kid")
+            self.assertEqual(payload["nav"]["points"], 25)
+            self.assertNotIn('class="tabbar"', payload["mainHtml"])
+        self.app.config["KID_PARTIAL_NAVIGATION"] = "all"
+        scope = payload["scope"]
+
+        def submit(action, path, scope, **data):
+            page = self.get(self.web, path).get_data(as_text=True)
+            csrf = re.search(r'name="_csrf" value="([^"]+)"', page)[1]
+            return self.web.post(action, base_url=HOST, data={"_csrf": csrf, **data},
+                headers={"X-Questly-Partial": "form-v1", "X-Questly-Scope": scope})
+
+        buy = f"/me/shop/{reward['_id']}/buy"
+        done = f"/me/quests/{quest['_id']}/done"
+        self.assertEqual(submit(buy, "/me/shop", "stale-scope", idempotency_key="buy-once").status_code, 409)
+        self.app.config["PARTIAL_FORMS"] = False
+        self.assertEqual(submit(buy, "/me/shop", scope, idempotency_key="buy-once").status_code, 409)
+        self.app.config["PARTIAL_FORMS"] = True
+        self.assertEqual(self.web.post(buy, base_url=HOST, headers={"X-Questly-Partial": "form-v1"}).status_code, 400)
+        for _ in range(2):
+            self.assertEqual(submit(done, "/me/", scope, idempotency_key="claim-once").status_code, 200)
+            result = submit(buy, "/me/shop", scope, idempotency_key="buy-once")
+            self.assertEqual((result.status_code, result.json["location"]), (200, "/me/shop"))
+        self.assertEqual(submit(buy, "/me/shop", scope, idempotency_key="out-of-stock").status_code, 422)
+        with self.app.app_context():
+            self.assertEqual(db.quest_claims.count_documents({}), 1)
+            self.assertEqual(db.redemptions.count_documents({}), 1)
+            self.assertEqual(db.notifications.count_documents({"user_id": owner["user_id"], "event": "approval_waiting"}), 2)
+            claim = db.quest_claims.find_one()
+            redemption = db.redemptions.find_one()
+        shop = self.web.get("/me/shop", base_url=HOST, headers=headers).json
+        self.assertEqual(shop["nav"]["points"], 17)
+        self.assertIn("等待家长审批", shop["mainHtml"])
+
+        self.post(self.web, "/switch", "/me/")
+        self.unlock(self.web, owner["user_id"], "904321")
+        approvals = self.web.get("/parent/approvals", base_url=HOST, headers=headers).json
+        self.assertEqual(approvals["nav"]["approvals"], 2)
+        actions = [
+            (f"/parent/approvals/quest/{claim['_id']}", "approve"),
+            (f"/parent/approvals/redemption/{redemption['_id']}", "reject"),
+        ]
+        for action, decision in actions:
+            self.assertEqual(submit(action, "/parent/approvals", approvals["scope"]).status_code, 422)
+            data = {"decision": decision, "next": "/parent/approvals"}
+            self.assertEqual(submit(action, "/parent/approvals", approvals["scope"], **data).status_code, 200)
+            self.assertEqual(submit(action, "/parent/approvals", approvals["scope"], **data).status_code, 422)
+        self.assertEqual(self.web.get("/parent/approvals", base_url=HOST, headers=headers).json["nav"]["approvals"], 0)
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one({"_id": child["_id"]})["points"], 29)
+            self.assertEqual(db.rewards.find_one({"_id": reward["_id"]})["stock"], 1)
 
     def test_existing_huawei_owner_sets_first_pin_with_account_password(self):
         with self.app.app_context():

@@ -15,14 +15,20 @@ from ..families import needs_account_setup, profile_ready, start_account, token_
 from ..identities import (consume_challenge, delivery_enabled, https_json, phone_account, save_verified_contact,
                           send_challenge, social_account, unlink_social, verified_recently)
 from ..models import now
+from .helpers import harmony_client
 from .auth import _rate_limited, account_destination, account_username, normalize_phone
 
 bp = Blueprint("identities", __name__)
 
 
-def wechat_enabled():
+def wechat_configured():
     return all(current_app.config.get(k) for k in ("PUBLIC_ORIGIN", "WECHAT_WEB_ID", "WECHAT_WEB_SECRET",
-                                                  "WECHAT_PLATFORM_NAMESPACE")) and feature_enabled("wechat_login")
+                                                   "WECHAT_PLATFORM_NAMESPACE"))
+
+
+def wechat_enabled():
+    # Website OAuth must not start or consume a callback in the app WebView.
+    return not harmony_client() and wechat_configured() and feature_enabled("wechat_login")
 
 
 def sms_enabled():
@@ -46,36 +52,74 @@ def _challenge_limits(kind, destination):
         abort(429)
 
 
+def _pending_sms():
+    challenge = session.get("sms_challenge")
+    if not challenge:
+        return None
+    row = registry().verification_challenges.find_one({
+        "_id": challenge, "kind": "sms", "purpose": "login", "account_id": None,
+        "browser": token_key(session.get("contact_browser", "")), "expires_at": {"$gt": now()},
+    }, {"destination": 1, "resend_after": 1})
+    if not row:
+        session.pop("sms_challenge", None)
+    return row
+
+
+def _verify_sms(challenge_id):
+    if _rate_limited(registry(), "sms-verify", challenge_id, limit=6, global_scope=True):
+        registry().verification_challenges.delete_one({"_id": challenge_id})
+        session.pop("sms_challenge", None)
+        raise ValueError("尝试次数过多，请重新获取验证码。")
+    code = request.form.get("code", "").strip()
+    if not re.fullmatch(r"[0-9]{6}", code):
+        raise ValueError("请输入六位数字验证码。")
+    proof = consume_challenge(challenge_id, code, "sms", "login")
+    if not proof:
+        raise ValueError("验证码错误或已过期。")
+    session.pop("sms_challenge", None)
+    account, created = phone_account(proof["destination"])
+    if not start_account(account, verified=True):
+        raise ValueError("该账号暂不可用。")
+    return redirect(url_for("parent.account") if created else account_destination(account))
+
+
 @bp.route("/auth/sms", methods=["GET", "POST"])
 def sms():
     if not sms_enabled():
         abort(404)
     if g.account:
         return redirect(account_destination(g.account))
+    if "contact_browser" not in session:
+        session["contact_browser"] = secrets.token_urlsafe(24)
+    pending = _pending_sms()
+    wait = 0
+    if pending and pending.get("resend_after"):
+        wait = max(0, int((pending["resend_after"] - now()).total_seconds() + 0.999))
     if request.method == "POST":
+        action = request.form.get("action", "send")
         try:
-            if request.form.get("action") == "verify":
-                challenge_id = session.get("sms_challenge", "")
-                if _rate_limited(registry(), "sms-verify", challenge_id, limit=6, global_scope=True):
-                    abort(429)
-                proof = consume_challenge(challenge_id, request.form.get("code", ""), "sms", "login")
-                if not proof:
-                    raise ValueError("验证码错误或已过期。")
-                account, created = phone_account(proof["destination"])
-                if not start_account(account, verified=True):
-                    raise ValueError("该账号暂不可用。")
-                if created:
-                    return redirect(url_for("parent.account"))
-                return redirect(account_destination(account))
-            phone = _contact_phone(request.form.get("phone", ""))
+            if action == "change":
+                if pending:
+                    registry().verification_challenges.delete_one({"_id": pending["_id"]})
+                session.pop("sms_challenge", None)
+                return redirect(url_for("identities.sms"))
+            if action in ("verify", "resend") and not pending:
+                raise ValueError("验证码已失效，请重新获取。")
+            if action == "verify":
+                return _verify_sms(pending["_id"])
+            if action not in ("send", "resend"):
+                abort(400)
+            phone = pending["destination"] if action == "resend" else _contact_phone(request.form.get("phone", ""))
             if not phone:
                 raise ValueError("请输入有效的手机号码。")
+            if wait and phone == pending["destination"]:
+                raise ValueError(f"请在 {wait} 秒后重新发送。")
             _challenge_limits("sms", phone)
             session["sms_challenge"] = send_challenge("sms", phone, "login")
         except ValueError as error:
             flash(str(error), "error")
         return redirect(url_for("identities.sms"))
-    return render_template("auth/sms.html", sent="sms_challenge" in session)
+    return render_template("auth/sms.html", last_four=pending["destination"][-4:] if pending else None, wait=wait)
 
 
 @bp.route("/account/identity", methods=["GET", "POST"])
@@ -106,6 +150,7 @@ def update_identity():
             proof = consume_challenge(challenge_id, request.form.get("code", ""), "sms", "profile")
             if not proof:
                 raise ValueError("验证码错误或已过期。")
+            session.pop("profile_phone", None)
             save_verified_contact("phone", proof["destination"])
             flash("手机号已验证。", "success")
         elif action in ("phone", "email"):
@@ -208,20 +253,32 @@ def wechat_callback():
     if not wechat_enabled():
         abort(404)
     bind_to = finish_oauth("wechat")["account_id"]
+    if not bind_to and g.account:
+        abort(400)
     try:
         code = request.args.get("code", "")
-        if not 1 <= len(code) <= 4096:
+        if not code:
+            flash("微信授权已取消，未更改账号。", "error")
+            return redirect(url_for("parent.account" if bind_to else "auth.parent_login"))
+        if len(code) > 4096:
             raise ValueError("Missing authorization")
         appid = current_app.config["WECHAT_WEB_ID"]
         token = https_json("https://api.weixin.qq.com/sns/oauth2/access_token?" + urlencode({
             "appid": appid, "secret": current_app.config["WECHAT_WEB_SECRET"],
             "code": code, "grant_type": "authorization_code",
         }))
-        if not isinstance(token, dict) or not token.get("access_token") or not isinstance(token.get("openid"), str) or not token["openid"]:
+        if (not isinstance(token, dict) or token.get("errcode")
+                or any(not isinstance(token.get(k), str) or not token[k].strip() for k in ("access_token", "openid"))
+                or len(token["openid"]) > 256):
             raise ValueError("Invalid WeChat identity")
         aliases = [(appid, "openid", token["openid"])]
-        if isinstance(token.get("unionid"), str) and token["unionid"]:
+        if token.get("unionid") not in (None, ""):
+            if not isinstance(token["unionid"], str) or not token["unionid"].strip() or len(token["unionid"]) > 256:
+                raise ValueError("Invalid WeChat union identity")
             aliases.append((current_app.config["WECHAT_PLATFORM_NAMESPACE"], "unionid", token["unionid"]))
+        elif not bind_to and not social_account("wechat", aliases, lookup_only=True):
+            flash("微信仅返回了本应用的身份。请先登录或注册 Questly，再到账号信息中关联微信。", "error")
+            return redirect(url_for("auth.parent_login"))
         account = social_account("wechat", aliases, bind_to=bind_to)
         if bind_to:
             flash("微信账号已关联。", "success")

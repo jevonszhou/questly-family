@@ -1,0 +1,64 @@
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% from 'partials/preview_icons.html' import icon %}
+{% from 'preview/components.html' import card_link with context %}
+{% block title %}{{ _('数据视图') }} · {{ family_name }}{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="head">
+    <h2>{{ _('结构化数据') }}</h2>
+    <a class="{{ 'preview-link primary small' if preview_ui else 'btn btn--primary' }}"
+       href="{{ url_for('billing.export_family_data') }}" download>{{ icon('download', 16) }}{{ _('导出全部数据') }}</a>
+  </div>
+  <div class="filters">
+    <form class="data-table-filter" method="get" action="{{ url_for('billing.data_view') }}" data-preview-get>
+      <select name="table" aria-label="{{ _('选择数据表') }}" data-preview-submit>
+        {% for key, (label, columns) in tables.items() %}
+          <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ _(label) }}</option>
+        {% endfor %}
+      </select>
+      {% if preview_ui %}<noscript><button class="outline small" type="submit">{{ _('查看') }}</button></noscript>
+      {% else %}<button class="btn btn--ghost btn--sm" type="submit">{{ _('查看') }}</button>{% endif %}
+    </form>
+    <span>{{ _('共 {0} 条').format(count) }}</span>
+    <a class="{{ 'preview-link outline small' if preview_ui else 'btn btn--ghost' }}"
+       href="{{ url_for('billing.export_table', key=selected, **column_args) }}" download>{{ _('导出当前表') }}</a>
+  </div>
+  <details class="data-columns">
+    <summary>{{ _('显示列') }}</summary>
+    <form class="formgrid" method="get" action="{{ url_for('billing.data_view') }}" data-preview-get>
+      <input type="hidden" name="table" value="{{ selected }}">
+      {% for field in tables[selected][1] %}
+        <label><input type="checkbox" name="column" value="{{ loop.index0 }}" {% if loop.index0 in indexes %}checked{% endif %}> {{ _(field) }}</label>
+      {% endfor %}
+      <button class="{{ 'outline small' if preview_ui else 'btn btn--ghost btn--sm' }}" type="submit">{{ _('应用列设置') }}</button>
+    </form>
+  </details>
+  <div class="table" tabindex="0" aria-label="{{ _(tables[selected][0]) }}">
+    <table>
+      <thead><tr>{% for column in columns %}<th scope="col">{{ _(column) }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>{% for cell in row %}<td>{{ '' if cell is none else cell }}</td>{% endfor %}</tr>
+        {% else %}
+          <tr><td colspan="{{ columns|length }}">{{ _('暂无数据') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}
+    <div class="filters">
+      {% if page > 1 %}{{ card_link(url_for('billing.data_view', table=selected, page=page-1, **column_args), 'billing.data_view', '上一页') }}{% endif %}
+      <span>{{ page }} / {{ pages }}</span>
+      {% if page < pages %}{{ card_link(url_for('billing.data_view', table=selected, page=page+1, **column_args), 'billing.data_view', '下一页') }}{% endif %}
+    </div>
+  {% endif %}
+</section>
+<section class="card preview-card-gap">
+  <div class="head">
+    <h2>{{ _('开发与自托管') }}</h2>
+    <a class="{{ 'preview-link outline small' if preview_ui else 'btn btn--ghost' }}"
+       href="{{ url_for('billing.self_hosted_release') }}" download>{{ _('下载当前版本') }}</a>
+  </div>
+  <a class="{{ 'preview-link link' if preview_ui else 'btn btn--ghost' }}" href="{{ url_for('billing.self_hosting') }}">{{ _('开发文档') }}</a>
+</section>
+{% endblock %}

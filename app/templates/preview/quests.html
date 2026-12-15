@@ -1,0 +1,27 @@
+{% from 'partials/preview_icons.html' import icon %}
+{% from 'preview/components.html' import task_row, empty with context %}
+{% include 'preview/selector.html' %}
+<section class="card">
+  <div class="head"><h2>{{ _('本期任务') }}</h2><button class="primary small" type="button" data-preview-dialog="preview-quest-new">{{ icon('plus', 17) }}{{ _('新建任务') }}</button></div>
+  {% for item in preview_tasks %}{{ task_row(item, loop.index0) }}{% else %}{{ empty('暂无任务') }}{% endfor %}
+</section>
+<section class="card">
+  <div class="head"><h2>{{ _('全部任务') }}</h2></div>
+  {% for q in quests %}
+    <div class="row"><span class="pic" style="background:{{ ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'][loop.index0 % 4] }}">{{ q.emoji }}</span>
+      <div class="grow"><b>{{ q.title }}</b><small>{{ {'daily':'每天','weekly':'每周','monthly':'每月','once':'一次'}.get(q.repeat, q.repeat) }} · {{ q.points }} {{ _('分') }}{% if not q.active %} · {{ _('已暂停') }}{% endif %}</small></div>
+      <div class="tools">
+        <button type="button" class="outline small" data-preview-dialog="preview-quest-{{ q._id }}">{{ _('编辑') }}</button>
+        <form method="post" action="{{ url_for('parent.update_quest', quest_id=q._id) }}">{{ csrf_field() }}<button class="outline small" type="submit" name="action" value="toggle">{{ _('暂停') if q.active else _('恢复') }}</button></form>
+      </div>
+    </div>
+    <dialog class="preview-dialog preview-editor" id="preview-quest-{{ q._id }}" aria-label="{{ _('编辑任务') }}">
+      <div class="head"><h2>{{ _('编辑任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+      {% include 'parent/_quest_update_form.html' %}
+    </dialog>
+  {% else %}{{ empty('还没有任务') }}{% endfor %}
+</section>
+<dialog class="preview-dialog preview-editor" id="preview-quest-new" aria-label="{{ _('新建任务') }}">
+  <div class="head"><h2>{{ _('新建任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+  {% include 'parent/_quest_create_form.html' %}
+</dialog>

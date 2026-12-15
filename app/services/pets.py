@@ -47,7 +47,7 @@ def apply_points_effect(db, kid, transaction, session):
     delta = int(transaction["delta"])
     kind = transaction.get("kind")
     pet = db.pets.find_one({"kid_id": kid["_id"], "is_active": True}, session=session)
-    if not pet or not rules.get("enabled") or kind not in rules.get("apply_kinds", []):
+    if kind == "opening_balance" or not pet or not rules.get("enabled") or kind not in rules.get("apply_kinds", []):
         transaction["pet_effect"] = {"applied": False, "requested_hp_delta": 0,
                                      "applied_hp_delta": 0}
         return transaction
@@ -101,12 +101,12 @@ def status_for(hp, rules):
     return _status(int(hp), rules.get("thresholds", DEFAULT_PET_RULES["thresholds"]))
 
 
-def active_pet(db, kid_id):
+def active_pet(db, kid_id, *, session=None):
     try:
         kid_oid = kid_id if isinstance(kid_id, ObjectId) else ObjectId(str(kid_id))
     except (InvalidId, TypeError):
         return None
-    return db.pets.find_one({"kid_id": kid_oid, "is_active": True})
+    return db.pets.find_one({"kid_id": kid_oid, "is_active": True}, session=session)
 
 
 def pet_history(db, kid_id, limit=50):
@@ -117,19 +117,19 @@ def pet_history(db, kid_id, limit=50):
     return list(db.pet_events.find({"kid_id": kid_oid}).sort("created_at", -1).limit(limit))
 
 
-def ensure_pet(db, kid, *, name=None, species="cat", actor=None):
+def ensure_pet(db, kid, *, name=None, species="cat", actor=None, session=None):
     """Create a starting pet only if the child has no active pet."""
-    existing = active_pet(db, kid["_id"])
+    existing = active_pet(db, kid["_id"], session=session)
     if existing:
         if existing.get("version") is None:
             db.pets.update_one(
                 {"_id": existing["_id"], "version": None},
-                {"$set": {"version": 1}},
+                {"$set": {"version": 1}}, session=session,
             )
             existing["version"] = 1
-        db.users.update_one({"_id": kid["_id"]}, {"$set": {"active_pet_id": existing["_id"]}})
+        db.users.update_one({"_id": kid["_id"]}, {"$set": {"active_pet_id": existing["_id"]}}, session=session)
         return existing
-    maximum = int((db.family_settings.find_one({"_id": "family"}) or {})
+    maximum = int((db.family_settings.find_one({"_id": "family"}, session=session) or {})
                   .get("pet_rules", {}).get("max_hp", 100))
     stamp = _now()
     pet = {
@@ -140,10 +140,10 @@ def ensure_pet(db, kid, *, name=None, species="cat", actor=None):
         "status": "healthy", "is_active": True, "adopted_at": stamp,
         "created_at": stamp, "updated_at": stamp, "version": 1,
     }
-    pet_id = db.pets.insert_one(pet).inserted_id
+    pet_id = db.pets.insert_one(pet, session=session).inserted_id
     db.users.update_one({"_id": kid["_id"], "role": "kid"},
-                        {"$set": {"active_pet_id": pet_id}})
-    return db.pets.find_one({"_id": pet_id})
+                        {"$set": {"active_pet_id": pet_id}}, session=session)
+    return db.pets.find_one({"_id": pet_id}, session=session)
 
 
 def adopt_pet(db, kid, name, species, actor):

@@ -1,31 +1,46 @@
 {% extends 'auth/_form_layout.html' %}
-{% block title %}登录 · Questly{% endblock %}
+{% from 'auth/_fields.html' import password with context %}
+{% from 'partials/preview_icons.html' import icon %}
+{% block title %}{{ _('登录') }} · Questly{% endblock %}
+{% block form_heading %}{{ _('欢迎回来') }}{% endblock %}
+{% block form_intro %}<p>{{ _('登录你的 Questly 账号') }}</p>{% endblock %}
 {% block auth_form %}
-    <form method="post" action="{{ url_for('auth.parent_login') }}" class="formgrid">
-      {{ csrf_field() }}
-      <label class="field field--full"><span>手机号、邮箱或账号名</span><input name="identity" required maxlength="320" autocomplete="username" autocapitalize="none"></label>
-      <label class="field field--full"><span>密码</span><input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
-      <div class="field--full login-actions">
-        <button type="submit" class="btn btn--primary">立即登录</button>
-      </div>
-    </form>
-    <span class="form-link">没有账号？<a href="{{ url_for('auth.register') }}" class="backlink">点击注册</a></span>
-    <div class="style-line">
-      <h3>快速登录</h3>
+  <form method="post" action="{{ url_for('auth.parent_login') }}" class="auth-form">
+    {{ csrf_field() }}
+    <label class="auth-field">
+      <span>{{ _('手机号、邮箱或账号名') }}</span>
+      <span class="auth-control">
+        {{ icon('user', 19) }}
+        <input name="identity" required maxlength="320" autocomplete="username" autocapitalize="none"
+               placeholder="{{ _('请输入账号') }}" value="{{ request.form.get('identity', '') }}">
+      </span>
+    </label>
+    {{ password('password', '密码', '请输入密码', recovery=true) }}
+    <button type="submit" class="btn btn--primary">{{ _('立即登录') }}</button>
+  </form>
+
+  {% set embedded = 'QuestlyHuaweiEmbed' in request.user_agent.string %}
+  {% set huawei_web = huawei_web_enabled and not harmony_client %}
+  {% set wechat_web = wechat_web_enabled and not harmony_client %}
+  {% if embedded or huawei_web or sms_enabled or wechat_web %}
+    <div class="auth-divider">{{ _('快速登录') }}</div>
+    <div class="auth-providers">
+      {% if embedded %}
+        <embed id="questly-huawei-login" type="native/questly-huawei-login"
+               aria-label="{{ _('使用华为账号登录') }}" style="display:block;width:100%;height:46px">
+      {% elif huawei_web %}
+        <form method="post" action="{{ url_for('cloud.web_start') }}">
+          {{ csrf_field() }}
+          <button type="submit" class="btn btn--ghost">{{ _('使用华为账号登录') }}</button>
+        </form>
+      {% endif %}
+      {% if sms_enabled %}<a class="btn btn--ghost" href="{{ url_for('identities.sms') }}">{{ _('手机短信登录或注册') }}</a>{% endif %}
+      {% if wechat_web %}
+        <form method="post" action="{{ url_for('identities.wechat_start') }}">
+          {{ csrf_field() }}<button class="btn btn--ghost">{{ _('使用微信登录') }}</button>
+        </form>
+      {% endif %}
     </div>
-    {% if 'QuestlyHuaweiEmbed' in request.user_agent.string %}
-    <embed id="questly-huawei-login" type="native/questly-huawei-login"
-          aria-label="华为账号一键登录" style="display:block;width:min(300px,100%);height:172px">
-    {% elif huawei_web_enabled and 'QuestlyHarmony' not in request.user_agent.string %}
-    <form method="post" action="{{ url_for('cloud.web_start') }}" class="huawei-login">
-      {{ csrf_field() }}
-      <button type="submit" class="btn btn--huawei"><i class="huawei-icon"></i>使用华为账号登录</button>
-    </form>
-    {% endif %}
-    {% if sms_enabled %}<a class="btn btn--ghost" href="{{ url_for('identities.sms') }}">手机短信登录或注册</a>{% endif %}
-    {% if wechat_web_enabled and not harmony_client %}
-    <form method="post" action="{{ url_for('identities.wechat_start') }}">
-      {{ csrf_field() }}<button class="btn btn--go">使用微信登录</button>
-    </form>
-    {% endif %}
+  {% endif %}
+  <p class="form-link">{{ _('没有账号？') }} <a href="{{ url_for('auth.register') }}">{{ _('点击注册') }}</a></p>
 {% endblock %}

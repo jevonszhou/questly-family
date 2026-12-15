@@ -56,6 +56,28 @@
     </fieldset>
     <button type="submit" class="btn btn--primary">{{ _('保存') }}</button>
   </form>
+  {% if family_owner %}
+  {% macro parent_pin_form(p) %}
+    <form method="post" class="formgrid" action="{{ url_for('parent.update_parent_access', user_id=p._id) }}">
+      {{ csrf_field() }}
+      {% if p._id == current_user._id %}
+      <label class="field field--grow"><span>{{ _('当前 PIN') }}</span><input name="current_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      {% endif %}
+      <label class="field field--grow"><span>{{ _('新 PIN') }}</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
+      <button class="btn btn--ghost" name="action" value="pin" type="submit">{{ _('更新 PIN') }}</button>
+    </form>
+  {% endmacro %}
+  <div class="section" id="parent-pin">
+    <h3>{{ _('家长 PIN') }}</h3>
+    {{ parent_pin_form(me) }}
+    {% for p in managed_parents %}
+    <details class="section">
+      <summary>{{ _('重置「{0}」的 PIN').format(p.name) }}</summary>
+      {{ parent_pin_form(p) }}
+    </details>
+    {% endfor %}
+  </div>
+  {% endif %}
   {% else %}
   <h1 class="card__title">{{ _('账号信息') }}</h1>
   {% endif %}

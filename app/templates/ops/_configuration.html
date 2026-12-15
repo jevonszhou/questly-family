@@ -1,0 +1,53 @@
+<section class="card">
+  <div class="head"><h2>功能开关</h2></div>
+  {% for key, title in features.items() %}
+  <div class="row">
+    <div class="grow"><b>{{ title }}</b>
+      {% if key == 'family_invites' %}<small>新邀请码有效期 {{ hours }} 小时</small>
+      {% elif key == 'family_analysis' %}<small>{{ '免费' if analysis_access == 'free' else '会员专享' }}</small>{% endif %}
+    </div>
+    {{ badge('已打开' if flags[key] else '已暂停') }}
+    {% call editor('policy-' ~ key, title, '设置') %}
+    <form method="post" class="ops-form" action="{{ url_for('ops.configuration') }}">
+      <input type="hidden" name="feature" value="{{ key }}">
+      <label>功能状态<select name="enabled"><option value="yes" {% if flags[key] %}selected{% endif %}>启用</option><option value="no" {% if not flags[key] %}selected{% endif %}>暂停</option></select></label>
+      {% if key == 'family_invites' %}
+      <label>有效期（小时）<input name="hours" type="number" min="1" max="{{ max_hours }}" required value="{{ hours }}"></label>
+      <small>可设为 1 至 {{ max_hours }} 小时。已签发的邀请码仍按原时间到期。</small>
+      {% elif key == 'family_analysis' %}
+      <label>默认访问权限<select name="access"><option value="membership" {% if analysis_access != 'free' %}selected{% endif %}>会员专享</option><option value="free" {% if analysis_access == 'free' %}selected{% endif %}>免费</option></select></label>
+      {% endif %}
+      {{ reason() }}<button class="primary">保存设置</button>
+    </form>
+    {% endcall %}
+  </div>
+  {% endfor %}
+</section>
+<section class="card">
+  <div class="head"><h2>服务渠道</h2></div>
+  <div class="table" tabindex="0" role="region" aria-label="服务渠道">
+    <table class="ops-channels"><thead><tr><th>服务</th><th>服务端配置</th><th>当前状态</th></tr></thead><tbody>
+      {% for name, ready, state in channels %}
+      <tr><th scope="row">{{ name }}</th><td>{{ '已配置' if ready else '未配置' }}</td><td>{{ badge(state) }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  <p class="ops-caption">按当前服务配置和功能开关判断，未向供应商发起验证。暂停新购不影响已有订单的处理。</p>
+</section>
+<section class="card">
+  {% set allowed = config.FAMILY_API_V1_FAMILIES %}
+  <div class="head">
+    <h2>家庭 API v1</h2>
+    {{ badge('已暂停' if not config.FAMILY_API_V1 else '已启用') }}
+  </div>
+  <p class="ops-caption">
+    {% if not config.FAMILY_API_V1 %}
+      {% if allowed is not none %}试点家庭名单为空或格式有误，接口已关闭。{% else %}接口已关闭，网页和鸿蒙应用可正常使用。{% endif %}
+    {% elif allowed is not none %}
+      仅对指定家庭开放，名单中共 {{ allowed|length }} 个家庭。
+    {% else %}
+      已对全部家庭开放，按成员身份和家庭权限提供数据。
+    {% endif %}
+    开放范围由服务器配置，与新版布局试点相互独立。
+  </p>
+</section>

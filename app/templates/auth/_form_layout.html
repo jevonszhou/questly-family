@@ -1,14 +1,31 @@
 {% extends 'base.html' %}
-{% block body_class %}gate{% endblock %}
+{% from 'auth/_fields.html' import symbol %}
+{% set auth_entry = true %}
+{% block body_class %}gate auth-entry{% endblock %}
 {% block chrome %}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css', v='2') }}">
+<script src="{{ url_for('static', filename='js/auth.js', v='1') }}" defer></script>
+{% endblock %}
+{% block gate_tools %}
+<header class="auth-bar">
+  <div class="auth-brand"><img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" width="38" height="38" alt="">Questly</div>
+  {% if not hide_language %}<div class="auth-language">{{ symbol('globe', 17) }}{{ super() }}</div>{% endif %}
+</header>
+{% endblock %}
 {% block content %}
-<div class="gate__wrap gate__wrap--narrow">
-  <div class="gate__logo">
-    <img class="brand__mark brand__mark--xl" src="{{ url_for('static', filename='icons/icon.svg') }}" width="76" height="76" alt="">
-    <h1 class="gate__title">{% block form_heading %}Questly{% endblock %}</h1>
+<section class="card card--form">
+  {% block auth_banner %}
+  <div class="auth-hero">
+    <h1>{% block form_heading %}{% endblock %}</h1>
+    {% block form_intro %}{% endblock %}
   </div>
-  <section class="card card--form">
+  {% endblock %}
+  <div class="auth-fields">
     {% block auth_form %}{% endblock %}
-  </section>
-</div>
+  </div>
+</section>
+{% block auth_footer %}
+<a class="auth-privacy" href="{{ url_for('public.privacy') }}">{{ symbol('shield', 16) }}{{ _('隐私政策') }}</a>
+{% endblock %}
 {% endblock %}

@@ -14,10 +14,12 @@ from flask import Blueprint, abort, current_app, flash, g, redirect, render_temp
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import check_password_hash
 
-from .. import billing
+from .. import billing, huawei
 from ..db import family_db, registry
-from ..families import OPEN_FAMILY, token_key
+from ..families import MAX_INVITE_HOURS, OPEN_FAMILY, invitation_hours, token_key
+from ..identities import delivery_enabled
 from ..models import now, oid
+from .identities import wechat_configured
 from .auth import _rate_limited, account_username, normalize_phone
 
 bp = Blueprint("ops", __name__, url_prefix="/ops")
@@ -105,7 +107,7 @@ def login():
             session["ops_grant"] = grant
             return redirect(url_for("ops.home"))
         flash("管理员认证失败。", "error")
-    return render_template("ops/login.html")
+    return render_template("ops/login.html", preview_ui=True, ops_ui=True)
 
 
 @bp.post("/logout")
@@ -146,35 +148,137 @@ def _overview(root):
     }, memberships
 
 
+# The same allowlist controls the menu and direct page requests.
+SECTIONS = {
+    "overview": ("运营概览", "home", ("admin", "support", "billing")),
+    "accounts": ("注册账号", "user", ("admin", "support")),
+    "families": ("家庭清单", "family", ("admin", "support", "billing")),
+    "invitations": ("家庭邀请", "swap", ("admin", "support")),
+    "membership": ("会员管理", "wallet", ("admin", "billing")),
+    "refunds": ("退款与对账", "tasks", ("admin", "billing")),
+    "audit": ("近期操作", "history", ("admin",)),
+    "configuration": ("功能配置", "settings", ("admin",)),
+}
+INVITE_STATES = {"open": "待使用", "used": "已使用", "expired": "已过期", "revoked": "已撤销"}
+
+
+def _channels(flags):
+    email = delivery_enabled("email") and bool(current_app.config["PUBLIC_ORIGIN"])
+    channels = [
+        ("注册邮件", email, "registration"),
+        ("短信登录", delivery_enabled("sms"), "sms_login"),
+        ("华为账号 · 网页", huawei.enabled("WEB"), None),
+        ("华为账号 · 鸿蒙", huawei.enabled("APP"), None),
+        ("华为一键登录 · 鸿蒙", huawei.enabled("APP"), "quick_permission"),
+        ("微信登录 · 网页", wechat_configured(), "wechat_login"),
+        ("微信支付 · 网页新购", billing.gateway().enabled(), "new_orders"),
+    ]
+    for label, ready, feature in channels:
+        if feature == "quick_permission":
+            state = "需真机验证权限" if ready else "未就绪"
+        elif feature and not flags[feature]:
+            state = "已暂停"
+        elif not ready:
+            state = "未就绪"
+        elif feature == "new_orders" and not billing.effective_prices():
+            state = "无在售方案"
+        else:
+            state = "已启用"
+        yield label, bool(ready), state
+
+
+def _invitations(root):
+    family = request.args.get("family", "").strip()
+    state = request.args.get("state", "")
+    if (family and not oid(family)) or (state and state not in INVITE_STATES):
+        abort(400)
+    at = now()
+    query = {"family_id": oid(family)} if family else {}
+    if state in ("open", "expired"):
+        query.update(status="open", expires_at={"$gt" if state == "open" else "$lte": at})
+    elif state:
+        query["status"] = state
+    rows = list(root.family_invitations.find(query, {
+        "_id": 0, "family_id": 1, "issued_at": 1, "expires_at": 1,
+        "parent_id": 1, "status": 1, "used_at": 1,
+    }).sort("issued_at", -1).limit(50))
+    for row in rows:
+        if row["status"] == "open" and row["expires_at"] <= at:
+            row["status"] = "expired"
+    return rows
+
+
 @bp.get("")
 @require_ops()
 def home():
     root = registry()
     role = g.ops["role"]
     search = request.args.get("q", "").strip().lower()[:254]
-    query = {("email" if "@" in search else "username"): search} if search else {}
-    overview, membership_ends = _overview(root)
-    families = list(root.families.aggregate([{"$sort": {"created_at": -1}}, {"$limit": 50},
-        {"$lookup": {"from": "memberships", "localField": "_id", "foreignField": "family_id", "as": "members"}}]))
-    family_labels = {}
-    shown_memberships = sorted(membership_ends.items(), key=lambda item: item[1])[:50] if role in ("admin", "billing") else []
-    for family_id in {row["_id"] for row in families} | {family_id for family_id, _ in shown_memberships}:
+    section = request.args.get("section", "accounts" if search else "overview")
+    items = [{"key": key, "text": title, "icon": icon,
+              "url": url_for("ops.home", section=key) if key != "overview" else url_for("ops.home")}
+             for key, (title, icon, roles) in SECTIONS.items() if role in roles]
+    if section not in {item["key"] for item in items}:
+        abort(403)
+    # Operations use the pricing timezone, independent of any signed-in family.
+    g.timezone = ZoneInfo(current_app.config["TIMEZONE"])
+    day = now().astimezone(g.timezone)
+    data = dict(role=role, section=section, menu=items, preview_ui=True, ops_ui=True,
+                heading=SECTIONS[section][0], amount=billing.amount_text, mask=_mask,
+                day=f"{day.year}年{day.month}月{day.day}日 星期{'一二三四五六日'[day.weekday()]}")
+    ids = set()
+    if section in ("overview", "families"):
+        limit = 5 if section == "overview" else 50
+        match = {}
+        if section == "families" and search:
+            match["_id"] = oid(search)
+        families = list(root.families.aggregate([
+            {"$match": match}, {"$sort": {"created_at": -1}}, {"$limit": limit},
+            {"$lookup": {"from": "memberships", "localField": "_id", "foreignField": "family_id", "as": "members"}},
+        ]))
+        ids = {row["_id"] for row in families}
+        data["families"] = families
+        if section == "overview":
+            data["overview"], data["membership_ends"] = _overview(root)
+        else:
+            data["membership_ends"] = billing.entitlement_ends(root, [f["_id"] for f in families
+                if f.get("status") not in ("archived", "frozen")])
+    if section == "accounts":
+        query = {("email" if "@" in search else "username"): search} if search else {}
+        data["users"] = root.accounts.find(query, {"username": 1, "email": 1, "phone": 1, "status": 1,
+            "email_activation_pending": 1, "created_at": 1}).sort("created_at", -1).limit(50)
+    if section == "invitations":
+        rows = _invitations(root)
+        data.update(invites=rows, invite_states=INVITE_STATES)
+        ids = {row["family_id"] for row in rows}
+    if section == "membership":
+        ends = billing.entitlement_ends(root, root.families.distinct("_id", OPEN_FAMILY))
+        rows = sorted(ends.items(), key=lambda item: item[1])[:50]
+        data.update(membership_rows=rows, prices=billing.price_history())
+        ids = {family_id for family_id, _ in rows}
+    if section == "refunds":
+        reference = request.args.get("q", "").strip()
+        data.update(refunds=root.refunds.find({"order_id": reference} if reference else {}).sort("created_at", -1).limit(30),
+                    payment_review=root.payment_review.find({"reference": reference} if reference else {}).sort("updated_at", -1).limit(30))
+    if section in ("overview", "audit") and role == "admin":
+        data["audit_logs"] = root.ops_audit_logs.find({}).sort("created_at", -1).limit(5 if section == "overview" else 30)
+    if section == "configuration":
+        policies = {row["_id"]: row for row in root.feature_policies.find({"_id": {"$in": list(FEATURES)}})}
+        flags = {name: policies.get(name, {}).get("enabled", True) for name in FEATURES}
+        data.update(features=FEATURES, flags=flags, channels=_channels(flags),
+                    analysis_access=policies.get("family_analysis", {}).get("access", "membership"),
+                    hours=invitation_hours(policies.get("family_invites")), max_hours=MAX_INVITE_HOURS)
+    labels = {}
+    for family_id in ids:
         settings = family_db(family_id).family_settings.find_one({"_id": "family"}, {"family_name": 1})
-        family_labels[family_id] = (settings or {}).get("family_name") or str(family_id)
-    return render_template("ops/home.html", role=role, features=FEATURES,
-        overview=overview, membership_rows=shown_memberships, membership_ends=membership_ends,
-        family_labels=family_labels, families=families,
-        flags={row["_id"]: row.get("enabled", True) for row in root.feature_policies.find({})},
-        analysis_access=(root.feature_policies.find_one({"_id": "family_analysis"}) or {}).get("access", "membership"),
-        users=root.accounts.find(query, {"username": 1, "email": 1, "phone": 1, "status": 1,
-                                         "email_activation_pending": 1}).limit(50)
-            if role in ("admin", "support") else [],
-        prices=root.membership_prices.find({}).sort("effective_at", -1).limit(30) if role in ("admin", "billing") else [],
-        refunds=root.refunds.find({}).sort("created_at", -1).limit(30) if role in ("admin", "billing") else [],
-        payment_review=root.payment_review.find({}).sort("updated_at", -1).limit(30)
-            if role in ("admin", "billing") else [],
-        audit_logs=root.ops_audit_logs.find({}).sort("created_at", -1).limit(30) if role == "admin" else [],
-        amount=billing.amount_text, mask=_mask)
+        labels[family_id] = (settings or {}).get("family_name") or "未命名家庭"
+    return render_template("ops/home.html", family_labels=labels, **data)
+
+
+def _back(section):
+    if request.form.get("section") == section:
+        return redirect(url_for("ops.home", section=section))
+    return redirect(url_for("ops.home"))
 
 
 def _reason():
@@ -198,9 +302,24 @@ def configuration():
         if access not in ("membership", "free"):
             abort(400)
         fields["access"] = access
-    registry().feature_policies.update_one({"_id": name}, {"$set": fields}, upsert=True)
-    audit(f"feature:{state}", name, reason)
-    return redirect(url_for("ops.home"))
+    if "hours" in request.form:
+        hours = request.form["hours"]
+        if name != "family_invites" or not re.fullmatch(r"[0-9]{1,3}", hours) or not 1 <= int(hours) <= MAX_INVITE_HOURS:
+            abort(400)
+        fields["hours"] = int(hours)
+    root = registry()
+
+    def apply_policy(transaction):
+        root.feature_policies.update_one({"_id": name}, {"$set": fields}, upsert=True, session=transaction)
+        action = f"feature:{state}"
+        if "hours" in fields:
+            action += f":{fields['hours']}h"
+        audit(action, name, reason, transaction=transaction)
+
+    with root.client.start_session() as handle:
+        handle.with_transaction(apply_policy)
+    flash("功能配置已保存。", "success")
+    return _back("configuration")
 
 
 @bp.post("/accounts/<account_id>")
@@ -242,13 +361,13 @@ def account_update(account_id):
             flash("用户名或手机号已被使用。" if isinstance(error, DuplicateKeyError) else str(error), "error")
         else:
             flash("账号资料已保存。", "success")
-        return redirect(url_for("ops.home"))
+        return _back("accounts")
     if action != "sessions":
         update["$set"] = {"status": "disabled" if action == "disable" else "active"}
     if not root.accounts.update_one({"_id": target}, update).matched_count:
         abort(404)
     audit(f"account:{action}", target, reason)
-    return redirect(url_for("ops.home"))
+    return _back("accounts")
 
 
 @bp.post("/families/<family_id>")
@@ -264,8 +383,8 @@ def family_update(family_id):
     if not family:
         abort(404)
     if state == "active" and family.get("archived_by_account_id"):
-        flash("此家庭已由最后一位家长解绑并归档，保留为历史记录。", "error")
-        return redirect(url_for("ops.home"))
+        flash("请由最后归档的家长在选择身份页验证账号密码和原家长 PIN 后恢复家庭。", "error")
+        return _back("families")
     if not root.families.update_one({"_id": target, "archived_by_account_id": {"$exists": bool(family.get("archived_by_account_id"))}},
                                     {"$set": {"status": state}}).matched_count:
         abort(409)
@@ -273,7 +392,7 @@ def family_update(family_id):
         root.account_sessions.update_many({"family_id": target}, {"$unset": {"family_id": "", "uid": "", "auth_version": ""}})
         root.family_invitations.update_many({"family_id": target, "status": "open"}, {"$set": {"status": "revoked"}})
     audit(f"family:{state}", target, reason)
-    return redirect(url_for("ops.home"))
+    return _back("families")
 
 
 @bp.post("/families/<family_id>/analysis")
@@ -287,7 +406,7 @@ def family_analysis(family_id):
     if not registry().families.update_one({"_id": target}, {"$set": {"analysis_policy": mode}}).matched_count:
         abort(404)
     audit(f"analysis:{mode}", target, reason)
-    return redirect(url_for("ops.home"))
+    return _back("families")
 
 
 @bp.post("/entitlements/<family_id>")
@@ -314,13 +433,15 @@ def grant(family_id):
     else:
         abort(400)
     audit(f"entitlement:{action}", target, reason)
-    return redirect(url_for("ops.home"))
+    return _back("families")
 
 
 @bp.post("/prices")
 @require_ops("admin", "billing")
 def price_create():
     reason = _reason()
+    if request.form.get("active") not in ("yes", "no"):
+        abort(400)
     plan = request.form.get("plan", "").strip().lower()
     name = request.form.get("name", "").strip()
     try:
@@ -335,7 +456,7 @@ def price_create():
         "amount": amount, "currency": "CNY", "online": True, "active": request.form.get("active") == "yes",
         "created_at": now(), "effective_at": effective_at})
     audit("price:version", result.inserted_id, reason)
-    return redirect(url_for("ops.home"))
+    return _back("membership")
 
 
 @bp.post("/refunds/<refund_id>")
@@ -349,14 +470,15 @@ def refund_process(refund_id):
     if not billing.gateway().enabled():
         abort(503)
     order = root.payment_orders.find_one({"_id": refund["order_id"], "status": "paid"})
-    if not order:
+    if (not order or order.get("refunded_at") or order["amount"] != refund["amount"]
+            or order["currency"] != refund["currency"]):
         abort(409)
 
     def approve(transaction):
         requested = root.refunds.update_one({"_id": refund_id, "status": "requested"},
                                             {"$set": {"status": "processing", "updated_at": now()}},
                                             session=transaction)
-        audit("refund:submit", refund_id, reason, transaction=transaction)
+        audit("refund:submit" if requested.modified_count else "refund:reconcile", refund_id, reason, transaction=transaction)
         return bool(requested.modified_count)
 
     with root.client.start_session() as handle:
@@ -367,5 +489,37 @@ def refund_process(refund_id):
         else:
             billing.sync_refund(order, refund)
     except (OSError, ValueError, KeyError):
+        billing.review_transaction("refund", refund_id, "退款请求结果待确认，请核对原退款单。")
         flash("退款结果待确认，请通过原退款单查询或稍后重试。", "error")
-    return redirect(url_for("ops.home"))
+    return _back("refunds")
+
+
+@bp.post("/review/<kind>/<reference>")
+@require_ops("admin", "billing")
+def payment_recheck(kind, reference):
+    reason = _reason()
+    root = registry()
+    issue = root.payment_review.find_one({"kind": kind, "reference": reference})
+    if kind not in ("order", "refund") or not issue:
+        abort(404)
+    if not billing.gateway().enabled():
+        abort(503)
+    audit("recheck:" + kind, reference, reason)
+    try:
+        if kind == "refund":
+            refund = root.refunds.find_one({"_id": reference})
+            order = root.payment_orders.find_one({"_id": refund["order_id"]}) if refund else None
+            if not order or billing.sync_refund(order, refund, retry_missing=False) != "succeeded":
+                raise ValueError("Refund not resolved")
+        else:
+            order = root.payment_orders.find_one({"_id": reference})
+            if not order or order["status"] == "closed":
+                raise ValueError("Order requires manual investigation")
+            billing.sync_order(order)
+            if root.payment_orders.find_one({"_id": reference, "status": "pending"}):
+                raise ValueError("Order not resolved")
+            root.payment_review.delete_one({"_id": issue["_id"], "updated_at": issue["updated_at"]})
+        flash("已根据渠道结果更新交易。", "success")
+    except (OSError, ValueError, KeyError):
+        flash("交易尚未确认，请保留记录并核对渠道账单。", "error")
+    return _back("refunds")

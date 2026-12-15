@@ -1,0 +1,20 @@
+<label class="auth-field">
+  <span>{{ _('邮箱账号') }}</span>
+  <span class="auth-control">
+    {{ symbol('mail') }}
+    <input name="email" type="email" required maxlength="254" autocomplete="email" autocapitalize="none"
+           placeholder="{{ _('请输入邮箱地址') }}" value="{{ request.form.get('email', '') }}">
+  </span>
+</label>
+<div class="auth-field">
+  <label for="registration-code">{{ _('邮箱验证码') }}</label>
+  <div class="auth-control">
+    {{ symbol('shield') }}
+    <input name="code" id="registration-code" inputmode="numeric" required maxlength="6" pattern="[0-9]{6}"
+           placeholder="{{ _('6 位验证码') }}" autocomplete="one-time-code" aria-describedby="code-status">
+    <button class="auth-code" type="submit" name="action" value="send-code" formnovalidate {% if not email_available %}disabled{% endif %}>{{ _('获取验证码') }}</button>
+  </div>
+  <p class="registration__status" id="code-status" role="status" data-registration-status
+     data-sending="{{ _('正在发送验证码…') }}" data-limited="{{ _('请求过于频繁，请稍后再试。') }}"
+     data-failed="{{ _('验证码发送失败，请稍后重试。') }}"></p>
+</div>

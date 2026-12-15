@@ -1,0 +1,152 @@
+/* Profile selection, PIN entry and family onboarding share the sign-in shell. */
+.family-gate .auth-hero { aspect-ratio: auto; min-height: clamp(125px, 30vw, 154px); }
+.family-gate .auth-hero h1, .family-pin-header h1, .family-gate .auth-form {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+.family-gate .auth-hero h1:lang(en) { font-size: 1.55rem; }
+.family-long-title .auth-hero {
+  padding-right: var(--inset);
+  background: linear-gradient(110deg, #daf9ec, #f1fbed);
+}
+.family-gate.family-long-title .auth-hero h1 { font-size: 1.3125rem; line-height: 1.4; }
+.family-list { margin-block: -12px; }
+.family-gate .family-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 14px 0;
+  list-style: none;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  cursor: pointer;
+  transition: color .15s;
+}
+.family-gate .family-list > * + * { border-top: 1px solid #ebeff2; }
+.family-row::-webkit-details-marker { display: none; }
+.family-row > svg { flex: none; color: #8291a1; }
+.family-gate .family-row:is(:hover, :focus-visible),
+.family-list details[open] > summary { color: var(--green); }
+.family-row:focus-visible { outline: 3px solid #90e3c5; outline-offset: 2px; }
+.family-list details[open] > summary > svg, .family-back svg { transform: rotate(180deg); }
+.family-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 650; font-size: 1.0625rem; }
+.family-face, .family-glyph {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  background: var(--mint);
+  border-radius: 50%;
+  overflow: hidden;
+  line-height: 1;
+  font-size: 30px;
+}
+.family-face .portrait { display: grid; place-items: center; width: 100%; height: 100%; }
+.is-kid .family-face { background: #fff1d4; }
+.is-kid:nth-child(odd) .family-face { background: #e6f4ff; }
+.family-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--mint);
+  color: #097457;
+}
+.is-kid .family-role { background: #fff4dc; color: #945509; }
+.family-logout, .family-back { margin: 0 auto auto; }
+.family-action {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  min-height: 44px;
+  background: transparent;
+  color: var(--ink-2);
+  border: 0;
+  border-radius: 10px;
+  font: 500 .9375rem/1.5 var(--font-body);
+  cursor: pointer;
+}
+.family-action:hover { color: var(--green); background: var(--mint); }
+
+.family-glyph { width: 42px; height: 42px; border-radius: 13px; color: var(--green); }
+.family-list details:nth-of-type(2) .family-glyph { color: #386eab; background: #e8f3ff; }
+#restore-family .family-glyph { color: #945509; background: #fff4dc; }
+.family-list details > :not(summary) { padding-block: 4px 18px; }
+.family-note, .family-confirm, .family-archives { color: var(--ink-2); font-size: .9375rem; }
+.family-note { line-height: 1.65; }
+.family-list > .family-note { padding-block: 12px; }
+.family-archives { border: 0; padding: 0; margin: 0; min-width: 0; }
+.family-archives legend { color: var(--ink); font-weight: 600; }
+.family-archives label, .family-confirm { display: flex; gap: 10px; cursor: pointer; }
+.family-archives label { margin-top: 8px; padding: 10px; background: var(--bg); border-radius: 10px; }
+.family-archives input, .family-confirm input {
+  accent-color: var(--green);
+  margin: 3px 0 0;
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.family-pin-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px var(--inset) 0;
+  background: linear-gradient(#def9ee, white);
+  border-radius: 19px 19px 0 0;
+  text-align: center;
+  gap: 5px;
+}
+.family-pin-header .family-face {
+  width: 68px;
+  height: 68px;
+  font-size: 42px;
+  margin-bottom: 6px;
+  background: white;
+  box-shadow: 0 4px 16px #1261470e;
+}
+.family-pin-header h1 { font-size: 1.5rem; text-wrap: balance; word-break: break-all; }
+.family-pin-header p { font-size: .9375rem; color: var(--ink-2); }
+.family-gate .pinpad { width: 100%; gap: 24px; }
+.family-gate .pinpad__dots span { width: 14px; height: 14px; background: #e4eaf0; border: 0; }
+.family-gate .pinpad__dots span.is-on { background: var(--green); transform: none; }
+.family-gate .key {
+  padding: 0;
+  min-height: clamp(46px, 7svh, 60px);
+  border-radius: 11px;
+  background: var(--bg);
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.family-gate .key--soft { color: var(--ink-2); }
+.family-gate .key--go { color: white; background: var(--green); font-size: 1rem; }
+.family-gate .key:active { transform: scale(.97); }
+.family-gate .key:not(.key--go):is(:hover, :active) { background: var(--mint); }
+.family-gate .key--go:is(:hover, :active) { background: #057653; }
+@media (max-width: 360px) {
+  .family-gate .family-row { gap: 8px; }
+  .family-row .family-face { width: 42px; height: 42px; font-size: 26px; }
+  .family-role { padding-inline: 7px; }
+}
+@media (max-height: 680px) {
+  .family-pin-header { padding-top: 14px; }
+  .family-pin-header .family-face { width: 52px; height: 52px; font-size: 32px; }
+  .family-gate .pinpad { gap: 16px; }
+  .family-gate .pinpad__keys { gap: 8px; }
+}

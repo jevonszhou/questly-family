@@ -1,0 +1,37 @@
+<section class="card family-invitations" id="family-invitations">
+  <div class="head">
+    <h2 class="{{ '' if preview_ui else 'card__title' }}">{{ _('家庭邀请与解绑') }}</h2>
+    {% if can_invite %}
+    <form method="post" action="{{ url_for('parent.family', _anchor='family-invitations') }}">
+      {{ csrf_field() }}
+      <button type="submit" name="action" value="invite" class="{{ 'primary small' if preview_ui else 'btn btn--primary btn--sm' }}">{{ _('生成一次性邀请码') }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if can_invite %}
+  <p>{{ _('邀请码 {0} 小时内有效，仅可使用一次。请只分享给要加入家庭的家长。').format(invite_hours) }}</p>
+  {% else %}<p>{{ _('家庭邀请暂时停用。') }}</p>{% endif %}
+  {% if code %}
+  <div class="family-code" role="status">
+    {% if claim_name %}<b>{{ _('关联「{0}」的原家长身份').format(claim_name) }}</b>
+    <p>{{ _('请家长使用自己的账号登录，在「加入家庭」输入此码，并验证原家长 PIN。') }}</p>{% endif %}
+    {{ _('请现在复制邀请码，离开页面后将不再显示。') }}
+    <code>{{ code }}</code>
+  </div>
+  {% endif %}
+  {% for invite in pending %}
+  <form method="post" class="family-invite-row" action="{{ url_for('parent.revoke_invitation', invite_id=invite._id) }}">
+    {{ csrf_field() }}
+    <span>{% if invite.parent_id %}{{ _('关联「{0}」的原家长身份').format(managed_names.get(invite.parent_id, _('家长'))) }} · {% endif %}{{ _('{0} 签发，{1} 到期').format(invite.issued_at|datetime, invite.expires_at|datetime) }}</span>
+    <button type="submit" class="{{ 'outline small' if preview_ui else 'btn btn--ghost btn--sm' }}">{{ _('撤销') }}</button>
+  </form>
+  {% endfor %}
+  <details class="family-exit">
+    <summary>{{ _('解绑家庭') }}</summary>
+    <form method="post" action="{{ url_for('public.leave') }}" class="family-leave">
+      {{ csrf_field() }}
+      <label><input type="checkbox" name="confirm" value="yes" required><span>{{ _('我确认解绑并失去家庭访问权限。如果我是最后一位家长，家庭将归档并保留历史数据。日后自助恢复需要本人的账号密码和原家长 PIN。') }}</span></label>
+      <button type="submit" class="{{ 'outline small red' if preview_ui else 'btn btn--danger btn--sm' }}">{{ _('确认解绑') }}</button>
+    </form>
+  </details>
+</section>

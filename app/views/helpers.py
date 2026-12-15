@@ -2,9 +2,14 @@
 
 from functools import wraps
 
-from flask import flash, g, url_for
+from flask import flash, g, request, url_for
 
 from .partial import access_redirect
+
+
+def harmony_client():
+    """Select the embedded client UI. Account and feature checks remain independent."""
+    return "QuestlyHarmony" in request.user_agent.string
 
 
 def parent_required(view):

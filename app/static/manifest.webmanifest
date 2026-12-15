@@ -1,14 +1,14 @@
 {
-  "id": "/",
-  "name": "Questly 家庭积分",
+  "name": "Questly家庭",
   "short_name": "Questly",
   "description": "完成任务、赚取积分，照顾你的宠物伙伴。",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "lang": "zh-CN",
-  "background_color": "#f4f8f8",
-  "theme_color": "#08765d",
+  "orientation": "portrait-primary",
+  "background_color": "#f3f0ff",
+  "theme_color": "#7c4dff",
   "icons": [
     {
       "src": "/static/icons/icon-192.png",

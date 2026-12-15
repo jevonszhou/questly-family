@@ -10,7 +10,7 @@
   --ink-3: #8b83a3;
   --paper: #ffffff;
   --bg: #f3f0ff;
-  --line: rgba(36, 27, 58, .09);
+  --line: #e1e6eb;
 
   --huawei: #ce0f2d;
   --grape: #7c4dff;
@@ -29,7 +29,7 @@
   --r-xl: 32px;
   --r-lg: 24px;
   --r-md: 16px;
-  --r-sm: 10px;
+  --r-sm: 9px;
 
   --shadow: 0 8px 24px rgba(60, 30, 120, .09);
   --shadow-lift: 0 16px 38px rgba(60, 30, 120, .18);
@@ -58,7 +58,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Keep scrolling content behind a clean system status bar. */
+/* Protect browser status icons while the page scrolls under them. */
 body::before {
   content: "";
   position: fixed;
@@ -69,6 +69,21 @@ body::before {
   background: var(--bg);
   background: linear-gradient(105deg, color-mix(in srgb, var(--blob-1) 40%, var(--bg)), var(--bg));
 }
+
+html[data-questly-harmony] { overscroll-behavior-x: none; }
+[data-questly-harmony], [data-questly-harmony] * { scrollbar-width: none; }
+[data-questly-harmony]::-webkit-scrollbar, [data-questly-harmony] *::-webkit-scrollbar { display: none; }
+/* Keep the native status bar clear without changing safe-area spacing. */
+html[data-questly-harmony] body::before {
+  content: none;
+  background: transparent;
+}
+
+/* Keep the classic sticky bars below the system icons in the WebView. */
+[data-questly-harmony] body:has(> :is(.topbar, .kidhead)) { padding-top: var(--status-inset); }
+[data-questly-harmony] :is(.topbar, .kidhead) { top: var(--status-inset); }
+[data-questly-harmony] .topbar { padding-top: 0; }
+[data-questly-harmony] .kidhead { padding-top: 16px; }
 
 h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; margin: 0; }
 p { margin: 0; }
@@ -216,16 +231,15 @@ input, select, button, textarea { font: inherit; color: inherit; }
   --btn-fg: #fff;
   --btn-edge: rgba(0, 0, 0, .18);
   align-items: center; justify-content: center; gap: 8px;
-  padding: 12px 20px;
+  padding: 10px 20px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 9px;
   background: var(--btn-bg);
   color: var(--btn-fg);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 1rem;
   cursor: pointer;
-  box-shadow: 0 4px 0 var(--btn-edge);
   transition: transform .08s ease, box-shadow .08s ease, filter .15s ease;
   white-space: nowrap;
 }
@@ -269,19 +283,6 @@ input, select, button, textarea { font: inherit; color: inherit; }
 .card__note { color: var(--ink-3); font-size: .9rem; margin-top: 4px; }
 #family-membership { scroll-margin-top: 80px; }
 .btn--huawei { width: 100%; }
-.huawei-icon {
-  display: inline-block;
-  width: 24px;
-  height: 24px;
-  background: url(/static/icons/huawei.svg) no-repeat center;
-    -webkit-background-size: contain;
-    -moz-background-size: contain;
-    -o-background-size: contain;
-    background-size: contain;
-    vertical-align: text-top;
-    margin: 0 10px;
-
-}
 .huawei-login { width: 100%}
 
 /* --- settings about and release notes ---------------------------------- */
@@ -466,7 +467,7 @@ html:has(.about-sheet[open]) { overflow: hidden; }
 .gate .page { min-height: 100dvh; }
 .gate__wrap {
   width: min(760px, 100%);
-  margin: 25px auto auto;
+  margin: 0 auto auto;
   display: flex; flex-direction: column; align-items: center; gap: 22px;
   text-align: center;
 }
@@ -475,7 +476,7 @@ html:has(.about-sheet[open]) { overflow: hidden; }
 .registration__code button {
   padding: 0 clamp(10px, 3vw, 16px);
   border: 0;
-  border-radius: 0 var(--r-md) var(--r-md) 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   background: #1954db;
   color: white;
   font-size: .85rem;
@@ -664,6 +665,15 @@ html:has(.about-sheet[open]) { overflow: hidden; }
 .quest__body { flex: 1; min-width: 0; }
 .quest__body h3 { font-size: 1.08rem; }
 .quest__meta { display: flex; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+.quest-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.quest-note-editor { margin-top: 6px; font-size: .875rem; }
+.quest-note-editor summary, .data-columns summary { cursor: pointer; }
+.data-columns { margin-block: 10px; }
+.data-columns form { margin-block: 8px; align-items: center; }
+.data-columns form label { display: inline-flex; align-items: center; gap: 5px; }
+.decide .quest-note-editor { flex-basis: 100%; }
+.field.quest-note-field { display: grid; gap: 4px; margin-block: 6px; }
+.field.quest-note-field textarea { min-height: 60px; }
 
 .chip {
   padding: 3px 10px;
@@ -843,10 +853,9 @@ html:has(.about-sheet[open]) { overflow: hidden; }
 .field input:not([type="checkbox"]):not([type="radio"]),
 .field select {
   width: 100%;
-  height: 48px;
-  padding: 0 14px;
-  border: 2px solid var(--line);
-  border-radius: var(--r-md);
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
   background: #fbfaff;
   min-width: 0;
   line-height: normal;
@@ -983,7 +992,7 @@ p.field--full { flex: 1 1 100%; margin: 0; }
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 50;
   width: min(520px, calc(100% - (calc(var(--pad) - env(safe-area-inset-left, 0px))) * 2));
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 8px;
   border-radius: var(--r-xl);
   border: 1px solid rgba(255, 255, 255, .7);
@@ -1071,7 +1080,6 @@ p.field--full { flex: 1 1 100%; margin: 0; }
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   padding: 26px 18px;
   color: var(--ink-3);
-  font-weight: 700;
   text-align: center;
 }
 .empty--big { padding: 52px 20px; grid-column: 1 / -1; }
@@ -1419,7 +1427,7 @@ p.field--full { flex: 1 1 100%; margin: 0; }
 .pet-adjust .field, .pet-customize .field { text-align: left; }
 .pet-adjust input, .pet-customize input, .pet-customize select {
   width: 100%; min-height: 44px; padding: 10px 12px;
-  border: 2px solid var(--line); border-radius: var(--r-md); background: #fbfaff;
+  border: 1px solid #e1e6eb; border-radius: var(--r-md); background: #fbfaff;
   font: inherit;
 }
 .language-picker {
@@ -1431,7 +1439,7 @@ p.field--full { flex: 1 1 100%; margin: 0; }
 .language-picker select {
   border: 0; padding: 8px 14px;
   background: transparent; color: var(--ink-2); cursor: pointer;
-  font-size: .95rem; font-weight: 800; max-width: 11rem;
+  font-size: .95rem; font-weight: 800; width: 100%;
 }
 .language-picker:hover, .language-picker:focus-visible {
   background: rgba(124, 77, 255, .10); color: var(--grape);
@@ -1447,15 +1455,39 @@ p.field--full { flex: 1 1 100%; margin: 0; }
   .kidhead__row { gap: 6px; }
 }
 
-/* Task notes sit with their decision so a reply cannot target a different row. */
-.claim-note { display: grid; gap: 4px; font-size: .875rem; margin-bottom: 6px; }
-.claim-note input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px; font: inherit; }
-.claim-message { flex-basis: 100%; overflow-wrap: anywhere; }
-.claim-decision { flex: 0 1 19rem; min-width: 0; align-items: center; }
-.claim-decision .claim-note { flex-basis: 100%; }
-.feed__row:has(.claim-decision) { flex-wrap: wrap; }
-.feed__row:has(.claim-decision) .feed__text { min-width: min(11rem, 70%); overflow-wrap: anywhere; }
-@media (max-width: 640px) {
-  .claim-decision, .quest form:has(.claim-note) { flex-basis: 100%; }
-  .claim-note input { font-size: 1rem; }
+/* Shared family controls in both parent layouts. */
+.family-invitations .head, .family-invite-row, .family-leave {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+}
+.family-invitations .card__title { margin: 0; }
+.family-invitations p, .family-invite-row, .family-leave, .family-code {
+  font-size: .875rem; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere;
+}
+.family-invite-row, .family-exit {
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+}
+.family-exit summary { cursor: pointer; font-size: .875rem; color: #b53845; padding-block: 5px; }
+.family-leave { padding-block: 10px 4px; }
+.family-leave label {
+  display: flex; flex-direction: row; align-items: flex-start; gap: 8px; margin: 0;
+  flex: 1 1 22rem; cursor: pointer; font: inherit;
+}
+.family-leave input { flex: none; width: 17px; height: 17px; padding: 0; margin: 3px 0 0; accent-color: var(--green); }
+.family-invite-row button, .family-leave button { margin-left: auto; }
+.family-code { margin-top: 12px; padding: 12px; border-radius: 10px; background: #eefaf6; color: #14664f; }
+.family-code code { display: block; font-size: 1rem; font-weight: 700; user-select: all; }
+html:not(.preview-ui) :is(.family-parents, .family-invitations) { margin-top: 16px; padding: 16px; }
+html:not(.preview-ui) .family-list .row { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+html:not(.preview-ui) .family-list .row + .row { border-top: 1px solid var(--line); }
+html:not(.preview-ui) .family-parents .row { flex-wrap: wrap; }
+.family-parent-tools { display: flex; gap: 6px; margin-left: auto; }
+html:not(.preview-ui) .family-parents small { display: block; }
+html:not(.preview-ui) .family-list .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+html:not(.preview-ui) .family-parents .grow { flex-basis: 6rem; }
+#parent-pin { scroll-margin-top: 76px; border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+#parent-pin h3 { margin: 0; }
+#parent-pin .formgrid { margin-top: 12px; }
+#parent-pin .field { flex-basis: 7rem; }
+@media (max-width: 460px) {
+  #parent-pin > .formgrid .btn { width: 100%; }
 }

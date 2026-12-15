@@ -1,0 +1,46 @@
+{% from 'partials/preview_icons.html' import icon, coin %}
+{% from 'preview/components.html' import approval_row, empty with context %}
+<section class="card">
+  <div class="head"><h2>{{ _('可用积分') }} {{ kid.points }}</h2></div>
+  {% if rewards %}
+    <div class="rewards full">
+    {% for reward in rewards %}
+      {% set afford = kid.points >= reward.cost and not reward.sold_out %}
+      {% set is_goal = goal_id and reward._id == goal_id %}
+      <div>
+        <button class="prize" type="button" data-preview-dialog="preview-buy-{{ reward._id }}">
+          <span class="pic" style="background:{{ ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5] }}">{{ reward.emoji }}</span>
+          <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
+        </button>
+        <div class="tools">
+          <button type="button" class="ok" data-preview-dialog="preview-buy-{{ reward._id }}">{{ _('申请兑换') if afford else _('已兑完') if reward.sold_out else _('还差 {0} 分').format(reward.cost - kid.points) }}</button>
+          {% if is_goal %}<span class="tag good">{{ _('存积分目标') }}</span>{% endif %}
+        </div>
+        <dialog class="preview-dialog" id="preview-buy-{{ reward._id }}" aria-label="{{ _('奖励兑换') }}">
+          <div class="head"><h2>{{ _('奖励兑换') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+          <p>{{ kid.name }}　{{ reward.title }}</p><p>{{ _('所需积分') }}　{{ reward.cost }}</p><p>{{ _('当前可用') }}　{{ kid.points }}</p>
+          {% if reward.description %}<p>{{ reward.description }}</p>{% endif %}
+          {% if reward.stock_text %}<p>{{ reward.stock_text }}</p>{% endif %}
+          {% if afford %}
+            <p>{{ _('兑换后预计剩余 {0} 积分').format(kid.points - reward.cost) }}</p>
+            <p>{{ _('申请后扣除积分，家长拒绝时退回。') }}</p>
+            <form method="post" action="{{ url_for('kid.buy', reward_id=reward._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+              {{ csrf_field() }}{{ idempotency_field() }}
+              <input type="hidden" name="quoted_cost" value="{{ reward.cost }}">
+              <div class="actions"><button type="button" class="outline" data-preview-close>{{ _('取消') }}</button><button type="submit" class="primary">{{ _('申请兑换') }}</button></div>
+            </form>
+          {% elif not reward.sold_out %}
+            <form method="post" action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else reward._id) }}">
+              {{ csrf_field() }}<input type="hidden" name="next" value="{{ url_for('kid.shop') }}">
+              <button class="outline small" type="submit">{{ _('取消存积分目标') if is_goal else _('设为存积分目标') }}</button>
+            </form>
+          {% endif %}
+        </dialog>
+      </div>
+    {% endfor %}
+    </div>
+  {% else %}{{ empty('暂无奖励') }}{% endif %}
+</section>
+<section class="card"><div class="head"><h2>{{ _('兑换记录') }}</h2></div>
+  {% for item in preview_redemptions %}{{ approval_row(item, true) }}{% else %}{{ empty('还没有兑换记录') }}{% endfor %}
+</section>

@@ -1,0 +1,44 @@
+<section class="card">
+  <div class="head"><h2>整单退款</h2></div>
+  {{ search_form('按订单号精确查询') }}
+  <div class="table" tabindex="0" role="region" aria-label="整单退款">
+    <table class="ops-records ops-manage"><thead><tr><th>订单号</th><th>退款状态</th><th>操作</th><th>金额</th><th>申请时间</th></tr></thead><tbody>
+    {% for refund in refunds %}
+    <tr><th scope="row">{{ refund.order_id }}</th>
+      <td>{{ badge({'requested':'待处理','processing':'处理中','succeeded':'已退款','success':'已退款','refunded':'已退款','failed':'退款异常'}.get(refund.status, refund.status)) }}</td>
+      <td>
+        {% call editor('refund-' ~ refund._id, '退款详情', '查看') %}
+          <p>{{ refund.order_id }} · {{ amount(refund.amount) }}</p>
+          <p>{{ refund.reason }}</p>
+          {% if refund.status in ('requested','processing') %}
+          <form method="post" action="{{ url_for('ops.refund_process', refund_id=refund._id) }}" class="ops-form">
+            {{ reason('处理说明') }}
+            <button class="primary" data-confirm="确认处理此原单退款？">{{ '提交整单退款' if refund.status == 'requested' else '查单并按需重试原退款' }}</button>
+          </form>
+          {% endif %}
+        {% endcall %}
+      </td>
+      <td data-label="金额">{{ amount(refund.amount) }}</td>
+      <td data-label="申请时间">{{ refund.created_at|datetime or '—' }}</td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="ops-empty">暂无退款记录</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+<section class="card">
+  <div class="head"><h2>交易待核对</h2></div>
+  <div class="table" tabindex="0" role="region" aria-label="交易待核对">
+    <table class="ops-records ops-manage"><thead><tr><th>类型</th><th>交易编号</th><th>原因</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
+    {% for item in payment_review %}
+      <tr><th scope="row">{{ '退款' if item.kind == 'refund' else '订单' }}</th><td>{{ item.reference }}</td><td data-label="原因" class="ops-note">{{ item.reason }}</td><td data-label="更新时间">{{ item.updated_at|datetime }}</td>
+      <td>{% call editor('review-' ~ loop.index, '核对原交易', '核对') %}
+        <p>{{ item.reference }} · {{ item.reason }}</p>
+        <form method="post" action="{{ url_for('ops.payment_recheck', kind=item.kind, reference=item.reference) }}" class="ops-form">
+          {{ reason('核对说明') }}
+          <button class="primary">核对渠道结果</button>
+        </form>
+      {% endcall %}</td></tr>
+    {% else %}<tr><td colspan="5" class="ops-empty">暂无待核对交易</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>

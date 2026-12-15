@@ -2,10 +2,13 @@
   <a href="{{ url_for('kid.home') }}" class="{{ 'is-active' if request.endpoint == 'kid.home' }}"{% if pilot_scope %} data-partial-link="kid.home"{% endif %}{% if request.endpoint == 'kid.home' %} aria-current="page"{% endif %}>
     <span class="tabbar__ico">&#127968;</span><span>{{ _('首页') }}</span>
   </a>
+  <a href="{{ url_for('kid.tasks') }}" class="{{ 'is-active' if request.endpoint == 'kid.tasks' }}"{% if pilot_scope %} data-partial-link="kid.tasks"{% endif %}{% if request.endpoint == 'kid.tasks' %} aria-current="page"{% endif %}>
+    <span class="tabbar__ico" aria-hidden="true">📋</span><span>{{ _('任务') }}</span>
+  </a>
   <a href="{{ url_for('kid.shop') }}" class="{{ 'is-active' if request.endpoint == 'kid.shop' }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}{% if request.endpoint == 'kid.shop' %} aria-current="page"{% endif %}>
     <span class="tabbar__ico">&#128717;&#65039;</span><span>{{ _('商城') }}</span>
   </a>
-  <a href="{{ url_for('kid.stuff') }}" class="{{ 'is-active' if request.endpoint in ('kid.stuff', 'reports.my_history') }}"{% if pilot_scope %} data-partial-link="kid.stuff"{% endif %}{% if request.endpoint in ('kid.stuff', 'reports.my_history') %} aria-current="page"{% endif %}>
+  <a href="{{ url_for('kid.stuff') }}" class="{{ 'is-active' if request.endpoint == 'kid.stuff' }}"{% if pilot_scope %} data-partial-link="kid.stuff"{% endif %}{% if request.endpoint == 'kid.stuff' %} aria-current="page"{% endif %}>
     <span class="tabbar__ico">&#127942;</span><span>{{ _('我的') }}</span>
   </a>
   <a href="{{ url_for('kid.theme') }}" class="{{ 'is-active' if request.endpoint == 'kid.theme' }}">

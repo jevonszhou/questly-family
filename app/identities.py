@@ -12,6 +12,7 @@ from bson import ObjectId
 from flask import current_app, g, session
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
+from werkzeug.security import generate_password_hash
 
 from . import email_delivery
 from .db import registry
@@ -28,9 +29,17 @@ class IdentityConflict(ValueError):
     pass
 
 
+def valid_gateway(url):
+    try:
+        parts = urlsplit(url)
+        return bool(parts.scheme == "https" and parts.hostname and parts.username is None
+                    and not parts.fragment and parts.port != 0)
+    except (ValueError, TypeError):
+        return False
+
+
 def https_json(url, data=None, headers=None):
-    parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.fragment:
+    if not valid_gateway(url):
         raise ValueError("Invalid HTTPS destination")
     body = json.dumps(data).encode() if data is not None else None
     request = Request(url, data=body, headers={"Content-Type": "application/json", **(headers or {})})
@@ -45,7 +54,10 @@ def delivery_enabled(kind):
 
 
 def _delivery_gateway(kind):
-    return current_app.config.get("CONTACT_DELIVERY_TOKEN") and current_app.config.get(f"{kind.upper()}_DELIVERY_URL")
+    url = current_app.config.get(f"{kind.upper()}_DELIVERY_URL")
+    token = (kind == "sms" and current_app.config.get("SMS_DELIVERY_TOKEN")) or current_app.config.get("CONTACT_DELIVERY_TOKEN")
+    if url and token and valid_gateway(url):
+        return url, token
 
 
 def verified_recently():
@@ -100,6 +112,13 @@ def social_account(provider, aliases, *, bind_to=None, lookup_only=False, regist
             account = root.accounts.find_one({"_id": next(iter(owners))}, session=transaction)
             if not account_can_login(account):
                 raise ValueError("该账号暂不可用。")
+            if provider == "wechat":
+                for key, (namespace, subject_type, _) in identities:
+                    if root.auth_identities.find_one({
+                        "account_id": account["_id"], "provider": provider, "namespace": namespace,
+                        "subject_type": subject_type, "_id": {"$ne": key},
+                    }, {"_id": 1}, session=transaction):
+                        raise IdentityConflict("已关联其他微信身份，请先核对原账号。")
             if lookup_only:
                 return account
             if registration is not None:
@@ -200,7 +219,20 @@ def _deliver_contact(payload):
     if sender:
         sender(payload)
     elif gateway := _delivery_gateway(payload["kind"]):
-        https_json(gateway, payload, {"Authorization": "Bearer " + current_app.config["CONTACT_DELIVERY_TOKEN"]})
+        url, token = gateway
+        sms = payload["kind"] == "sms"
+        if sms:
+            signature = current_app.config["SMS_SIGNATURE"]
+            template = current_app.config[f"SMS_{payload['purpose'].upper()}_TEMPLATE"]
+            if signature:
+                payload["signature"] = signature
+            if template:
+                payload["template_id"] = template
+        result = https_json(url, payload, {"Authorization": "Bearer " + token})
+        if sms and (not isinstance(result, dict) or result.get("error")
+                    or any(result[k] is not True for k in ("accepted", "ok", "success") if k in result)
+                    or result.get("code", 0) not in (0, "0", 200, "200", "OK")):
+            raise ValueError("SMS delivery rejected")
     elif payload["kind"] == "email" and email_delivery.enabled():
         email_delivery.send(payload)
     else:
@@ -215,10 +247,21 @@ def send_challenge(kind, destination, purpose, link=None):
         session["contact_browser"] = secrets.token_urlsafe(24)
     owner = g.account["_id"] if purpose == "profile" else None
     root = registry()
+    stamp = now()
+    browser = token_key(session["contact_browser"])
+    if kind == "sms":
+        # Reserve the send before calling the relay so two taps cannot send two codes.
+        cooldown = "sms:" + token_key(f"{browser}:{destination}")
+        try:
+            root.auth_attempts.update_one({"_id": cooldown, "expires_at": {"$lte": stamp}},
+                {"$set": {"expires_at": stamp + timedelta(seconds=60), "challenge": challenge_id}}, upsert=True)
+        except DuplicateKeyError:
+            raise ValueError("短信已发送，请等待 60 秒后再试。") from None
     root.verification_challenges.insert_one({
         "_id": challenge_id, "kind": kind, "purpose": purpose, "destination": destination,
-        "browser": token_key(session["contact_browser"]), "account_id": owner,
-        "proof": _proof(code, challenge_id), "expires_at": now() + timedelta(minutes=10),
+        "browser": browser, "account_id": owner,
+        "resend_after": stamp + timedelta(seconds=60) if kind == "sms" else None,
+        "proof": _proof(code, challenge_id), "expires_at": stamp + timedelta(minutes=10),
     })
     payload = {"kind": kind, "destination": destination, "purpose": purpose}
     if sends_link:
@@ -229,8 +272,85 @@ def send_challenge(kind, destination, purpose, link=None):
         _deliver_contact(payload)
     except Exception as error:
         root.verification_challenges.delete_one({"_id": challenge_id})
+        if kind == "sms":
+            root.auth_attempts.delete_one({"_id": cooldown, "challenge": challenge_id})
         raise ValueError("验证码发送失败，请稍后重试。") from error
+    if kind == "sms":
+        previous = session.get("sms_challenge" if purpose == "login" else "profile_phone")
+        if previous:
+            root.verification_challenges.delete_one({"_id": previous, "browser": browser, "kind": kind,
+                                                      "purpose": purpose, "account_id": owner})
     return challenge_id
+
+
+def request_password_reset(email, response):
+    """Bind a fresh code to this browser and the current verified email owner."""
+    root = registry()
+    challenges = root.verification_challenges
+    if previous := session.get("password_reset"):
+        challenges.delete_one({"_id": previous, "purpose": "password-reset"})
+    # The cookie and the response must look the same for every email address.
+    challenge_id = session["password_reset"] = secrets.token_urlsafe(24)
+    account = root.accounts.find_one({"email": email}, {
+        "status": 1, "email_activation_pending": 1, "email_verified_at": 1,
+        "auth_version": 1, "password_hash": 1,
+    })
+    if not account_can_login(account) or not account.get("email_verified_at") or not account.get("password_hash"):
+        return
+    code = f"{secrets.randbelow(1000000):06d}"
+    challenges.insert_one({
+        "_id": challenge_id, "kind": "email", "purpose": "password-reset", "destination": email,
+        "account_id": account["_id"], "auth_version": account.get("auth_version", 0),
+        "proof": _proof(code, challenge_id), "attempts": 0, "expires_at": now() + timedelta(minutes=10),
+    })
+    app = current_app._get_current_object()
+
+    # Keep SMTP latency and delivery errors out of the public response.
+    @response.call_on_close
+    def deliver():
+        with app.app_context():
+            try:
+                _deliver_contact({"kind": "email", "purpose": "password-reset", "destination": email, "code": code})
+            except Exception:
+                challenges.delete_one({"_id": challenge_id})
+                app.logger.warning("Password reset email could not be sent")
+
+
+def reset_password(email, code, password):
+    root = registry()
+    challenge_id = session.get("password_reset")
+    if not challenge_id:
+        return False
+    # Count guesses outside the transaction, including wrong addresses. Replaying
+    # an old signed session cookie cannot reset the counter.
+    query = {"_id": challenge_id, "purpose": "password-reset", "kind": "email"}
+    challenge = root.verification_challenges.find_one_and_update(
+        {**query, "expires_at": {"$gt": now()}, "attempts": {"$lt": 6}}, {"$inc": {"attempts": 1}})
+    if not challenge or challenge["destination"] != email or not hmac.compare_digest(
+            challenge["proof"], _proof(code, challenge_id)):
+        return False
+    password_hash = generate_password_hash(password)
+    account_id = challenge["account_id"]
+    version = challenge["auth_version"]
+
+    def change(transaction):
+        used = root.verification_challenges.find_one_and_delete(
+            {**query, "expires_at": {"$gt": now()}, "proof": challenge["proof"]}, session=transaction)
+        if not used:
+            return False
+        updated = root.accounts.update_one({
+            "_id": account_id, "email": email, "email_verified_at": {"$ne": None},
+            "auth_version": version if version else {"$in": [0, None]},
+            "status": {"$ne": "disabled"}, "email_activation_pending": {"$ne": True},
+        }, {"$set": {"password_hash": password_hash}, "$inc": {"auth_version": 1}}, session=transaction)
+        if not updated.matched_count:
+            return False
+        root.account_sessions.delete_many({"account_id": account_id}, session=transaction)
+        root.capabilities.delete_many({"account_id": account_id, "kind": "handoff"}, session=transaction)
+        return True
+
+    with root.client.start_session() as handle:
+        return handle.with_transaction(change)
 
 
 def send_activation_link(account, link):

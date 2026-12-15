@@ -8,6 +8,7 @@ from bson.errors import InvalidId
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from ..models import stock_bucket, stock_mode, stock_used
 from .points import apply_points_in_session
 
 
@@ -22,31 +23,28 @@ def _oid(value):
         return None
 
 
-def _period_key(period, local_now):
-    if period == "weekly":
-        year, week, _ = local_now.isocalendar()
-        return f"{year}-W{week:02d}"
-    if period == "monthly":
-        return local_now.strftime("%Y-%m")
-    return local_now.strftime("%Y-%m-%d")
-
-
-def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, tx=None):
+def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost=None):
     """Reserve stock, debit points and create both records in one transaction."""
     key = str(idempotency_key or uuid.uuid4().hex)
-    if len(key) > 150:
-        return None, "请求编号过长，请刷新后重试。"
+    if len(f"redeem:{key}") > 180:
+        return None, "兑换表单已过期，请刷新后重试。"
     reward_id = _oid(reward.get("_id"))
     kid_id = _oid(kid.get("_id"))
-    if not reward_id or not kid_id or not reward.get("active", True):
+    if not reward_id or not kid_id:
         return None, "这个奖励当前不可兑换。"
 
+    try:
+        expected_cost = int(reward["cost"] if quoted_cost is None else quoted_cost)
+    except (KeyError, TypeError, ValueError):
+        return None, "兑换价格无效，请刷新后重试。"
+
     def replay(prior):
-        if prior["reward_id"] != reward_id or prior["kid_id"] != kid_id:
+        if (prior["reward_id"] != reward_id or prior["kid_id"] != kid_id
+                or (quoted_cost is not None and expected_cost != prior["cost"])):
             return None, "兑换记录不匹配，请刷新后重试。"
         return dict(prior, replayed=True), None
 
-    prior = db.redemptions.find_one({"idempotency_key": key}, session=tx)
+    prior = db.redemptions.find_one({"idempotency_key": key})
     if prior:
         return replay(prior)
     stamp = datetime.now(timezone.utc)
@@ -57,39 +55,32 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, tx=None):
         prior_redemption = db.redemptions.find_one({"idempotency_key": key}, session=session)
         if prior_redemption:
             return replay(prior_redemption)
-        current_reward = db.rewards.find_one({"_id": reward_id, "active": True}, session=session)
+        # Lock the reward in the transaction so concurrent checkouts and
+        # edits cannot use different prices or limits from the same snapshot.
+        current_reward = db.rewards.find_one_and_update(
+            {"_id": reward_id, "active": True}, {"$inc": {"stock_revision": 1}}, session=session)
         if not current_reward:
             return None, "这个奖励当前不可兑换。"
-
         cost = int(current_reward["cost"])
-        if cost != int(reward["cost"]):
-            return None, "奖励价格已变更，请刷新后重新确认。"
-        mode = current_reward.get("stock_mode") or (
-            "unlimited" if current_reward.get("stock") is None else "fixed")
-        if mode not in {"unlimited", "fixed", "periodic"}:
-            return None, "奖励库存设置无效。"
+        if cost != expected_cost or cost <= 0:
+            raise _RejectedRedemption("兑换价格已变化，请刷新后重新确认。")
+        mode = stock_mode(current_reward)
+        generation = current_reward.get("stock_generation", 0)
         reservation = None
         if mode == "fixed":
-            reserved = db.rewards.update_one(
-                {"_id": reward_id, "stock": {"$gt": 0}},
-                {"$inc": {"stock": -1}}, session=session)
-            if reserved.modified_count != 1:
-                return None, "奖励库存不足。"
+            if int(current_reward.get("stock") or 0) < 1:
+                raise _RejectedRedemption("奖励库存不足。")
+            db.rewards.update_one({"_id": reward_id}, {"$inc": {"stock": -1}}, session=session)
         elif mode == "periodic":
-            period = _period_key(current_reward.get("stock_period", "daily"), local_now)
-            scope = current_reward.get("stock_scope", "child")
-            scoped_kid = kid_id if scope == "child" else None
-            reservation = {"reward_id": reward_id, "kid_id": scoped_kid, "period": period}
-            limit = int(current_reward.get("stock_limit") or 0)
-            try:
-                usage = db.stock_usage.find_one_and_update(
-                    {**reservation, "used": {"$lt": limit}},
-                    {"$inc": {"used": 1}, "$setOnInsert": {"created_at": stamp}},
-                    upsert=True, return_document=ReturnDocument.AFTER, session=session)
-            except DuplicateKeyError:
-                return None, "本周期的奖励数量已用完。"
-            if not usage or int(usage.get("used", 0)) > limit:
-                return None, "本周期的奖励数量已用完。"
+            reservation = stock_bucket(current_reward, kid, local_now)
+            used = stock_used(db, current_reward, kid, local_now, session=session)
+            if used >= int(current_reward.get("stock_limit") or 0):
+                raise _RejectedRedemption("本周期的奖励数量已用完。")
+            db.stock_usage.update_one(
+                reservation,
+                {"$set": {"used": used + 1}, "$setOnInsert": {"created_at": stamp}},
+                upsert=True, session=session,
+            )
 
         updated, transaction = apply_points_in_session(
             db, session, kid_id, -cost, f"兑换奖励：{current_reward['title']}",
@@ -106,7 +97,8 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, tx=None):
             "reward_emoji": current_reward.get("emoji", "🎁"), "cost": cost,
             "status": "pending", "debit_transaction_id": transaction["_id"],
             "refund_transaction_id": None, "idempotency_key": key,
-            "stock_reservation": reservation, "stock_mode_at_purchase": mode,
+            "stock_reservation": reservation,
+            "stock_snapshot": {"mode": mode, "generation": generation},
             "created_at": stamp, "decided_at": None, "decided_by": None,
             "decided_by_id": None,
         }
@@ -116,12 +108,6 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, tx=None):
                                    {"$set": {"source_id": doc["_id"]}}, session=session)
         return doc, None
 
-    if tx is not None:
-        try:
-            return commit(tx)
-        except _RejectedRedemption as exc:
-            # The outer command must abort any inventory reservation on failure.
-            raise ValueError(str(exc)) from exc
     try:
         with client.start_session() as session:
             return session.with_transaction(commit)
@@ -132,7 +118,64 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, tx=None):
         return replay(prior) if prior else (None, "兑换没有完成，请重试。")
 
 
-def decide_redemption(db, redemption_id, approve, actor, *, tx=None):
+def _release_stock(db, order, session):
+    if reservation := order.get("stock_reservation"):
+        updated = db.stock_usage.update_one(
+            {**reservation, "used": {"$gt": 0}}, {"$inc": {"used": -1}}, session=session)
+        return "released" if updated.modified_count else "reservation_unavailable"
+
+    snapshot = order.get("stock_snapshot") or {}
+    mode = snapshot.get("mode")
+    if not mode:
+        return "legacy_unknown"
+    if mode != "fixed":
+        return "not_reserved"
+    reward = db.rewards.find_one({"_id": order["reward_id"]}, session=session)
+    if (not reward or stock_mode(reward) != "fixed"
+            or reward.get("stock_generation", 0) != snapshot.get("generation", 0)):
+        return "configuration_changed"
+
+    db.rewards.update_one(
+        {"_id": reward["_id"]}, {"$inc": {"stock": 1, "stock_revision": 1}}, session=session)
+    return "released"
+
+
+class RefundUnavailable(ValueError):
+    """A refund could not be confirmed. Abort all changes to the order."""
+
+
+def _original_cost(order, debit):
+    # Historical orders may predate the link to their debit. Never use the live catalog price.
+    if debit and debit["kid_id"] == order["kid_id"] and debit["kind"] == "redeem" and debit["delta"] < 0:
+        return -int(debit["delta"])
+    return int(order["cost"])
+
+
+def display_redemptions(db, orders):
+    """Resolve the displayed debit and settled refund in one lookup for this page."""
+    orders = list(orders)
+    ids = {row[field] for row in orders for field in ("debit_transaction_id", "refund_transaction_id")
+           if row.get(field)}
+    entries = {tx["_id"]: tx for tx in db.transactions.find(
+        {"_id": {"$in": list(ids)}, "kind": {"$in": ["redeem", "refund"]}},
+        {"kid_id": 1, "kind": 1, "delta": 1},
+    )} if ids else {}
+    results = []
+    for order in orders:
+        charged = _original_cost(order, entries.get(order.get("debit_transaction_id")))
+        returned = None
+        if order["status"] == "rejected":
+            refund = entries.get(order.get("refund_transaction_id"))
+            if (refund and refund["kid_id"] == order["kid_id"] and refund["kind"] == "refund"
+                    and refund["delta"] > 0):
+                returned = refund["delta"]
+            elif order.get("refund_amount", 0) and order["refund_amount"] > 0:
+                returned = order["refund_amount"]
+        results.append(dict(order, charged_points=charged, returned_points=returned))
+    return results
+
+
+def decide_redemption(db, redemption_id, approve, actor, *, quoted_refund=None):
     """Deliver or reject an order; the refund and restock cannot split."""
     red_id = _oid(redemption_id)
     if not red_id:
@@ -152,29 +195,24 @@ def decide_redemption(db, redemption_id, approve, actor, *, tx=None):
         if not red:
             return None
         if not approve:
+            debit = db.transactions.find_one(
+                {"_id": red.get("debit_transaction_id"), "kid_id": red["kid_id"],
+                 "kind": "redeem", "delta": {"$lt": 0}}, session=session)
+            refund_cost = _original_cost(red, debit)
+            if quoted_refund is not None and quoted_refund != refund_cost:
+                raise RefundUnavailable("退款金额与原扣款不一致，未执行退款。请刷新后重新确认。")
             updated, refund = apply_points_in_session(
-                db, session, red["kid_id"], int(red["cost"]),
+                db, session, red["kid_id"], refund_cost,
                 f"兑换退款：{red['reward_title']}", actor, "refund",
                 idempotency_key=f"redemption-refund:{red['_id']}",
                 source_type="redemption", source_id=red["_id"], stamp=stamp,
                 reversal_of=red.get("debit_transaction_id"))
             if not updated:
-                raise RuntimeError("无法退款：孩子账户不存在。")
-            reward = db.rewards.find_one({"_id": red.get("reward_id")}, session=session)
-            original = red.get("stock_mode_at_purchase")
-            if not original and not red.get("stock_reservation") and reward:
-                original = reward.get("stock_mode") or (
-                    "unlimited" if reward.get("stock") is None else "fixed")
-            if original == "fixed" and reward and (
-                    reward.get("stock_mode") or "fixed") == "fixed" and reward.get("stock") is not None:
-                db.rewards.update_one({"_id": reward["_id"]}, {"$inc": {"stock": 1}}, session=session)
-            reservation = red.get("stock_reservation")
-            if reservation:
-                db.stock_usage.update_one(reservation, {"$inc": {"used": -1}}, session=session)
-            red["refund_transaction_id"] = refund["_id"]
-            db.redemptions.update_one({"_id": red_id},
-                                      {"$set": {"refund_transaction_id": refund["_id"]}},
-                                      session=session)
+                raise RefundUnavailable("找不到孩子账户，未执行退款。")
+            update = {"refund_transaction_id": refund["_id"], "refund_amount": refund_cost,
+                      "stock_release": _release_stock(db, red, session)}
+            red.update(update)
+            db.redemptions.update_one({"_id": red_id}, {"$set": update}, session=session)
         db.notifications.insert_one({
             "user_id": red["kid_id"],
             "event": "purchase_approved" if approve else "purchase_rejected",
@@ -182,12 +220,10 @@ def decide_redemption(db, redemption_id, approve, actor, *, tx=None):
             "title": (f"{red.get('reward_emoji', '🎁')} {red['reward_title']} 已交付" if approve
                       else f"{red['reward_title']} 未获批准"),
             "body": ("家长已确认交付奖励。" if approve
-                     else f"{red['cost']} 积分已退回。"),
+                     else f"{refund_cost} 积分已退回。"),
             "read": False, "created_at": stamp,
         }, session=session)
         return red
 
-    if tx is not None:
-        return commit(tx)
     with client.start_session() as session:
         return session.with_transaction(commit)

@@ -1,0 +1,22 @@
+{% macro note_field(name, label, form_id='') -%}
+  <label class="field quest-note-field">
+    <span>{{ _(label) }}</span>
+    <textarea name="{{ name }}" rows="2" maxlength="{{ quest_note_limit }}"{% if form_id %} form="{{ form_id }}"{% endif %}></textarea>
+  </label>
+{%- endmacro %}
+
+{% macro submission_note(form_id) -%}
+  <details class="quest-note-editor">
+    <summary>{{ _('添加申请说明') }}</summary>
+    {{ note_field('submit_note', '申请说明（选填）', form_id) }}
+  </details>
+{%- endmacro %}
+
+{% macro application_notes(item) -%}
+  {% if item.submit_note %}
+    <p class="quest-note"><b>{{ _('申请说明') }}</b> {{ item.submit_note }}</p>
+  {% endif %}
+  {% if item.review_note %}
+    <p class="quest-note"><b>{{ _('审核意见') }}</b> {{ item.review_note }}</p>
+  {% endif %}
+{%- endmacro %}

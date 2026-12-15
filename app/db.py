@@ -5,6 +5,12 @@ from flask import current_app, g
 from pymongo import ASCENDING, DESCENDING, MongoClient
 
 
+MAX_MANUAL_DELTA = 1000
+DEFAULT_POINTS_RULES = {
+    "min_balance": 0, "max_manual_delta": MAX_MANUAL_DELTA, "allow_negative_balance": False,
+}
+
+
 def init_mongo(app):
     """Attach a shared MongoClient to the app. Connection is lazy, so this
     never blocks on startup even if Mongo is not up yet."""
@@ -85,9 +91,8 @@ def ensure_indexes(db):
     db.auth_attempts.create_index([("expires_at", ASCENDING)],
                                   expireAfterSeconds=0)
 
-    # A quest can be worth doing more than once a day, so uniqueness includes
-    # an occurrence number. Two simultaneous claims race for the same slot and
-    # one loses on the unique index, which is what keeps it honest.
+    # Preserve occurrence numbers, including those of rejected claims.
+    # The claim transaction enforces the limit on pending and approved work.
     if "quest_id_1_kid_id_1_period_1" in db.quest_claims.index_information():
         db.quest_claims.drop_index("quest_id_1_kid_id_1_period_1")
     db.quest_claims.create_index(
@@ -115,8 +120,7 @@ def ensure_indexes(db):
             "family_name": "我们的家",
             "default_locale": "zh_CN",
             "timezone": "Asia/Shanghai",
-            "points_rules": {"min_balance": 0, "max_manual_delta": 1000,
-                             "allow_negative_balance": False},
+            "points_rules": DEFAULT_POINTS_RULES.copy(),
             "pet_rules": {
                 "enabled": True, "max_hp": 100,
                 "ratio_numerator": 1, "ratio_denominator": 1,

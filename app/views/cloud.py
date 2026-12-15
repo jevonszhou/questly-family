@@ -131,6 +131,8 @@ def app_exchange():
             return jsonify(error="华为一键登录授权已失效，请重新授权。"), 401
         return jsonify(error="华为一键登录暂时不可用，可使用华为账号普通登录。"), 401
     except (ValueError, URLError, TimeoutError):
+        if body.get("flow") == "quick":
+            return jsonify(error="华为一键登录暂时不可用，可使用华为账号普通登录。"), 401
         return jsonify(error="华为账号授权验证失败"), 401
     try:
         account, draft = _huawei_sign_in(identity)

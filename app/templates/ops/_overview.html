@@ -1,0 +1,23 @@
+<dl class="ops-metrics">
+  {% for title, value, glyph, note in [
+    ('注册用户', overview.accounts, 'user', '累计注册账号'),
+    ('家庭数', overview.families, 'family', overview.active_families ~ ' 个可用家庭'),
+    ('会员家庭', overview.members, 'wallet', '当前权益有效'),
+    ('活跃用户', overview.active_users, 'chart', '近 7 天登录或使用系统')
+  ] %}
+  <div class="card"><dt>{{ title }}</dt><dd>{{ value }}</dd>
+    <dd class="ops-caption"><span>{{ note }}</span><i aria-hidden="true">{{ icon(glyph, 22) }}</i></dd>
+  </div>
+  {% endfor %}
+</dl>
+<section class="card">
+  <div class="head"><h2>关键指标</h2></div>
+  <dl class="ops-health">
+    <div><dt>近 7 天新增注册</dt><dd>{{ overview.recent }}</dd></div>
+    <div><dt>待邮箱激活</dt><dd>{{ overview.pending }}</dd></div>
+    {% for title, part, total in [('近 7 天活跃率', overview.active_users, overview.accounts), ('可用家庭会员覆盖率', overview.members, overview.active_families)] %}
+    {% set rate = (100 * part / total)|round(1) if total else 0 %}
+    <div><dt>{{ title }}</dt><dd>{{ rate }}% <meter aria-label="{{ title }}" max="100" value="{{ rate }}">{{ rate }}%</meter></dd></div>
+    {% endfor %}
+  </dl>
+</section>

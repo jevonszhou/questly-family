@@ -1,0 +1,16 @@
+{% from 'partials/preview_icons.html' import portrait, icon %}
+{% if preview_child and not preview_is_child %}
+<div class="sub">
+  <button class="kid" type="button" data-preview-dialog="preview-select-child">{{ portrait(preview_child.avatar) }}<b>{{ preview_child.name }}</b>{{ icon('down', 16) }}</button>
+</div>
+<dialog class="preview-dialog" id="preview-select-child" aria-label="{{ _('切换孩子') }}">
+  <div class="head"><h2>{{ _('切换孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+  <div class="preview-member-picker">
+    {% for member in preview_children %}
+      <a class="pick" href="{{ url_for(request.endpoint, kid=member._id) }}"{% if pilot_scope %} data-partial-link="{{ request.endpoint }}"{% endif %}>
+        {{ portrait(member.avatar) }}{{ member.name }}{% if member._id == preview_child._id %}{{ icon('check') }}{% endif %}
+      </a>
+    {% endfor %}
+  </div>
+</dialog>
+{% endif %}

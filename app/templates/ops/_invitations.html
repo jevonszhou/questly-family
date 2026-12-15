@@ -1,0 +1,24 @@
+<section class="card">
+  <div class="head"><h2>邀请记录</h2>
+    {% if role == 'admin' %}<a class="preview-link link" href="{{ url_for('ops.home', section='configuration') }}">设置有效期 {{ icon('next', 15) }}</a>{% endif %}
+  </div>
+  <form method="get" class="filters">
+    <input type="hidden" name="section" value="invitations">
+    <select name="state" aria-label="邀请状态" data-preview-submit>
+      <option value="">全部状态</option>
+      {% for key, title in invite_states.items() %}<option value="{{ key }}" {% if request.args.get('state') == key %}selected{% endif %}>{{ title }}</option>{% endfor %}
+    </select>
+    <input name="family" value="{{ request.args.get('family','') }}" placeholder="家庭编号" aria-label="家庭编号" pattern="[0-9a-fA-F]{24}" maxlength="24">
+    <button class="primary small">查询</button><a href="{{ url_for('ops.home', section='invitations') }}" class="link">重置</a>
+  </form>
+  <div class="table" tabindex="0" role="region" aria-label="邀请记录">
+    <table class="ops-records"><thead><tr><th>家庭</th><th>状态</th><th>邀请用途</th><th>签发时间</th><th>到期时间</th><th>使用时间</th></tr></thead><tbody>
+      {% for invite in invites %}
+      <tr><th scope="row">{{ family_labels[invite.family_id] }}<small>{{ invite.family_id }}</small></th>
+        <td>{{ badge(invite_states[invite.status]) }}</td><td data-label="邀请用途">{{ '关联旧家长' if invite.parent_id else '加入家庭' }}</td>
+        <td data-label="签发时间">{{ invite.issued_at|datetime }}</td><td data-label="到期时间">{{ invite.expires_at|datetime }}</td><td data-label="使用时间">{{ invite.used_at|datetime or '—' }}</td></tr>
+      {% else %}<tr><td colspan="6" class="ops-empty">暂无匹配的邀请</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <p class="ops-caption">显示符合条件的最近 50 条记录。邀请码仅在签发时向发起人展示。</p>
+</section>

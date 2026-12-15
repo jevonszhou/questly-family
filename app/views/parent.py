@@ -1,29 +1,32 @@
 from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
-                   request, url_for, session)
+                   request, url_for, current_app)
+from hmac import compare_digest
+from re import fullmatch
+
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
 from ..i18n import LANGUAGES
 
-from .. import billing
-from ..queries.dashboard import overview
-from ..queries.catalog import progress_by_child
-from ..models import stock_left
 from ..db import get_db, registry
-from ..families import end_account, needs_account_setup, pin_fields, valid_pin
+from ..families import end_account, invitation_hours, issue_invitation, needs_account_setup, pin_fields, valid_pin
 from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
-                      STOCK_PERIODS, STOCK_SCOPES, adjust_points, check_password,
+                      STOCK_PERIODS, STOCK_SCOPES, check_password,
                       parse_subtasks,
                       create_kid, decide_quest_claim,
                       decide_redemption, get_quest, get_reward, get_user,
                       history_for, list_kids, list_parents, list_quests,
                       list_rewards, now, oid, pending_claims, pending_redemptions,
-                      recent_activity, redemptions_for, set_kid_pin, stock_label, stock_mode,
+                      quests_for_kid, recent_activity, redemptions_for, set_kid_pin, stock_label, stock_mode,
                       verify_member_pin, add_channel, get_channel, remove_channel, update_channel)
 from ..notify import (CHANNELS, channel_summary, compose, deliver, events_for, fanout,
                       mark_all_read, notify, notify_many, recent, signal_groups, valid_parent_channel)
-from .helpers import as_int, check_goal_reached, parent_required, safe_next, local_now
-from .partial import (allow_layout_choice, form_result, form_unavailable, modern_layout,
-                      render_navigation_page, vary_navigation)
+from .helpers import as_int, check_goal_reached, local_now, parent_required, safe_next
+from .partial import (form_result, form_unavailable, member_scope,
+                      preview_layout, render_navigation_page, vary_navigation)
+from .preview import dashboard_preview, records_preview, selected_child
+from ..services.points import PointsRequestConflict, PointsRuleError, adjust_manual_points, manual_rules
+from ..services.quests import QuestNoteTooLong
+from ..services.redemptions import RefundUnavailable, display_redemptions
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
 from ..version import RELEASE_NOTES, __version__
@@ -37,31 +40,30 @@ bp.after_request(vary_navigation)
 QUICK_AWARDS = [10, 25, 50, 100]
 
 
+def _manual_context(db):
+    rules = manual_rules(db)
+    return {
+        "manual_scope": member_scope(), "manual_rules": rules,
+        "quick": [amount for amount in QUICK_AWARDS if amount <= rules["max_manual_delta"]],
+    }
+
+
 @bp.get("/")
 @parent_required
 def dashboard():
     db = get_db()
-    kids = list_kids(db)
-    if modern_layout():
-        selected = request.args.get("kid_id")
-        kid = next((k for k in kids if str(k["_id"]) == selected), None)
-        if selected and not kid:
-            abort(404)
-        if kids:
-            kid = kid or kids[0]
-            days = 30 if request.args.get("days") == "30" else 7
-            allowed = g.is_family_parent and billing.analysis_allowed(
-                g.family_id, billing.entitlement_end(g.family_id))
-            return render_navigation_page(
-                "parent/overview.html", kids=kids,
-                **overview(db, kid, local_now(), days, allowed))
+    if preview_layout():
+        child = selected_child()
+        data = dashboard_preview(db, child, local_now()) if child else {}
+        return render_navigation_page(
+            "preview/home.html", **data, **_manual_context(db),
+            claims=pending_claims(db, kid_id=child["_id"]) if child else [],
+            redemptions=pending_redemptions(db, kid_id=child["_id"]) if child else [],
+        )
     return render_navigation_page(
-        "parent/dashboard.html",
-        kids=kids,
-        quick=QUICK_AWARDS,
-        activity=recent_activity(db, limit=12),
-        redemptions=pending_redemptions(db),
-        claims=pending_claims(db),
+        "parent/dashboard.html", kids=list_kids(db),
+        **_manual_context(db), activity=recent_activity(db, limit=12),
+        redemptions=pending_redemptions(db), claims=pending_claims(db),
     )
 
 
@@ -69,69 +71,48 @@ def dashboard():
 # points
 # ---------------------------------------------------------------------------
 
-@bp.post("/layout")
-@parent_required
-def layout():
-    if not allow_layout_choice():
-        abort(403)
-    choice = request.form.get("layout")
-    if choice not in ("classic", "modern"):
-        abort(400)
-    session["layout_family"] = str(g.family_id)
-    session["family_layout"] = choice
-    return redirect(url_for("parent.dashboard"))
-
-
 @bp.post("/award")
 @parent_required
 def award():
+    destination = safe_next(url_for("parent.dashboard"))
+    if not compare_digest(request.form.get("member_scope", "").encode(), member_scope().encode()):
+        flash("当前家庭或身份已变化，请刷新页面后重试。", "warn")
+        return redirect(destination)
     db = get_db()
     kid_id = request.form.get("kid_id", "")
-    try:
-        amount = abs(int(request.form.get("amount", "0").strip()))
-    except (TypeError, ValueError):
-        amount = 0
-    reason = request.form.get("reason", "").strip()[:240]
-
-    if amount < 1 or amount > 1000:
-        flash("积分数必须为 1 至 1000 的整数。", "warn")
-        return redirect(safe_next(url_for("parent.dashboard")))
-
-    # Validate the positive magnitude first, then apply the deduction sign.
+    raw_amount = request.form.get("amount", "").strip()
+    amount = int(raw_amount) if fullmatch(r"[0-9]{1,10}", raw_amount) else 0
     if request.form.get("negate"):
         amount = -amount
-    if not reason:
-        flash("请填写积分变动原因。", "warn")
-        return redirect(safe_next(url_for("parent.dashboard")))
-
-    kind = "parent_award" if amount > 0 else "parent_deduct"
-    kid, entry = adjust_points(
-        db, kid_id, amount, reason, g.user, kind=kind,
-        idempotency_key=request.form.get("idempotency_key"),
-    )
+    reason = request.form.get("reason", "").strip()
+    key = request.form.get("idempotency_key", "")
+    if not fullmatch(r"[0-9a-f]{32}", key):
+        flash("积分表单已过期，请刷新页面后重试。", "warn")
+        return redirect(destination)
+    try:
+        kid, entry = adjust_manual_points(
+            db, kid_id, amount, reason, g.user, idempotency_key=key,
+        )
+    except (PointsRequestConflict, PointsRuleError) as error:
+        flash(str(error), "warn")
+        return redirect(destination)
     if not kid:
         target = get_user(db, kid_id)
-        if target and target.get("status") == "inactive":
-            flash("孩子账户已停用。", "error")
-        elif target and request.form.get("idempotency_key") and db.transactions.find_one(
-                {"idempotency_key": request.form["idempotency_key"]}, {"_id": 1}):
-            flash("操作编号已使用，请刷新后重试。", "warn")
+        if target and target.get("role") == "kid" and target.get("status") == "inactive":
+            flash("此儿童账号已停用。", "error")
         elif amount < 0 and target and target.get("role") == "kid":
             flash(f"积分不足。当前余额为 {target.get('points', 0)}，不能扣除 {abs(amount)}。", "error")
         else:
             flash("找不到这个孩子。", "error")
     else:
-        if entry.get("replayed"):
-            flash("这笔积分已经入账。", "info")
-            return redirect(safe_next(url_for("parent.dashboard")))
-        if amount > 0:
+        if amount > 0 and not entry.get("replayed"):
             fanout(db, kid, "points_awarded", f"⭐ 获得 {amount} 积分",
                    compose(reason, f"来自：{g.user['name']}",
                            f"当前余额：{kid.get('points', 0)}"))
             check_goal_reached(db, kid["_id"])
         verb = "奖励" if amount > 0 else "扣除"
         flash(f"已为 {kid['name']}{verb} {abs(amount)} 积分。", "success")
-    return redirect(safe_next(url_for("parent.dashboard")))
+    return redirect(destination)
 
 
 @bp.get("/kid/<kid_id>")
@@ -139,20 +120,18 @@ def award():
 def kid_detail(kid_id):
     db = get_db()
     kid = get_user(db, kid_id)
-    if not kid or kid["role"] != "kid":
-        flash("找不到这个孩子。", "error")
+    if not kid or kid["role"] != "kid" or kid.get("status") == "inactive":
+        flash("Couldn't find that child.", "error")
         return redirect(url_for("parent.dashboard"))
-    allowed = g.is_family_parent and billing.analysis_allowed(g.family_id, billing.entitlement_end(g.family_id))
-    summary = None
-    if allowed:
-        from ..queries.dashboard import trend
-        summary = trend(db, kid["_id"], local_now(), 30)
-    return render_template(
-        "parent/kid_detail.html", summary=summary,
+    preview = preview_layout()
+    history_view = preview and request.args.get("tab") == "history"
+    return render_navigation_page(
+        "parent/kid_detail.html",
+        **records_preview(db, kid, local_now()),
         kid=kid,
-        quick=QUICK_AWARDS,
-        history=history_for(db, kid["_id"], limit=60),
-        redemptions=redemptions_for(db, kid["_id"], limit=20),
+        **_manual_context(db),
+        history=[] if history_view else history_for(db, kid["_id"], limit=60),
+        redemptions=[] if preview else redemptions_for(db, kid["_id"], limit=20),
         avatars=AVATARS,
         pet=active_pet(db, kid["_id"]),
     )
@@ -163,13 +142,10 @@ def kid_detail(kid_id):
 def kid_pet(kid_id):
     db = get_db()
     kid = get_user(db, kid_id)
-    if not kid or kid.get("role") != "kid":
+    if not kid or kid.get("role") != "kid" or kid.get("status") == "inactive":
         flash("找不到这个孩子。", "error")
         return redirect(url_for("parent.family"))
     if request.method == "POST":
-        if kid.get("status") == "inactive":
-            flash("孩子账户已停用，请恢复账户后再调整宠物。", "warn")
-            return redirect(url_for("parent.family"))
         action = request.form.get("action")
         if action == "adjust":
             try:
@@ -187,14 +163,17 @@ def kid_pet(kid_id):
                   "error" if error else "success")
         return redirect(url_for("parent.kid_pet", kid_id=kid_id))
     companion = active_pet(db, kid["_id"])
-    rules = {**DEFAULT_PET_RULES, **((db.family_settings.find_one({"_id": "family"}) or {}).get("pet_rules") or {})}
     if companion:
-        companion["status"] = status_for(companion.get("hp", 0), rules)
+        companion["status"] = status_for(
+            companion.get("hp", 0),
+            (db.family_settings.find_one({"_id": "family"}) or {})
+            .get("pet_rules", DEFAULT_PET_RULES))
     history = list(db.pet_events.find({"kid_id": kid["_id"]})
                    .sort("created_at", -1).limit(100))
     pets = list(db.pets.find({"kid_id": kid["_id"]}).sort("created_at", -1))
     return render_template("parent/pet.html", kid=kid, pet=companion,
-                           history=history, pets=pets, rules=rules)
+                           history=history, pets=pets, **_manual_context(db),
+                           preview_chart={"period": 7})
 
 
 @bp.route("/pet-rules", methods=["GET", "POST"])
@@ -283,7 +262,9 @@ def settings():
     doc.setdefault("family_name", "我们的家")
     doc.setdefault("default_locale", "zh_CN")
     doc.setdefault("timezone", "Asia/Shanghai")
-    return render_template("parent/settings.html", settings=doc, app_version=__version__, releases=RELEASE_NOTES)
+    return render_navigation_page(
+        "parent/settings.html", settings=doc, app_version=__version__, releases=RELEASE_NOTES,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -294,11 +275,26 @@ def settings():
 @parent_required
 def approvals():
     db = get_db()
-    return render_navigation_page(
-        "parent/approvals.html",
-        redemptions=pending_redemptions(db),
-        claims=pending_claims(db),
-    )
+    kid_id = None
+    data = {}
+    if preview_layout():
+        child = selected_child()
+        show_all = not child or request.args.get("show") == "all"
+        finished = {"status": {"$in": ["approved", "rejected"]}}
+        if not show_all:
+            kid_id = child["_id"]
+            finished["kid_id"] = kid_id
+        recent = list(db.quest_claims.find(finished).sort("decided_at", -1).limit(3))
+        rewards = display_redemptions(db, db.redemptions.find(finished).sort("decided_at", -1).limit(3))
+        data = {
+            "approval_all": show_all,
+            "recent_reviews": sorted(
+                [(item, False) for item in recent] + [(item, True) for item in rewards],
+                key=lambda pair: pair[0].get("decided_at") or pair[0]["created_at"], reverse=True,
+            ),
+        }
+    return render_navigation_page("parent/approvals.html", redemptions=pending_redemptions(db, kid_id=kid_id),
+                                  claims=pending_claims(db, kid_id=kid_id), **data)
 
 
 @bp.post("/approvals/redemption/<redemption_id>")
@@ -307,10 +303,22 @@ def decide_redemption_route(redemption_id):
     destination = safe_next(url_for("parent.approvals"))
     if unavailable := form_unavailable(destination):
         return unavailable
-    if request.form.get("decision") not in ("approve", "reject"):
-        abort(400)
-    approve = request.form["decision"] == "approve"
-    red = decide_redemption(get_db(), redemption_id, approve, g.user)
+    decision = request.form.get("decision")
+    if decision not in ("approve", "reject"):
+        flash("请选择要执行的审批操作。", "error")
+        return form_result(destination, accepted=False)
+    approve = decision == "approve"
+    # Older pages have no quote. New ones must confirm the amount shown in the dialog.
+    quote = request.form.get("quoted_refund")
+    if not approve and quote is not None and not fullmatch(r"[1-9][0-9]{0,9}", quote):
+        flash("退款金额无效，未执行退款。请刷新后重新确认。", "error")
+        return form_result(destination, accepted=False)
+    try:
+        red = decide_redemption(get_db(), redemption_id, approve, g.user,
+                                quoted_refund=int(quote) if not approve and quote is not None else None)
+    except RefundUnavailable as error:
+        flash(str(error), "error")
+        return form_result(destination, accepted=False)
     if not red:
         flash("此申请已处理。", "warn")
     elif approve:
@@ -321,9 +329,9 @@ def decide_redemption_route(redemption_id):
     else:
         db = get_db()
         fanout(db, red["kid_id"], "purchase_rejected",
-               f"{red['reward_title']} 未获批准", f"{red['cost']} 积分已退回。")
+               f"{red['reward_title']} 未获批准", f"{red['refund_amount']} 积分已退回。")
         check_goal_reached(db, red["kid_id"])
-        flash(f"已拒绝「{red['reward_title']}」，退回 {red['cost']} 积分。", "info")
+        flash(f"已拒绝「{red['reward_title']}」，已向{red['kid_name']}退还 {red['refund_amount']} 积分。", "success")
     return form_result(destination, accepted=bool(red))
 
 
@@ -333,11 +341,18 @@ def decide_claim_route(claim_id):
     destination = safe_next(url_for("parent.approvals"))
     if unavailable := form_unavailable(destination):
         return unavailable
-    if request.form.get("decision") not in ("approve", "reject"):
-        abort(400)
-    approve = request.form["decision"] == "approve"
-    claim = decide_quest_claim(get_db(), claim_id, approve, g.user,
-                               review_note=request.form.get("review_note", ""))
+    decision = request.form.get("decision")
+    if decision not in ("approve", "reject"):
+        flash("请选择要执行的审批操作。", "error")
+        return form_result(destination, accepted=False)
+    approve = decision == "approve"
+    try:
+        claim = decide_quest_claim(
+            get_db(), claim_id, approve, g.user, review_note=request.form.get("review_note", ""),
+        )
+    except QuestNoteTooLong as error:
+        flash(str(error), "error")
+        return form_result(destination, accepted=False)
     if not claim:
         flash("此申请已处理。", "warn")
     elif approve:
@@ -348,8 +363,6 @@ def decide_claim_route(claim_id):
         check_goal_reached(db, claim["kid_id"])
         flash(f"{claim['kid_name']} 完成「{claim['quest_title']}」，获得 {claim['points']} 积分。", "success")
     else:
-        fanout(get_db(), claim["kid_id"], "quest_rejected",
-               f"{claim['quest_title']} 未通过", "请根据家长提示再次尝试。")
         flash(f"已将「{claim['quest_title']}」退回给 {claim['kid_name']}。", "info")
     return form_result(destination, accepted=bool(claim))
 
@@ -381,21 +394,25 @@ def _stock_fields(form, existing=None):
     return fields
 
 
+def _stock_identity(reward):
+    mode = stock_mode(reward)
+    if mode == "fixed":
+        return mode, int(reward.get("stock") or 0)
+    if mode == "periodic":
+        return mode, reward.get("stock_period") or "daily", reward.get("stock_scope") or "child"
+    return (mode,)
+
+
 @bp.get("/rewards")
 @parent_required
 def rewards():
     db = get_db()
     rewards = [dict(r, stock_text=stock_label(r), mode=stock_mode(r))
                for r in list_rewards(db, active_only=False)]
-    kids = list_kids(db)
-    stamp = local_now()
-    for reward in rewards:
-        if reward["mode"] == "periodic":
-            targets = kids if reward.get("stock_scope", "child") == "child" else [None]
-            reward["remaining"] = [(child["name"] if child else "全家", stock_left(db, reward, child, stamp))
-                                   for child in targets]
+    child = selected_child() if preview_layout() else None
     return render_navigation_page("parent/rewards.html", rewards=rewards,
-                           periods=STOCK_PERIODS, scopes=STOCK_SCOPES)
+                           periods=STOCK_PERIODS, scopes=STOCK_SCOPES,
+                           preview_redemptions=redemptions_for(db, child["_id"]) if child else [])
 
 
 @bp.post("/rewards")
@@ -414,13 +431,13 @@ def create_reward():
         "cost": as_int(request.form.get("cost"), default=10, low=1, high=100000),
         "active": True,
     }
-    doc.update(_stock_fields(request.form))
+    doc.update(_stock_fields(request.form), stock_generation=1, stock_revision=0)
     db.rewards.insert_one(doc)
     notify_many(db, list_kids(db), "shop_new",
-                f"{doc['emoji']} 商城新奖励：{title}",
-                compose(f"需要 {doc['cost']} 积分",
+                f"{doc['emoji']} New in the shop: {title}",
+                compose(f"Costs {doc['cost']} points",
                         doc.get("description"),
-                        stock_label(doc) and f"库存：{stock_label(doc)}"))
+                        stock_label(doc) and f"Available: {stock_label(doc)}"))
     flash(f"已将「{title}」添加到奖励商城。", "success")
     return redirect(url_for("parent.rewards"))
 
@@ -431,20 +448,22 @@ def update_reward(reward_id):
     db = get_db()
     reward = get_reward(db, reward_id)
     if not reward:
-        flash("找不到这个奖励。", "error")
+        flash("Couldn't find that reward.", "error")
         return redirect(url_for("parent.rewards"))
 
     action = request.form.get("action")
     if action == "toggle":
         db.rewards.update_one({"_id": reward["_id"]},
-                              {"$set": {"active": not reward.get("active", True)}})
-        flash(f"「{reward['title']}」已{'下架' if reward.get('active') else '上架'}。", "info")
+                              {"$set": {"active": not reward.get("active", True)},
+                               "$inc": {"stock_revision": 1}})
+        flash(f"'{reward['title']}' is now "
+              f"{'hidden from' if reward.get('active') else 'back in'} the shop.", "info")
     elif action == "delete":
         db.rewards.delete_one({"_id": reward["_id"]})
         # Don't leave anyone saving up for something that no longer exists.
         db.users.update_many({"goal_reward_id": reward["_id"]},
                              {"$set": {"goal_reward_id": None}})
-        flash(f"已删除「{reward['title']}」。", "info")
+        flash(f"Removed '{reward['title']}'.", "info")
     else:
         changes = {
             "title": request.form.get("title", reward["title"]).strip()[:80] or reward["title"],
@@ -453,13 +472,21 @@ def update_reward(reward_id):
             "cost": as_int(request.form.get("cost"), default=reward["cost"], low=1, high=100000),
         }
         changes.update(_stock_fields(request.form, reward))
-        guard = {"_id": reward["_id"], "stock": reward.get("stock")}
-        original = request.form.get("original_stock")
-        if ((original is not None and original != str(reward.get("stock")))
-                or not db.rewards.update_one(guard, {"$set": changes}).matched_count):
-            flash("库存已变动，请核对余量后重新保存。", "warn")
+        revision = reward.get("stock_revision")
+        submitted = request.form.get("stock_revision")
+        if submitted is not None and submitted != str(revision or 0):
+            flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
             return redirect(url_for("parent.rewards"))
-        flash(f"已更新「{reward['title']}」。", "success")
+        generation = reward.get("stock_generation", 0)
+        changes["stock_generation"] = generation + (_stock_identity(reward) != _stock_identity(changes))
+        result = db.rewards.update_one(
+            {"_id": reward["_id"], "stock_revision": revision},
+            {"$set": changes, "$inc": {"stock_revision": 1}},
+        )
+        if result.matched_count:
+            flash(f"已更新「{reward['title']}」。", "success")
+        else:
+            flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
     return redirect(url_for("parent.rewards"))
 
 
@@ -471,24 +498,12 @@ def update_reward(reward_id):
 @parent_required
 def quests():
     db = get_db()
-    kids = list_kids(db)
-    tasks = list_quests(db, active_only=False)
+    child = selected_child() if preview_layout() else None
     return render_navigation_page("parent/quests.html",
-                           quests=progress_by_child(db, tasks, kids, local_now()), kids=kids,
-                           inactive=list(db.users.find({"role": "kid", "status": "inactive"}, {"name": 1})),
-                           repeats=REPEAT_CHOICES)
-
-
-def _task_children(db):
-    # An empty selection means everyone. Invalid IDs must never broaden access.
-    selected = list(dict.fromkeys(oid(raw) for raw in request.form.getlist("assigned_to")))
-    if not selected:
-        return []
-    if None in selected or db.users.count_documents(
-            {"role": "kid", "_id": {"$in": selected}}) != len(selected):
-        flash("分配对象已失效，请重新选择孩子。", "warn")
-        return None
-    return selected
+                           quests=list_quests(db, active_only=False),
+                           kids=list_kids(db),
+                           repeats=REPEAT_CHOICES,
+                           preview_tasks=quests_for_kid(db, child, local_now()) if child else [])
 
 
 @bp.post("/quests")
@@ -501,9 +516,7 @@ def create_quest():
         return redirect(url_for("parent.quests"))
 
     repeat = request.form.get("repeat", "daily")
-    assigned = _task_children(db)
-    if assigned is None:
-        return redirect(url_for("parent.quests"))
+    assigned = [oid(v) for v in request.form.getlist("assigned_to")]
     db.quests.insert_one({
         "title": title,
         "emoji": (request.form.get("emoji", "").strip() or "⭐")[:4],
@@ -513,7 +526,7 @@ def create_quest():
                                    default=1, low=1, high=20),
         "description": request.form.get("description", "").strip()[:240],
         "subtasks": parse_subtasks(request.form.get("subtasks", "")),
-        "assigned_to": assigned,
+        "assigned_to": [a for a in assigned if a],
         "active": True,
     })
     flash(f"已添加任务「{title}」。", "success")
@@ -526,23 +539,22 @@ def update_quest(quest_id):
     db = get_db()
     quest = get_quest(db, quest_id)
     if not quest:
-        flash("没有找到该任务。", "error")
+        flash("Couldn't find that quest.", "error")
         return redirect(url_for("parent.quests"))
 
     action = request.form.get("action")
     if action == "toggle":
         db.quests.update_one({"_id": quest["_id"]},
                              {"$set": {"active": not quest.get("active", True)}})
-        flash(f"「{quest['title']}」{'已暂停' if quest.get('active', True) else '已恢复'}。", "info")
+        flash(f"'{quest['title']}' is now "
+              f"{'paused' if quest.get('active') else 'active'}.", "info")
     elif action == "delete":
         db.quests.delete_one({"_id": quest["_id"]})
-        # Claims retain their own title and points. They remain independently reviewable.
-        flash(f"已删除「{quest['title']}」，已提交的申请仍可审核。", "info")
+        db.quest_claims.delete_many({"quest_id": quest["_id"], "status": "pending"})
+        flash(f"Removed '{quest['title']}'.", "info")
     else:
         repeat = request.form.get("repeat", quest.get("repeat", "daily"))
-        assigned = _task_children(db)
-        if assigned is None:
-            return redirect(url_for("parent.quests"))
+        assigned = [oid(v) for v in request.form.getlist("assigned_to")]
         db.quests.update_one({"_id": quest["_id"]}, {"$set": {
             "title": request.form.get("title", quest["title"]).strip()[:80] or quest["title"],
             "emoji": (request.form.get("emoji", "").strip() or "⭐")[:4],
@@ -554,9 +566,9 @@ def update_quest(quest_id):
             "description": request.form.get("description", "").strip()[:240],
             "subtasks": parse_subtasks(request.form.get("subtasks", ""),
                                        quest.get("subtasks")),
-            "assigned_to": assigned,
+            "assigned_to": [a for a in assigned if a],
         }})
-        flash(f"已更新「{quest['title']}」。", "success")
+        flash(f"Updated '{quest['title']}'.", "success")
     return redirect(url_for("parent.quests"))
 
 
@@ -564,19 +576,62 @@ def update_quest(quest_id):
 # family
 # ---------------------------------------------------------------------------
 
-@bp.get("/family")
+@bp.route("/family", methods=["GET", "POST"])
 @parent_required
 def family():
     db = get_db()
-    inactive = (list(db.users.find({"role": "kid", "status": "inactive"},
-                                   {"name": 1, "points": 1, "avatar": 1}).sort("name", 1))
-                if g.is_family_parent else [])
-    return render_template("parent/family.html", inactive=inactive,
-                           kids=list_kids(db),
-                           parents=[p for p in list_parents(db) if p.get("status") != "inactive"],
-                           avatars=AVATARS,
-                           colors=COLORS,
-                           )
+    policy = registry().feature_policies.find_one({"_id": "family_invites"}) or {}
+    can_invite = g.is_family_parent and policy.get("enabled", True)
+    claim_id = None
+    code = None
+    if request.method == "POST":
+        if not g.is_family_parent:
+            abort(403)
+        if request.form.get("action") == "link_parent":
+            claim_id = oid(request.form.get("parent_id"))
+            if claim_id is None:
+                abort(400)
+        elif request.form.get("action") != "invite":
+            abort(400)
+        if not can_invite:
+            return "家庭邀请暂时停用。", 503
+        if _rate_limited(registry(), "family-invitations", str(g.account["_id"]), limit=12):
+            abort(429)
+        try:
+            code = issue_invitation(g.family_id, g.account["_id"], parent_id=claim_id)
+        except ValueError as error:
+            flash(str(error), "error")
+
+    pending = []
+    if g.is_family_parent:
+        pending = registry().family_invitations.find({
+            "family_id": g.family_id, "issued_by": g.account["_id"],
+            "status": "open", "expires_at": {"$gt": now()},
+        }).sort("issued_at", -1).limit(30)
+    kids = list_kids(db, include_inactive=g.is_family_parent)
+    pets = {pet["kid_id"]: pet for pet in db.pets.find(
+        {"is_active": True, "kid_id": {"$in": [kid["_id"] for kid in kids]}},
+        {"kid_id": 1, "name": 1, "hp": 1},
+    )}
+    parents = [p for p in list_parents(db) if p.get("status") != "inactive"]
+    managed_names = {p["_id"]: p["name"] for p in parents if p.get("managed_parent")}
+    return render_navigation_page(
+        "parent/family.html", kids=kids, pets=pets, parents=parents,
+        invite_hours=invitation_hours(policy), managed_names=managed_names, claim_name=managed_names.get(claim_id),
+        avatars=AVATARS, colors=COLORS, can_invite=can_invite, code=code, pending=pending,
+    )
+
+
+@bp.post("/family/invites/<invite_id>/revoke")
+@parent_required
+def revoke_invitation(invite_id):
+    if not g.is_family_parent:
+        abort(403)
+    registry().family_invitations.update_one(
+        {"_id": invite_id, "family_id": g.family_id, "issued_by": g.account["_id"], "status": "open"},
+        {"$set": {"status": "revoked"}},
+    )
+    return redirect(url_for("parent.family", _anchor="family-invitations"))
 
 
 @bp.post("/family/kids")
@@ -592,16 +647,18 @@ def add_kid():
 
     pin = request.form.get("pin", "").strip()
     if not valid_pin(pin):
-        flash("请用 4 至 6 位数字设置成员口令。", "error")
+        flash("请设置 4 至 6 位数字 PIN。", "error")
         return redirect(url_for("parent.family"))
 
-    kid_id = create_kid(
-        db, name, request.form.get("avatar") or AVATARS[0], request.form.get("color") or COLORS[0][1],
-        pin=pin, points=as_int(request.form.get("points"), default=0, low=0, high=100000),
-        actor=g.user)
+    create_kid(db, name,
+               request.form.get("avatar") or AVATARS[0],
+               request.form.get("color") or COLORS[0][1],
+               pin=pin or None,
+               points=as_int(request.form.get("points"), default=0, low=0, high=100000),
+               actor=g.user)
     db.audit_logs.insert_one({
         "actor_id": g.user["_id"], "actor_role": "parent", "action": "kid.created",
-        "target_type": "user", "target_id": str(kid_id),
+        "target_type": "user", "target_id": name,
         "reason": "添加家庭成员", "created_at": __import__("datetime").datetime.now(
             __import__("datetime").timezone.utc),
     })
@@ -617,63 +674,54 @@ def update_kid(kid_id):
     db = get_db()
     kid = get_user(db, kid_id)
     if not kid or kid["role"] != "kid":
-        flash("找不到这个孩子。", "error")
+        flash("Couldn't find that child.", "error")
         return redirect(url_for("parent.family"))
 
     action = request.form.get("action")
-    if action == "restore":
-        def restore(tx):
-            changed = db.users.update_one(
-                {"_id": kid["_id"], "role": "kid", "status": "inactive"},
-                {"$set": {"status": "active"}, "$inc": {"auth_version": 1}}, session=tx)
-            if changed.modified_count:
-                db.audit_logs.insert_one({
-                    "actor_id": g.user["_id"], "actor_role": "parent", "action": "kid.restored",
-                    "target_type": "user", "target_id": str(kid["_id"]), "created_at": now()
-                }, session=tx)
-            return changed.modified_count
-        with db.client.start_session() as tx:
-            changed = tx.with_transaction(restore)
-        flash("已恢复账户，请重新解锁。" if changed else "账户状态已更新，请刷新。", "info")
-        return redirect(url_for("parent.family"))
-    if kid.get("status") == "inactive":
-        abort(409)
-    if action == "delete":
-        def deactivate(session):
-            for records in (db.quest_claims, db.redemptions):
-                if records.find_one({"kid_id": kid["_id"], "status": "pending"}, session=session):
-                    return False
-            db.users.update_one({"_id": kid["_id"]},
-                                {"$set": {"status": "inactive"}, "$inc": {"auth_version": 1}}, session=session)
+    if action in ("deactivate", "delete", "restore"):
+        restore = action == "restore"
+
+        def change_status(tx):
+            # Invalidate even sessions that have not been used since deactivation.
+            result = db.users.update_one(
+                {"_id": kid["_id"], "role": "kid",
+                 "status": "inactive" if restore else {"$ne": "inactive"}},
+                {"$set": {"status": "active" if restore else "inactive"}, "$inc": {"auth_version": 1}},
+                session=tx,
+            )
+            if not result.modified_count:
+                return False
+            db.audit_logs.insert_one({
+                "actor_id": g.user["_id"], "actor_role": "parent",
+                "action": "kid.restored" if restore else "kid.deactivated",
+                "target_type": "user", "target_id": str(kid["_id"]),
+                "reason": "家长恢复儿童账户" if restore else "家长停用儿童账户", "created_at": now(),
+            }, session=tx)
             return True
 
-        with db.client.start_session() as session:
-            if not session.with_transaction(deactivate):
-                flash("请先处理该孩子的待审核任务和待交付奖励。", "warn")
-                return redirect(url_for("parent.family"))
-        db.audit_logs.insert_one({
-            "actor_id": g.user["_id"], "actor_role": "parent",
-            "action": "kid.deactivated", "target_type": "user",
-            "target_id": str(kid["_id"]), "reason": "家长停用儿童账户",
-            "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
-        })
-        flash(f"已停用 {kid['name']} 的账户，积分及历史记录已保留。", "info")
+        with db.client.start_session() as tx:
+            changed = tx.with_transaction(change_status)
+        if changed:
+            if restore:
+                flash(f"已恢复 {kid['name']} 的账户。", "success")
+            else:
+                flash(f"已停用 {kid['name']} 的账户，积分及历史记录已保留。", "info")
         return redirect(url_for("parent.family"))
 
     if action == "pin":
         pin = request.form.get("pin", "").strip()
         if not valid_pin(pin):
-            flash("成员口令必须为 4 至 6 位数字。", "error")
+            flash("PIN 必须为 4 至 6 位数字。", "error")
         else:
             set_kid_pin(db, kid["_id"], pin or None)
             db.audit_logs.insert_one({
                 "actor_id": g.user["_id"], "actor_role": "parent",
                 "action": "kid.pin.updated", "target_type": "user",
-                "target_id": str(kid["_id"]), "reason": "家长重置孩子的成员口令",
+                "target_id": str(kid["_id"]), "reason": "家长重置儿童 PIN",
                 "created_at": __import__("datetime").datetime.now(
                     __import__("datetime").timezone.utc),
             })
-            flash(f"已更新 {kid['name']} 的成员口令。", "success")
+            flash(f"已更新 {kid['name']} 的 PIN。", "success")
         return redirect(url_for("parent.family"))
 
     before = {"name": kid.get("name"), "avatar": kid.get("avatar"),
@@ -725,6 +773,8 @@ def update_parent_access(user_id):
         return redirect(url_for("parent.family"))
     if not (parent.get("managed_parent") or parent["_id"] == g.user["_id"]):
         abort(404)
+    destination = (url_for("parent.account", _anchor="parent-pin") if action == "pin"
+                   else url_for("parent.family"))
     if action == "remove" and parent.get("managed_parent"):
         changes = {"status": "inactive"}
     elif action == "pin" and valid_pin(pin):
@@ -732,21 +782,31 @@ def update_parent_access(user_id):
             if _rate_limited(db, "owner-pin", str(parent["_id"])):
                 abort(429)
             if not verify_member_pin(parent, request.form.get("current_pin", "")):
-                flash("当前家长口令不正确。", "error")
-                return redirect(url_for("parent.family"))
+                flash("当前家长 PIN 不正确。", "error")
+                return redirect(destination)
         changes = pin_fields(pin)
     else:
-        flash("请用 4 至 6 位数字设置成员口令。", "error")
-        return redirect(url_for("parent.family"))
-    result = db.users.update_one(
-        {"_id": parent["_id"], "status": {"$ne": "inactive"}, "pin_hash": parent["pin_hash"]},
-        {"$set": changes, "$inc": {"auth_version": 1}},
-    )
-    if not result.matched_count:
+        flash("请设置 4 至 6 位数字 PIN。", "error")
+        return redirect(destination)
+    def update_access(transaction):
+        result = db.users.update_one(
+            {"_id": parent["_id"], "status": {"$ne": "inactive"}, "pin_hash": parent["pin_hash"],
+             "managed_parent": True if parent.get("managed_parent") else {"$ne": True}},
+            {"$set": changes, "$inc": {"auth_version": 1}}, session=transaction,
+        )
+        if result.matched_count and parent.get("managed_parent"):
+            registry().family_invitations.update_many(
+                {"family_id": g.family_id, "parent_id": parent["_id"], "status": "open"},
+                {"$set": {"status": "revoked"}}, session=transaction)
+        return result.matched_count
+
+    with registry().client.start_session() as handle:
+        matched = handle.with_transaction(update_access)
+    if not matched:
         flash("家长访问权限已变更，请刷新后重试。", "error")
-        return redirect(url_for("parent.family"))
+        return redirect(destination)
     flash("已更新家长访问权限。", "success")
-    return redirect(url_for("public.who" if parent["_id"] == g.user["_id"] else "parent.family"))
+    return redirect(url_for("public.who") if parent["_id"] == g.user["_id"] else destination)
 
 
 @bp.get("/news")
@@ -783,8 +843,14 @@ def account():
         update_identity()
         return redirect(url_for("parent.account"))
 
+    managed_parents = []
+    if g.is_family_parent:
+        managed_parents = get_db().users.find(
+            {"role": "parent", "managed_parent": True, "status": {"$ne": "inactive"},
+             "_id": {"$ne": g.user["_id"]}}, {"name": 1},
+        ).sort("name", 1)
     return render_template("parent/account.html",
-                           me=g.user,
+                           me=g.user, managed_parents=managed_parents,
                            avatars=PARENT_AVATARS,
                            channels=CHANNELS, events=events_for("parent"), summary=channel_summary,
                            account=system_account,

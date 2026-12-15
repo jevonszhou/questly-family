@@ -1,0 +1,180 @@
+{% from 'partials/preview_icons.html' import icon, coin %}
+{% from 'partials/quest_applications.html' import note_field, submission_note, application_notes with context %}
+{% macro art(emoji, fallback='#eaf2ff') -%}
+  {% set palette = {'📚':'#eaf2ff','🧹':'#fff1de','⚽':'#e8f8f0','✏️':'#eeeaff','🪥':'#e4f7ff','🧽':'#ffe9df','📺':'#e9f1ff','🍦':'#ffefef','🧱':'#fff5dc','🎡':'#e8f7f5','🍿':'#f4edff','🎁':'#ffecec','⭐':'#fff5dc'} %}
+  <span class="pic" style="background:{{ palette.get(emoji, fallback) }}">{{ emoji }}</span>
+{%- endmacro %}
+{% macro empty(text) %}<div class="empty">{{ _(text) }}</div>{% endmacro %}
+{% macro card_link(href, endpoint='', label='查看全部') -%}
+<a class="preview-link link" href="{{ href }}"{% if endpoint and pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(label) }}{{ icon('next', 15) }}</a>
+{%- endmacro %}
+{% macro approval_row(item, redemption=false, ledger_url='', endpoint='') -%}
+  {% set dlg = ('preview-r-' if redemption else 'preview-q-') ~ item._id %}
+  {% set title = item.reward_title if redemption else item.quest_title %}
+  {% set amount = -item.charged_points if redemption else item.points %}
+  {% set approve_label = '确认交付' if redemption else '通过并发分' %}
+  {% set reject_label = '拒绝并退款' if redemption else '退回修改' %}
+  {% set refunded = redemption and item.returned_points %}
+  {% if redemption %}
+    {% set state = '已交付' if item.status == 'approved' else '已退款' if refunded else '已拒绝' if item.status == 'rejected' else '待交付' %}
+  {% else %}
+    {% set state = '已通过' if item.status == 'approved' else '已驳回' if item.status == 'rejected' else '待审核' %}
+  {% endif %}
+  <div class="row review-row{% if not preview_is_child and item.status == 'pending' %} actionable{% endif %}">
+    {{ art(item.reward_emoji if redemption else item.quest_emoji) }}
+    <div class="grow"><button class="text" type="button" data-preview-dialog="{{ dlg }}-detail">{{ title }}</button>
+      <small>{% if approval_all|default(false) %}{{ item.kid_name }} · {% endif %}{{ item.created_at|datetime }} · {{ _('提交') }}</small>
+      {% if refunded %}<small class="returned">{{ _('已退还 {0} 积分').format(item.returned_points) }}</small>{% endif %}
+      {% if ledger_url %}{{ card_link(ledger_url, endpoint, '查看积分流水') }}{% endif %}
+    </div>
+    <strong class="{{ 'green' if redemption else 'red' }}">{{ amount|signed }}</strong>
+    {% if not preview_is_child and item.status == 'pending' %}
+      <div class="review">
+        <button class="ok" type="button" data-preview-dialog="{{ dlg }}-approve">{{ _(approve_label) }}</button>
+        <button class="no" type="button" data-preview-dialog="{{ dlg }}-reject">{{ _(reject_label) }}</button>
+      </div>
+    {% else %}
+      <span class="tag {{ 'good' if item.status == 'approved' else 'bad' if item.status == 'rejected' }}">{{ _(state) }}</span>
+    {% endif %}
+  </div>
+  <dialog class="preview-dialog" id="{{ dlg }}-detail" aria-label="{{ _('申请详情') }}">
+    <div class="head"><h2>{{ _('申请详情') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+    <p>{{ item.kid_name }}　{{ title }}</p><p>{{ _('积分') }}　{{ amount|signed }}</p><p>{{ item.created_at|datetime }}</p>
+    {% if redemption %}
+      <p>{{ _(state) }}{% if refunded %} · {{ _('已退还 {0} 积分').format(item.returned_points) }}{% endif %}</p>
+    {% else %}
+      {{ application_notes(item) }}
+      {% if item.submitted_steps %}
+        <p><b>{{ _('已完成步骤') }}</b></p>
+        <ul>{% for step in item.submitted_steps %}<li>{{ step }}</li>{% endfor %}</ul>
+      {% endif %}
+    {% endif %}
+  </dialog>
+  {% if not preview_is_child and item.status == 'pending' %}
+    {% for decision, label in [('approve', approve_label), ('reject', reject_label)] %}
+      <dialog class="preview-dialog" id="{{ dlg }}-{{ decision }}" aria-label="{{ _(label) }}">
+        <div class="head"><h2>{{ _(label) }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+        <p>{{ item.kid_name }} · {{ title }}</p>
+        {% if redemption and decision == 'reject' %}
+          <p class="refund-amount">{{ _('将退还') }} <strong>{{ item.charged_points }}</strong> {{ _('积分') }}</p>
+          <p>{{ _('确认后将拒绝此次兑换，积分退回到{0}的积分账户。').format(item.kid_name) }}</p>
+        {% elif redemption %}
+          <p>{{ _('兑换时已扣除 {0} 积分，确认交付不会再次扣分。').format(item.charged_points) }}</p>
+        {% else %}
+          <p>{{ _('积分') }}　{{ amount|signed }}</p>
+          {{ application_notes(item) }}
+        {% endif %}
+        <form method="post" action="{{ url_for('parent.decide_redemption_route', redemption_id=item._id) if redemption else url_for('parent.decide_claim_route', claim_id=item._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+          {{ csrf_field() }}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+          {% if not redemption %}{{ note_field('review_note', '审核意见（选填）') }}{% endif %}
+          {% if redemption and decision == 'reject' %}<input type="hidden" name="quoted_refund" value="{{ item.charged_points }}">{% endif %}
+          <div class="actions">
+            <button type="button" class="outline" data-preview-close>{{ _('取消') }}</button>
+            <button type="submit" class="primary" name="decision" value="{{ decision }}">{{ _(label) }}</button>
+          </div>
+        </form>
+      </dialog>
+    {% endfor %}
+  {% endif %}
+{%- endmacro %}
+{% macro task_row(item, loop_index=0, task_page=false) -%}
+  {% set can_submit = preview_is_child and item.state == 'open' and not item.steps_left %}
+  {% set form_id = 'quest-claim-' ~ item._id %}
+  <div class="row" id="quest-{{ item._id }}">
+    {% set palette = ['#eaf2ff','#fff1de','#e8f8f0','#e5f5ff','#eeeaff','#ffe9df'] if task_page else ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'] %}
+    {{ art(item.emoji, palette[loop_index % (palette|length)]) }}
+    <div class="grow">
+      <b>{{ item.title }}</b>
+      {% if task_page %}
+        {% set schedule = {'daily':'每天 {0} 次', 'weekly':'每周 {0} 次', 'monthly':'每月 {0} 次', 'once':'总计 {0} 次'} %}
+        {% set once = {'daily':'每天一次', 'weekly':'每周一次', 'monthly':'每月一次', 'once':'仅一次'} %}
+        <small>{{ _(once.get(item.repeat, '每天一次')) if item.limit == 1 else _(schedule.get(item.repeat, '每天 {0} 次')).format(item.limit) }}</small>
+        {% if item.description %}<small>{{ item.description }}</small>{% endif %}
+        {% if item.limit > 1 %}<small>{{ _('已完成 {0} 次 · 待审核 {1} 次 · 还可提交 {2} 次').format(item.done_count, item.pending_count, [0, item.limit - item.used]|max) }}</small>{% endif %}
+      {% else %}
+        <small>{{ {'daily':'每天','weekly':'每周','monthly':'每月','once':'仅一次'}.get(item.repeat, '每天') }}{% if item.repeat != 'once' %}{{ _('一次') if item.limit == 1 else item.limit ~ ' 次' }}{% endif %}</small>
+      {% endif %}
+      {% if can_submit %}{{ submission_note(form_id) }}{% endif %}
+    </div>
+    <strong class="{{ 'green' if task_page else 'red' }}">{{ item.points|signed }}</strong>
+    {% if item.state == 'pending' %}<span class="tag">{{ _('待审核') }}</span>
+    {% elif item.state == 'done' %}<span class="tag good">{{ _('已完成') }}</span>
+    {% elif can_submit %}
+      <form id="{{ form_id }}" method="post" action="{{ url_for('kid.finish_quest', quest_id=item._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+        {{ csrf_field() }}{{ idempotency_field() }}
+        {% if task_page %}<input type="hidden" name="return_to" value="tasks">{% endif %}
+        <button type="submit" class="outline small">{{ _('提交申请') }}</button>
+      </form>
+    {% elif task_page and item.state == 'open' %}
+      <span class="tag">{{ _('还差 {0} 项步骤').format(item.steps_left) }}</span>
+    {% endif %}
+  </div>
+  {% if preview_is_child and item.steps_total and (item.state == 'open' or (not task_page and item.state != 'done')) %}
+    <details class="preview-steps"{% if item.steps_left %} open{% endif %}><summary>{{ _('任务步骤') }} · {{ item.steps_done }}/{{ item.steps_total }}</summary>
+      {% for step in item.subtasks %}
+        <form method="post" action="{{ url_for('kid.tick_step', quest_id=item._id, subtask_id=step.id) }}"{% if task_page and partial_forms %} data-partial-form{% endif %}>
+          {{ csrf_field() }}
+          {% if task_page %}
+            <input type="hidden" name="return_to" value="tasks">
+            <input type="hidden" name="complete" value="{{ '0' if step.id in item.ticked else '1' }}">
+          {% endif %}
+          <button type="submit" class="pick" aria-pressed="{{ 'true' if step.id in item.ticked else 'false' }}">{{ '✓' if step.id in item.ticked else '○' }} {{ step.text }}</button>
+        </form>
+      {% endfor %}
+    </details>
+  {% endif %}
+{%- endmacro %}
+
+{% macro reward_tiles(rewards, edit=false) -%}
+  {% if rewards %}
+    <div class="rewards{% if edit %} full{% endif %}">
+      {% for reward in rewards %}
+        <div>
+          <a class="prize" href="{{ url_for('kid.shop') if preview_is_child else url_for('parent.rewards', kid=preview_child._id if preview_child else '') }}"{% if pilot_scope %} data-partial-link="{{ 'kid.shop' if preview_is_child else 'parent.rewards' }}"{% endif %}>
+            {{ art(reward.emoji, ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5]) }}
+            <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
+          </a>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}{{ empty('暂无奖励') }}{% endif %}
+{%- endmacro %}
+{% macro points_dialog(child, deduct=false) -%}
+  {% set dialog = 'preview-points-deduct' if deduct else 'preview-points-add' %}
+  {% set label = '手动扣分' if deduct else '手动加分' %}
+  <dialog class="preview-dialog" id="{{ dialog }}" aria-label="{{ _(label) }}">
+    <div class="head"><h2>{{ _(label) }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+    {% set limit = manual_rules.max_manual_delta %}
+    {% if not limit %}
+    <p>{{ _('当前家庭已暂停手动加扣分。') }}</p>
+    {% else %}
+    {% set amount = [10, limit]|min %}
+    {% set projected = child.points + (-amount if deduct else amount) %}
+    {% set insufficient = deduct and projected < manual_rules.min_balance %}
+    <form action="{{ url_for('parent.award') }}" method="post" data-points-preview data-floor="{{ manual_rules.min_balance }}">
+      {{ csrf_field() }}{{ idempotency_field() }}
+      <input type="hidden" name="member_scope" value="{{ manual_scope }}">
+      <input type="hidden" name="next" value="{{ url_for('parent.kid_detail', kid_id=child._id, days=wallet_days) if wallet_days is defined else url_for('parent.dashboard', kid=child._id) }}">
+      {% if deduct %}<input type="hidden" name="negate" value="1">{% endif %}
+      <label>{{ _('孩子') }}<select name="kid_id">{% for member in preview_children %}<option value="{{ member._id }}" data-balance="{{ member.points }}"{% if wallet_days is defined %} data-wallet-url="{{ url_for('parent.kid_detail', kid_id=member._id, days=wallet_days) }}"{% endif %}{% if member._id == child._id %} selected{% endif %}>{{ member.name }}</option>{% endfor %}</select></label>
+      <label>{{ _('积分数量') }}<input type="number" required name="amount" value="{{ amount }}" min="1" max="{{ limit }}" inputmode="numeric"></label>
+      <small>{{ _('单次上限') }} {{ limit }}{% if deduct and manual_rules.min_balance %} · {{ _('最低保留积分') }} {{ manual_rules.min_balance }}{% endif %}</small>
+      <label>{{ _('原因') }}<input type="text" required name="reason" maxlength="240"></label>
+      <p>{{ _('预计余额') }} <output name="projected_balance" aria-live="polite">{{ '—' if insufficient else projected }}</output></p>
+      <p data-balance-warning role="status"{% if not insufficient %} hidden{% endif %}>{{ _('当前余额不足。') }}</p>
+      <div class="actions"><button class="outline" type="button" data-preview-close>{{ _('取消') }}</button><button type="submit" class="primary">{{ _('确认扣分') if deduct else _('确认加分') }}</button></div>
+    </form>
+    {% endif %}
+  </dialog>
+{%- endmacro %}
+
+{% macro period_picker(period) -%}
+    <form method="get" action="{{ request.path }}" data-preview-get>
+      {% if not preview_is_child and wallet_days is not defined %}<input type="hidden" name="kid" value="{{ preview_child._id }}">{% endif %}
+      <select name="days" aria-label="{{ _('统计周期') }}" data-preview-submit>
+        <option value="7"{% if period == 7 %} selected{% endif %}>{{ _('近 7 天') }}</option>
+        <option value="30"{% if period == 30 %} selected{% endif %}>{{ _('近 30 天') }}</option>
+      </select>
+      <noscript><button class="outline small" type="submit">{{ _('查看') }}</button></noscript>
+    </form>
+{%- endmacro %}

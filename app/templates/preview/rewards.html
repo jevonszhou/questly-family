@@ -1,0 +1,34 @@
+{% from 'partials/preview_icons.html' import icon, coin %}
+{% from 'preview/components.html' import approval_row, empty with context %}
+{% include 'preview/selector.html' %}
+<section class="card">
+  <div class="head"><h2>{{ _('可用积分') }} {{ preview_child.points if preview_child else '—' }}</h2>
+    <button class="primary small" type="button" data-preview-dialog="preview-reward-new">{{ icon('plus', 16) }}{{ _('新增奖励') }}</button>
+  </div>
+  {% if rewards %}
+    <div class="rewards full">
+    {% for r in rewards %}
+      <div>
+        <button class="prize" type="button" data-preview-dialog="preview-reward-{{ r._id }}">
+          <span class="pic" style="background:{{ ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5] }}">{{ r.emoji }}</span><b>{{ r.title }}</b><span>{{ coin() }}{{ r.cost }}</span>
+        </button>
+        <div class="tools">
+          <button type="button" class="link" data-preview-dialog="preview-reward-{{ r._id }}">{{ _('编辑') }}</button>
+          <form method="post" action="{{ url_for('parent.update_reward', reward_id=r._id) }}">{{ csrf_field() }}<button type="submit" name="action" value="toggle" class="link">{{ _('下架') if r.active else _('上架') }}</button></form>
+        </div>
+        <dialog class="preview-dialog preview-editor" id="preview-reward-{{ r._id }}" aria-label="{{ _('编辑奖励') }}">
+          <div class="head"><h2>{{ _('编辑奖励') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+          {% include 'parent/_reward_update_form.html' %}
+        </dialog>
+      </div>
+    {% endfor %}
+    </div>
+  {% else %}{{ empty('暂无奖励') }}{% endif %}
+</section>
+<section class="card"><div class="head"><h2>{{ _('兑换记录') }}</h2></div>
+  {% for item in preview_redemptions %}{{ approval_row(item, true) }}{% else %}{{ empty('还没有兑换记录') }}{% endfor %}
+</section>
+<dialog class="preview-dialog preview-editor" id="preview-reward-new" aria-label="{{ _('新增奖励') }}">
+  <div class="head"><h2>{{ _('新增奖励') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+  {% include 'parent/_reward_create_form.html' %}
+</dialog>

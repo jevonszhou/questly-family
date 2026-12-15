@@ -1,6 +1,7 @@
 """Domain operations. Everything that touches points goes through here so the
 ledger in `transactions` always matches the cached balance on the kid's doc."""
 
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 import re
 
@@ -8,6 +9,8 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from werkzeug.security import check_password_hash, generate_password_hash
 from pymongo.errors import DuplicateKeyError
+
+from .services.quests import QuestNoteTooLong, normalize_quest_note
 
 AVATARS = [
     "\U0001f98a", "\U0001f43c", "\U0001f984", "\U0001f42f", "\U0001f438",
@@ -123,8 +126,11 @@ def get_user(db, user_id):
     return db.users.find_one({"_id": _id}) if _id else None
 
 
-def list_kids(db):
-    return list(db.users.find({"role": "kid", "status": {"$ne": "inactive"}}).sort("name", 1))
+def list_kids(db, *, include_inactive=False):
+    query = {"role": "kid"}
+    if not include_inactive:
+        query["status"] = {"$ne": "inactive"}
+    return list(db.users.find(query).sort("name", 1))
 
 
 def list_parents(db):
@@ -170,14 +176,27 @@ def create_kid(db, name, avatar, color, pin=None, points=0, actor=None):
         "status": "active",
         "created_at": now(),
     }
-    kid_id = db.users.insert_one(doc).inserted_id
-    kid = db.users.find_one({"_id": kid_id})
     from .services.pets import ensure_pet
-    ensure_pet(db, kid)
-    if int(points or 0) > 0:
-        adjust_points(db, kid_id, int(points), "初始积分", actor,
-                      kind="parent_award", source_type="initial")
-    return kid_id
+    from .services.points import apply_points_in_session
+
+    opening = int(points or 0)
+    if not 0 <= opening <= 100000:
+        raise ValueError("初始积分应在 0 至 100000 之间。")
+
+    def create(session):
+        kid_id = db.users.insert_one(doc, session=session).inserted_id
+        ensure_pet(db, doc, session=session)
+        if opening:
+            updated, _ = apply_points_in_session(
+                db, session, kid_id, opening, "初始积分", actor, "opening_balance",
+                idempotency_key=f"opening:{kid_id}", source_type="opening_balance",
+                source_id=kid_id, stamp=doc["created_at"])
+            if not updated:
+                raise RuntimeError("无法写入期初积分。")
+        return kid_id
+
+    with db.client.start_session() as session:
+        return session.with_transaction(create)
 
 
 def verify_parent(db, identity, password):
@@ -414,13 +433,31 @@ def stock_mode(reward):
     return "unlimited" if reward.get("stock") is None else "fixed"
 
 
-def stock_used(db, reward, kid, local_now):
-    """How many of this reward's periodic allowance have already gone."""
-    # Use the exact reservation bucket that redeem() debits and refunds.
-    scoped = kid["_id"] if kid and reward.get("stock_scope", "child") == "child" else None
-    period = period_key(reward.get("stock_period", "daily"), local_now)
-    usage = db.stock_usage.find_one({"reward_id": reward["_id"], "kid_id": scoped, "period": period})
-    return max(0, int((usage or {}).get("used", 0)))
+def stock_bucket(reward, kid, local_now):
+    kind = reward.get("stock_period") or "daily"
+    period = period_key(kind, local_now)
+    generation = reward.get("stock_generation", 0)
+    return {
+        "reward_id": reward["_id"],
+        "kid_id": kid["_id"] if reward.get("stock_scope") != "family" and kid else None,
+        "period": f"{generation}:{period}" if generation else period,
+    }
+
+
+def stock_used(db, reward, kid, local_now, *, session=None):
+    """Read the same inventory bucket the checkout transaction reserves."""
+    bucket = stock_bucket(reward, kid, local_now)
+    counter = db.stock_usage.find_one(bucket, {"used": 1}, session=session)
+    if counter is not None:
+        return max(0, int(counter.get("used", 0)))
+    # A missing counter can be rebuilt from orders that explicitly retained
+    # this reservation, without guessing how an older order was fulfilled.
+    return db.redemptions.count_documents({
+        "reward_id": reward["_id"],
+        "stock_reservation.kid_id": bucket["kid_id"],
+        "stock_reservation.period": bucket["period"],
+        "status": {"$in": ["pending", "approved"]},
+    }, session=session)
 
 
 def stock_left(db, reward, kid, local_now):
@@ -459,9 +496,9 @@ def annotate_rewards(db, rewards, kid, local_now):
     return out
 
 
-def redeem(db, kid, reward, local_now=None, idempotency_key=None):
+def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost=None):
     from .services.redemptions import redeem as apply
-    return apply(db, kid, reward, local_now, idempotency_key)
+    return apply(db, kid, reward, local_now, idempotency_key, quoted_cost=quoted_cost)
 
 
 def _periodic_sold_out(reward):
@@ -472,22 +509,25 @@ def _periodic_sold_out(reward):
     return f"你已用完{per}的兑换额度，请稍后再来。"
 
 
-def decide_redemption(db, redemption_id, approve, actor):
+def decide_redemption(db, redemption_id, approve, actor, *, quoted_refund=None):
     from .services.redemptions import decide_redemption as apply
-    return apply(db, redemption_id, approve, actor)
+    return apply(db, redemption_id, approve, actor, quoted_refund=quoted_refund)
 
 
-def pending_redemptions(db):
-    return list(db.redemptions.find({"status": "pending"}).sort("created_at", 1))
+def pending_redemptions(db, *, kid_id=None):
+    from .services.redemptions import display_redemptions
+    query = {"status": "pending"}
+    if kid_id is not None:
+        query["kid_id"] = kid_id
+    return display_redemptions(db, db.redemptions.find(query).sort("created_at", 1))
 
 
 def redemptions_for(db, kid_id, limit=30):
     _id = oid(kid_id)
     if not _id:
         return []
-    return list(
-        db.redemptions.find({"kid_id": _id}).sort("created_at", -1).limit(limit)
-    )
+    from .services.redemptions import display_redemptions
+    return display_redemptions(db, db.redemptions.find({"kid_id": _id}).sort("created_at", -1).limit(limit))
 
 
 # --------------------------------------------------------------------------
@@ -522,33 +562,86 @@ def parse_subtasks(raw, existing=None):
     return out
 
 
+def _progress_scope(quest, kid, key):
+    return {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key}
+
+
+def _progress_version(kid, period, progress):
+    revision = progress.get("revision") or progress.get("_id") or "-"
+    return f"{period}:{kid.get('quest_claim_revision', 0)}:{revision}"
+
+
+def _step_update(subtask_id, completed):
+    operation = "$addToSet" if completed else "$pull"
+    return {operation: {"done": subtask_id}, "$set": {"updated_at": now(), "revision": ObjectId()}}
+
+
 def quest_progress(db, quest, kid, key):
     """Which subtasks this child has ticked for this period."""
-    doc = db.quest_progress.find_one(
-        {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key})
+    doc = db.quest_progress.find_one(_progress_scope(quest, kid, key))
     return set((doc or {}).get("done", []))
 
 
 def toggle_subtask(db, quest, kid, key, subtask_id, *, completed=None):
-    """Tick or untick one step. Returns the resulting set of ticked ids."""
-    valid = {t["id"] for t in quest.get("subtasks", [])}
+    """Set an explicit step state, or toggle for forms without a target state."""
+    valid = {t["id"] for t in quest.get("subtasks") or []}
     if subtask_id not in valid:
         return quest_progress(db, quest, kid, key)
 
-    if completed is None:  # Previously rendered forms had no target state.
+    if completed is None:
         completed = subtask_id not in quest_progress(db, quest, kid, key)
-    op = "$addToSet" if completed else "$pull"
-    db.quest_progress.update_one(
-        {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key},
-        {op: {"done": subtask_id}, "$set": {"updated_at": now()}, "$inc": {"version": 1}},
-        upsert=True,
-    )
+    scope = _progress_scope(quest, kid, key)
+    update = _step_update(subtask_id, completed)
+    try:
+        db.quest_progress.update_one(scope, update, upsert=completed)
+    except DuplicateKeyError:
+        db.quest_progress.update_one(scope, update)
     return quest_progress(db, quest, kid, key)
 
 
-def clear_progress(db, quest, kid, key):
+def update_quest_step(db, quest, kid, local_now, step_id, completed, expected_version):
+    """Compare the period and revision before modifying a step from the API."""
+    def commit(session):
+        current = db.quests.find_one({"_id": quest["_id"], "active": True}, session=session)
+        if not current:
+            return None
+        assigned = current.get("assigned_to") or []
+        if ((assigned and kid["_id"] not in assigned)
+                or not any(step["id"] == step_id for step in current.get("subtasks") or [])):
+            return None
+        # Claim submission locks the same child before clearing completed steps.
+        member = db.users.find_one_and_update(
+            {"_id": kid["_id"], "role": "kid", "status": {"$ne": "inactive"}},
+            {"$inc": {"step_write_revision": 1}}, session=session)
+        if not member:
+            return None
+        period = period_key(current.get("repeat", "daily"), local_now)
+        scope = _progress_scope(current, member, period)
+        progress = db.quest_progress.find_one(scope, session=session) or {}
+        version = _progress_version(member, period, progress)
+        done = set(progress.get("done", []))
+        if version != expected_version:
+            return {"conflict": True}
+        if (step_id in done) != completed:
+            update = _step_update(step_id, completed)
+            db.quest_progress.update_one(scope, update, upsert=completed, session=session)
+            progress = db.quest_progress.find_one(scope, session=session) or {}
+            version = _progress_version(member, period, progress)
+            done = progress.get("done", [])
+        return {"conflict": False, "revision": version, "done": done}
+
+    try:
+        with db.client.start_session() as session:
+            return session.with_transaction(commit)
+    except DuplicateKeyError:
+        # A regular page can create progress while the API is making its first write.
+        return {"conflict": True}
+
+
+def clear_progress(db, quest, kid, key, *, session=None):
     db.quest_progress.delete_one(
-        {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key})
+        {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key},
+        session=session)
 
 
 def quest_times(quest):
@@ -556,52 +649,51 @@ def quest_times(quest):
     return max(1, int(quest.get("times_per_period") or 1))
 
 
-def quest_claims_in_period(db, quest, kid, key):
-    """Claims that count toward the limit — rejected ones don't."""
-    return list(db.quest_claims.find({
-        "quest_id": quest["_id"], "kid_id": kid["_id"], "period": key,
-        "status": {"$in": ["pending", "approved"]},
-    }))
-
-
 def quests_for_kid(db, kid, local_now):
     """Active quests assigned to this kid, annotated with how many times
     they've done it this period and whether another go is available."""
+    # Group by *current* period so a change of recurrence cannot reuse old progress.
+    periods = defaultdict(list)
+    step_periods = defaultdict(list)
     out = []
-    tasks = list_quests(db, active_only=True)
-    by_period = {}
-    if tasks:
-        query = {"kid_id": kid["_id"], "quest_id": {"$in": [q["_id"] for q in tasks]},
-                 "period": {"$in": [period_key(freq, local_now) for freq in REPEAT_CHOICES]}}
-        for entry in db.quest_claims.find(query, {"quest_id": 1, "period": 1, "status": 1,
-                                                   "review_note": 1}).sort("seq", -1):
-            by_period.setdefault((entry["quest_id"], entry["period"]), []).append(entry)
-    for quest in tasks:
+    for quest in list_quests(db, active_only=True):
         assigned = quest.get("assigned_to") or []
         if assigned and kid["_id"] not in assigned:
             continue
 
         key = period_key(quest.get("repeat", "daily"), local_now)
-        limit = quest_times(quest)
-        claims = by_period.get((quest["_id"], key), [])
-        approved = sum(1 for c in claims if c["status"] == "approved")
-        pending = sum(1 for c in claims if c["status"] == "pending")
+        periods[key].append(quest["_id"])
+        if quest.get("subtasks"):
+            step_periods[key].append(quest["_id"])
+        out.append(dict(quest, period=key))
+    if not out:
+        return out
 
-        quest = dict(quest)
+    def scope(groups):
+        return {"kid_id": kid["_id"], "$or": [
+            {"period": key, "quest_id": {"$in": ids}} for key, ids in groups.items()
+        ]}
+
+    counts = Counter((row["quest_id"], row["status"]) for row in db.quest_claims.find(
+        {**scope(periods), "status": {"$in": ["pending", "approved"]}},
+        {"quest_id": 1, "status": 1, "_id": 0},
+    ))
+    progress_by_quest = {row["quest_id"]: row for row in db.quest_progress.find(
+        scope(step_periods), {"quest_id": 1, "done": 1, "revision": 1},
+    )} if step_periods else {}
+    for quest in out:
+        key = quest["period"]
+        limit = quest_times(quest)
+        approved = counts[quest["_id"], "approved"]
+        pending = counts[quest["_id"], "pending"]
         subtasks = quest.get("subtasks") or []
-        progress = (db.quest_progress.find_one(
-            {"quest_id": quest["_id"], "kid_id": kid["_id"], "period": key}) or {}) if subtasks else {}
-        quest["version"] = int(progress.get("version", 0))
-        ticked = set(progress.get("done", []))
-        ticked &= {step["id"] for step in subtasks}
-        recent = claims[0] if claims else {}
-        if recent.get("status") == "rejected":
-            quest["retry_note"] = recent.get("review_note") or "再试一次吧！"
+        progress = progress_by_quest.get(quest["_id"], {})
+        ticked = {step["id"] for step in subtasks} & set(progress.get("done", []))
         quest["ticked"] = ticked
+        quest["progress_version"] = _progress_version(kid, key, progress)
         quest["steps_done"] = len(ticked)
         quest["steps_total"] = len(subtasks)
         quest["steps_left"] = max(0, len(subtasks) - len(ticked))
-        quest["period"] = key
         quest["limit"] = limit
         quest["done_count"] = approved
         quest["pending_count"] = pending
@@ -612,13 +704,93 @@ def quests_for_kid(db, kid, local_now):
             quest["state"] = "pending"
         else:
             quest["state"] = "done"
-        out.append(quest)
     return out
 
 
-def claim_quest(db, quest, kid, local_now, idempotency_key=None, note=""):
-    from .services.quests import submit_claim
-    return submit_claim(db, quest["_id"], kid["_id"], local_now, idempotency_key, note)
+def claim_quest(db, quest, kid, local_now, idempotency_key=None, *, submit_note=""):
+    """Reserve an occurrence and reset its completed steps in one transaction."""
+    try:
+        submit_note = normalize_quest_note(submit_note)
+    except QuestNoteTooLong as error:
+        return None, str(error)
+
+    quest_id, kid_id = quest["_id"], kid["_id"]
+
+    def replay(prior):
+        if (prior["quest_id"] != quest_id or prior["kid_id"] != kid_id
+                or (prior.get("submit_note") or "") != submit_note):
+            return None, "提交记录不匹配，请刷新后重试。"
+        return dict(prior, replayed=True), None
+
+    def submit(session):
+        if idempotency_key:
+            prior = db.quest_claims.find_one({"idempotency_key": idempotency_key}, session=session)
+            if prior:
+                return replay(prior)
+
+        current = db.quests.find_one({"_id": quest_id, "active": True}, session=session)
+        if not current:
+            return None, "该任务已下架。"
+        assigned = current.get("assigned_to") or []
+        if assigned and kid_id not in assigned:
+            return None, "该任务未分配给你。"
+
+        period = period_key(current.get("repeat", "daily"), local_now)
+        limit = quest_times(current)
+        scope = {"quest_id": quest_id, "kid_id": kid_id, "period": period}
+        used = db.quest_claims.count_documents(
+            {**scope, "status": {"$in": ["pending", "approved"]}}, session=session)
+        if used >= limit:
+            return None, _quest_all_done(current, limit)
+
+        subtasks = current.get("subtasks") or []
+        required = {step["id"] for step in subtasks}
+        if required:
+            progress = db.quest_progress.find_one(scope, session=session) or {}
+            left = len(required.difference(progress.get("done", [])))
+            if left:
+                return None, f"还差 {left} 项步骤，完成后才能提交任务。"
+
+        # Competing submissions write the same child document. A write
+        # conflict retries the entire transaction, including the limit check.
+        active_kid = db.users.find_one_and_update(
+            {"_id": kid_id, "role": "kid", "status": {"$ne": "inactive"}},
+            {"$inc": {"quest_claim_revision": 1}}, session=session)
+        if not active_kid:
+            return None, "此儿童账号已停用。"
+
+        highest = db.quest_claims.find_one(
+            scope, sort=[("seq", -1)], projection={"seq": 1}, session=session)
+        claim = {
+            **scope,
+            "seq": int(highest.get("seq") or 0) + 1 if highest else 0,
+            "kid_name": active_kid["name"],
+            "kid_avatar": active_kid.get("avatar"),
+            "quest_title": current["title"],
+            "quest_emoji": current.get("emoji", "✅"),
+            "points": int(current["points"]),
+            "submitted_steps": [step["text"] for step in subtasks],
+            "submit_note": submit_note,
+            "status": "pending",
+            "idempotency_key": idempotency_key,
+            "created_at": now(),
+            "decided_at": None,
+            "decided_by": None,
+        }
+        db.quest_claims.insert_one(claim, session=session)
+        if required:
+            clear_progress(db, current, active_kid, period, session=session)
+        return claim, None
+
+    try:
+        with db.client.start_session() as session:
+            return session.with_transaction(submit)
+    except DuplicateKeyError:
+        if idempotency_key:
+            prior = db.quest_claims.find_one({"idempotency_key": idempotency_key})
+            if prior:
+                return replay(prior)
+        raise
 
 
 def _quest_all_done(quest, limit):
@@ -629,13 +801,16 @@ def _quest_all_done(quest, limit):
     return f"这个任务{per}最多可完成 {limit} 次。"
 
 
-def decide_quest_claim(db, claim_id, approve, actor, review_note=""):
+def decide_quest_claim(db, claim_id, approve, actor, *, review_note=""):
     from .services.quests import decide_quest_claim as apply
-    return apply(db, claim_id, approve, actor, review_note)
+    return apply(db, claim_id, approve, actor, review_note=review_note)
 
 
-def pending_claims(db):
-    return list(db.quest_claims.find({"status": "pending"}).sort("created_at", 1))
+def pending_claims(db, *, kid_id=None):
+    query = {"status": "pending"}
+    if kid_id is not None:
+        query["kid_id"] = kid_id
+    return list(db.quest_claims.find(query).sort("created_at", 1))
 
 
 def pending_count(db):

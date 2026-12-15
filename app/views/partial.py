@@ -2,43 +2,34 @@
 
 from hmac import compare_digest, digest
 
-from flask import current_app, g, jsonify, redirect, render_template, request, session
+from flask import current_app, g, jsonify, redirect, render_template, request
 
 
-PARENT_PAGES = ("parent.dashboard", "parent.quests", "parent.rewards", "parent.approvals")
-KID_PAGES = ("kid.home", "kid.shop", "kid.stuff", "kid.pet")
-FORM_ACTIONS = ("parent.decide_claim_route", "parent.decide_redemption_route", "kid.buy", "kid.finish_quest")
+PARENT_PAGES = (
+    "parent.dashboard", "parent.quests", "parent.rewards", "parent.approvals",
+    "parent.family", "parent.settings",
+)
+PREVIEW_PARENT_PAGES = ("parent.kid_detail", "billing.data_view")
+KID_PAGES = ("kid.home", "kid.tasks", "kid.shop", "kid.stuff", "kid.pet")
+FORM_ACTIONS = (
+    "parent.decide_claim_route", "parent.decide_redemption_route",
+    "kid.buy", "kid.finish_quest", "kid.tick_step",
+)
 PARTIAL_HEADER = "X-Questly-Partial"
 MAIN_SCHEMA = "main-v1"
 FORM_SCHEMA = "form-v1"
 
 
-def pilot_family():
-    raw = current_app.config["QUESTLY_PILOT_FAMILIES"].strip()
-    return not raw or str(g.get("family_id")) in {v.strip() for v in raw.split(",")}
-
-
-def allow_layout_choice():
-    return pilot_family() and current_app.config["QUESTLY_UI"] in ("classic", "modern")
-
-
-def modern_layout():
-    if not allow_layout_choice():
-        return False
-    family = str(g.get("family_id"))
-    if session.get("layout_family") == family and "family_layout" in session:
-        return session["family_layout"] == "modern"
-    return current_app.config["QUESTLY_UI"] == "modern"
-
-
 def _channel_enabled(setting):
     channel = "harmony" if "QuestlyHarmony" in request.user_agent.string else "web"
-    return pilot_family() and current_app.config[setting] in (channel, "all")
+    return current_app.config[setting] in (channel, "all")
 
 
 def navigation_enabled():
     if request.endpoint in PARENT_PAGES:
         return _channel_enabled("PARTIAL_NAVIGATION")
+    if request.endpoint in PREVIEW_PARENT_PAGES:
+        return preview_layout() and _channel_enabled("PARTIAL_NAVIGATION")
     return request.endpoint in KID_PAGES and _channel_enabled("KID_PARTIAL_NAVIGATION")
 
 
@@ -47,12 +38,16 @@ def _form_requested():
             and request.headers.get(PARTIAL_HEADER) == FORM_SCHEMA)
 
 
+def preview_layout():
+    user = getattr(g, "user", None)
+    return (user and request.blueprint in {"parent", "kid", "billing"}
+            and str(g.family_id) in current_app.config["MODERN_UI_FAMILIES"])
+
+
 def member_scope():
-    """Bind an open page to the unlocked member, family, session and language."""
-    identity = repr((g.account_session["_id"], g.family_id, g.user["_id"], g.locale,
-                     g.user.get("auth_version", 0), g.user["role"], g.user.get("theme"),
-                     (g.get("membership") or {}).get("role"), g.get("is_family_parent"),
-                     str(g.get("timezone")), modern_layout(), allow_layout_choice()))
+    identity = f'{g.account_session["_id"]}:{g.family_id}:{g.user["_id"]}:{g.locale}'
+    if preview_layout():
+        identity += ":modern"
     return digest(current_app.secret_key.encode(), identity.encode(), "sha256").hex()
 
 
@@ -65,7 +60,7 @@ def access_redirect(location, status):
 
 
 def vary_navigation(response):
-    if request.endpoint in PARENT_PAGES + KID_PAGES + FORM_ACTIONS:
+    if request.endpoint in PARENT_PAGES + PREVIEW_PARENT_PAGES + KID_PAGES + FORM_ACTIONS:
         response.vary.add(PARTIAL_HEADER)
         response.vary.add("User-Agent")
     return response

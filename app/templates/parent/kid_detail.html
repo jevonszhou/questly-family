@@ -1,7 +1,8 @@
-{% extends 'base.html' %}
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
 {% block title %}{{ kid.name }} &middot; {{ family_name }}{% endblock %}
 
 {% block content %}
+{% if preview_ui %}{% include 'preview/records.html' %}{% else %}
 <a class="backlink" href="{{ url_for('parent.dashboard') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 所有孩子</a>
 
 <section class="card hero" style="--kid:{{ kid.color }}">
@@ -10,17 +11,12 @@
     <h1>{{ kid.name }}</h1>
     <p>{{ kid.points }} 当前积分 &middot; 累计获得 {{ kid.lifetime_points or 0 }}</p>
   </div>
-  {% if summary %}
-    <a class="btn btn--ghost btn--sm" href="{{ url_for('billing.analysis', kid_id=kid._id) }}">
-      近 30 天净变动 {{ summary.days|sum(attribute='net')|signed }} · 查看对账
-    </a>
-  {% endif %}
 </section>
 
 {% if pet %}
 <section class="card pet-summary">
   <span class="pet-face">{{ {'cat':'🐱','dog':'🐶','rabbit':'🐰','dinosaur':'🦖'}.get(pet.species, '🐾') }}</span>
-  <div><strong>{{ pet.name }}</strong><p>{{ {'healthy':'健康','good':'良好','care':'需要照顾','weak':'虚弱','recover':'需要恢复'}.get(pet.status, '健康') }} · {{ pet.hp }}/{{ pet.max_hp }} 生命值</p></div>
+  <div><strong>{{ pet.name }}</strong><p>{{ {'healthy':'健康','good':'良好','care':'需要照顾','weak':'虚弱','recover':'需要恢复'}.get(pet.status, '健康') }} · {{ pet.hp }}/{{ pet.max_hp }} HP</p></div>
   <a class="btn btn--ghost btn--sm" href="{{ url_for('parent.kid_pet', kid_id=kid._id) }}">管理宠物</a>
 </section>
 {% else %}
@@ -29,23 +25,27 @@
 
 <section class="card card--form">
   <h2 class="card__title">奖励或扣除积分</h2>
-  <form class="award" data-wallet="{{ kid.points }}" data-owner="{{ kid.name }}" method="post" action="{{ url_for('parent.award') }}">
+  {% if not manual_rules.max_manual_delta %}
+    <p>{{ _('当前家庭已暂停手动加扣分。') }}</p>
+  {% else %}
+  <form class="award" method="post" action="{{ url_for('parent.award') }}">
     {{ csrf_field() }}{{ idempotency_field() }}
+    <input type="hidden" name="member_scope" value="{{ manual_scope }}">
     <input type="hidden" name="kid_id" value="{{ kid._id }}">
     <input type="hidden" name="next" value="{{ url_for('parent.kid_detail', kid_id=kid._id) }}">
     <input class="award__reason" name="reason" maxlength="240" placeholder="{{ _('原因（必填）') }}" required>
-    <output aria-live="polite" class="wallet-preview">当前余额 {{ kid.points }} 分</output>
     <div class="award__row">
       {% for n in quick %}
-        <button class="btn btn--pill" type="submit" name="amount" value="{{ n }}" data-confirm="{{ kid.name }} 加 {{ n }} 分，预计余额 {{ kid.points + n }} 分。确认记账？">+{{ n }}</button>
+        <button class="btn btn--pill" type="submit" name="amount" value="{{ n }}">+{{ n }}</button>
       {% endfor %}
     </div>
     <div class="award__custom">
-      <input type="number" name="amount" min="1" max="1000" placeholder="0" inputmode="numeric">
+      <input type="number" name="amount" min="1" max="{{ manual_rules.max_manual_delta }}" placeholder="1–{{ manual_rules.max_manual_delta }}" inputmode="numeric">
       <button class="btn btn--sm btn--primary" type="submit">{{ _('奖励') }}</button>
       <button class="btn btn--sm btn--danger" type="submit" name="negate" value="1">{{ _('扣除') }}</button>
     </div>
   </form>
+  {% endif %}
 </section>
 
 <section class="section">
@@ -56,13 +56,13 @@
         <span class="feed__emoji">{{ r.reward_emoji }}</span>
         <div class="feed__text">
           <p>{{ r.reward_title }}</p>
-          <span class="feed__when">{{ r.created_at | datetime }} &middot; {{ r.cost }} &#11088;</span>
+          <span class="feed__when">{{ r.created_at | datetime }} &middot; {{ r.charged_points }} &#11088;</span>
         </div>
         {% if r.status == 'pending' %}
           {% include 'parent/_decide_redemption.html' %}
         {% else %}
           <span class="stamp stamp--{{ 'done' if r.status == 'approved' else 'out' }}">
-            {{ '已兑换' if r.status == 'approved' else '已退回' }}
+            {{ _('已交付') if r.status == 'approved' else _('已退还 {0} 积分').format(r.returned_points) if r.returned_points else _('已拒绝') }}
           </span>
         {% endif %}
       </div>
@@ -73,7 +73,7 @@
 </section>
 
 <section class="section">
-  <div class="section__head"><h2>最近积分流水</h2><a href="{{ url_for('reports.history', kid_id=kid._id) }}">完整流水 →</a></div>
+  <div class="section__head"><h2>积分完整流水</h2></div>
   <div class="card feed">
     {% for t in history %}
       <div class="feed__row">
@@ -89,4 +89,5 @@
     {% endfor %}
   </div>
 </section>
+{% endif %}
 {% endblock %}

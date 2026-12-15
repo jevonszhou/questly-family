@@ -1,0 +1,13 @@
+{% from 'partials/preview_icons.html' import icon %}
+<dialog class="preview-dialog" id="preview-role" aria-labelledby="preview-role-title">
+  <div class="head"><h2 id="preview-role-title">{{ _('切换使用模式') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+  <div class="preview-role-links">
+    <form method="post" action="{{ url_for('auth.switch_identity') }}">{{ csrf_field() }}<button type="submit" class="pick">{{ icon('swap') }}{{ _('切换身份') }}</button></form>
+    {% if not preview_is_child %}
+      <a class="pick" href="{{ url_for('parent.account') }}">{{ icon('user') }}{{ _('我的账号') }}</a>
+      <a class="pick" href="{{ url_for('parent.news') }}">{{ icon('bell') }}{{ _('通知') }}</a>
+    {% endif %}
+    {% include 'partials/language_picker.html' %}
+    <form method="post" action="{{ url_for('auth.logout') }}">{{ csrf_field() }}<button type="submit" class="link">{{ _('退出系统') }}</button></form>
+  </div>
+</dialog>

@@ -1,22 +1,31 @@
-{% extends 'base.html' %}
+{% extends 'auth/_form_layout.html' %}
 {% block title %}手机短信登录 · Questly{% endblock %}
-{% block body_class %}gate{% endblock %}
-{% block chrome %}{% endblock %}
-{% block content %}
-<div class="gate__wrap gate__wrap--narrow">
-  <h1 class="gate__title">手机短信登录</h1>
-  <form method="post" class="card card--form">
-    {{ csrf_field() }}
-    <label class="field"><span>手机号码</span><input name="phone" type="tel" autocomplete="tel" required maxlength="40"></label>
-    <button class="btn btn--primary" name="action" value="send">发送验证码</button>
-  </form>
-  {% if sent %}
-  <form method="post" class="card card--form">
-    {{ csrf_field() }}
-    <label class="field"><span>短信验证码</span><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
-    <button class="btn btn--primary" name="action" value="verify">登录或注册</button>
-  </form>
-  {% endif %}
-  <a href="{{ url_for('auth.parent_login') }}">返回登录</a>
-</div>
+{% block form_heading %}{{ _('手机短信登录') }}{% endblock %}
+{% block auth_form %}
+    <form method="post" class="formgrid">
+      {{ csrf_field() }}
+      {% if last_four %}
+      <p class="field--full" role="status">验证码已发至尾号 {{ last_four }} 的手机，10 分钟内有效。</p>
+      <label class="field field--full"><span>短信验证码</span>
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required maxlength="6">
+      </label>
+      <div class="field--full login-actions">
+        <button class="btn btn--primary" name="action" value="verify">登录或注册</button>
+      </div>
+      <div class="field--full login-actions">
+        <button type="submit" formnovalidate name="action" value="resend" class="btn btn--ghost" data-sms-wait="{{ wait }}">重新发送</button>
+        <button type="submit" formnovalidate name="action" value="change" class="btn btn--ghost">更换号码</button>
+      </div>
+      {% else %}
+      <label class="field field--full"><span>手机号码</span>
+        <input name="phone" type="tel" autocomplete="tel" required maxlength="40">
+      </label>
+      <p class="field--full card__note">未注册的手机号验证成功后将创建账号。</p>
+      <div class="field--full login-actions">
+        <button class="btn btn--primary" name="action" value="send">获取验证码</button>
+      </div>
+      {% endif %}
+    </form>
+    <span class="form-link"><a href="{{ url_for('auth.parent_login') }}" class="backlink">返回登录</a></span>
 {% endblock %}
+{% block scripts %}{% if wait %}<script src="{{ url_for('static', filename='js/sms.js', v='1') }}" defer></script>{% endif %}{% endblock %}

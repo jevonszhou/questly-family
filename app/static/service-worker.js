@@ -1,51 +1,44 @@
-/* Only immutable public files belong here. Bump the cache on asset changes. */
-const CACHE_NAME = "questly-static-v29";
-const OFFLINE = "/static/offline.html";
+const CACHE_NAME = "questly-static-v47";
 const STATIC_ASSETS = [
-  OFFLINE, "/static/css/style.css?v=20", "/static/css/family.css?v=2",
-  "/static/css/history.css?v=3", "/static/css/partial-navigation.css?v=2",
-  "/static/css/mobile.css?v=3", "/static/js/pwa.js?v=1", "/static/js/app.js?v=6",
-  "/static/js/family.js?v=3", "/static/js/partial-navigation.js?v=4", "/static/js/session-watch.js?v=1",
-  "/static/icons/meadow.webp", "/static/manifest.webmanifest", "/static/icons/icon.svg",
-  "/static/icons/icon-192.png", "/static/icons/icon-512.png", "/static/icons/icon-maskable-512.png",
-  "/static/icons/apple-touch-icon.png", "/static/icons/favicon-32.png"
+  "/static/css/style.css?v=27",
+  "/static/js/app.js?v=4",
+  "/static/manifest.webmanifest",
+  "/static/icons/icon-192.png",
+  "/static/icons/icon-512.png",
+  "/static/icons/icon-maskable-512.png",
 ];
 
-self.addEventListener("install", event => {
-  const resources = STATIC_ASSETS.map(path => new Request(new URL(path, self.location.origin),
-    { credentials: "omit", redirect: "error", cache: "reload" }));
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(resources)));
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
+  self.skipWaiting();
 });
 
-self.addEventListener("message", event => {
-  if (event.data === "questly:activate") event.waitUntil(self.skipWaiting());
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.keys().then((keys) => Promise.all(
+    keys.filter((key) => key.startsWith("questly-") && key !== CACHE_NAME)
+      .map((key) => caches.delete(key))
+  )));
+  self.clients.claim();
 });
 
-self.addEventListener("activate", event => {
-  event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith("questly-static-") && k !== CACHE_NAME)
-      .map(k => caches.delete(k)));
-    await self.clients.claim();
-  })());
-});
-
-self.addEventListener("fetch", event => {
+self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  if (request.mode === "navigate") {
-    // One attempt only. Never queue a POST or cache a dynamic page, even on success.
-    event.respondWith(fetch(request).catch(async () => {
-      const fallback = await caches.match(OFFLINE, { cacheName: CACHE_NAME });
-      return new Response(fallback ? fallback.body : "暂时无法连接，请联网后返回首页。",
-        { status: 503, headers: { "Content-Type": fallback ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
-                                  "Cache-Control": "no-store" } });
-    }));
-    return;
-  }
-  if (request.method === "GET" && STATIC_ASSETS.includes(url.pathname + url.search)) {
-    event.respondWith(caches.match(request, { cacheName: CACHE_NAME })
-      .then(cached => cached || fetch(request)));
-  }
+  if (request.method !== "GET" || url.origin !== self.location.origin ||
+      !url.pathname.startsWith("/static/")) return;
+  const cache = caches.open(CACHE_NAME);
+  const hit = cache.then(store => store.match(request)).catch(() => undefined);
+  const versioned = /^\d+$/.test(url.searchParams.get("v")) && /\.(js|css)$/.test(url.pathname);
+  const reload = request.cache === "reload" || request.cache === "no-cache";
+  const fresh = hit.then(cached => {
+    if (!cached || !versioned || reload) return fetch(request);
+  });
+  // Keep the worker alive until the cache write finishes. An offline revalidation
+  // must not reject a request already satisfied by the static cache.
+  event.waitUntil(fresh.then(response => {
+    if (!response?.ok || response.redirected) return;
+    const copy = response.clone();
+    return cache.then(store => store.put(request, copy));
+  }).catch(() => {}));
+  event.respondWith(hit.then(cached => (reload ? fresh : cached || fresh)));
 });

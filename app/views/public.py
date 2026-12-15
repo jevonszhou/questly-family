@@ -1,16 +1,15 @@
-from hmac import compare_digest, digest
 import os
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import (Blueprint, abort, current_app, g, jsonify, redirect, request,
+from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, request,
                    render_template, send_from_directory, url_for)
 
 from ..billing import feature_enabled
 from ..db import family_db, get_db, registry
-from ..families import (OPEN_FAMILY, create_family, issue_invitation, join_family, leave_family,
-                        profile_ready, token_key, valid_pin, visible_members)
-from ..models import now
+from ..families import (OPEN_FAMILY, archived_families, create_family, join_family,
+                        leave_family, managed_parent, profile_ready, restore_family, token_key, valid_pin, visible_members)
+from ..models import now, oid
 from .auth import _rate_limited, account_destination
 from ..i18n import LANGUAGES
 from .helpers import safe_next
@@ -57,9 +56,32 @@ def who():
     if not profile_ready(g.account):
         return redirect(account_destination(g.account))
     if not g.family_id:
-        return render_template("auth/who.html", members=None, invitations_enabled=feature_enabled("family_invites"))
+        archives = [] if g.family_unavailable else archived_families(g.account["_id"])
+        return render_template("auth/who.html", members=None, archives=archives,
+                               invitations_enabled=feature_enabled("family_invites"))
     members = get_db().users.find(visible_members()).sort([("role", -1), ("name", 1)])
     return render_template("auth/who.html", members=members)
+
+
+@bp.post("/who/restore")
+def restore():
+    if not profile_ready(g.account) or g.family_unavailable or request.form.get("confirm") != "yes":
+        abort(403)
+    if g.family_id:
+        return "请先解绑当前家庭。", 409
+    match = re.fullmatch(r"([0-9a-f]{24}):([0-9]{1,18})", request.form.get("archive", ""))
+    if not match:
+        abort(400)
+    if _rate_limited(registry(), "family-restore", str(g.account["_id"]), limit=5, global_scope=True):
+        return "尝试次数过多，请 15 分钟后重试。", 429
+    try:
+        restore_family(g.account_session, oid(match[1]), int(match[2]),
+                       request.form.get("password", ""), request.form.get("pin", ""))
+    except ValueError:
+        flash("未能恢复家庭。请核对账号密码、原家长 PIN 和家庭归档状态。", "error")
+    else:
+        flash("家庭已恢复，请重新选择身份。", "success")
+    return redirect(url_for("public.who"))
 
 
 @bp.post("/who/family")
@@ -100,57 +122,32 @@ def join():
     root = registry()
     if _rate_limited(root, "join-family", str(g.account["_id"]), limit=16):
         abort(429)
+    invite = root.family_invitations.find_one({"_id": token_key(code), "status": "open",
+                                               "expires_at": {"$gt": now()}})
+    if not invite or not root.families.find_one({"_id": invite["family_id"], **OPEN_FAMILY}):
+        flash("邀请码无效、已使用或已过期。", "error")
+        return redirect(url_for("public.who"))
+    target = None
+    if "parent_id" in invite:
+        target = managed_parent(invite["family_id"], invite["parent_id"])
+        if not target or target.get("auth_version", 0) != invite["parent_version"]:
+            flash("关联邀请已失效，请重新获取。", "error")
+            return redirect(url_for("public.who"))
     if request.form.get("confirm") != "yes":
         if g.family_id:
             return "请先解绑当前家庭。", 409
-        invite = root.family_invitations.find_one({"_id": token_key(code), "status": "open",
-                                                   "expires_at": {"$gt": now()}})
-        if not invite or not root.families.find_one({"_id": invite["family_id"], **OPEN_FAMILY}):
-            flash("邀请码无效、已使用或已过期。", "error")
-            return redirect(url_for("public.who"))
         settings = family_db(invite["family_id"]).family_settings.find_one({"_id": "family"}) or {}
-        return render_template("auth/join.html", code=code, invite_name=settings.get("family_name") or "Questly 家庭")
+        return render_template("auth/join.html", code=code, parent_name=target["name"] if target else None,
+                               invite_name=settings.get("family_name") or "Questly 家庭")
     display_name = request.form.get("display_name", "").strip()
     pin = request.form.get("pin", "")
-    if not 1 <= len(display_name) <= 40 or not valid_pin(pin):
-        flash("请填写称呼和 4 至 6 位 PIN。", "error")
-        return redirect(url_for("public.who"))
+    if target and _rate_limited(root, "claim-parent", str(target["_id"]), limit=5, global_scope=True):
+        return "尝试次数过多，请 15 分钟后重试。", 429
     try:
-        join_family(g.account["_id"], code, display_name, pin)
+        join_family(g.account["_id"], code, display_name, pin, old_pin=request.form.get("old_pin"))
     except ValueError as error:
         flash(str(error), "error")
     return redirect(url_for("public.who"))
-
-
-@bp.route("/family/invitations", methods=["GET", "POST"])
-def invitations():
-    if not g.is_family_parent:
-        abort(403)
-    code = None
-    can_invite = feature_enabled("family_invites")
-    if request.method == "POST":
-        if not can_invite:
-            return "家庭邀请暂时停用。", 503
-        if _rate_limited(registry(), "family-invitations", str(g.account["_id"]), limit=12):
-            abort(429)
-        try:
-            code = issue_invitation(g.family_id, g.account["_id"])
-        except ValueError as error:
-            flash(str(error), "error")
-    pending = registry().family_invitations.find({
-        "family_id": g.family_id, "issued_by": g.account["_id"], "status": "open", "expires_at": {"$gt": now()},
-    }).sort("issued_at", -1).limit(30)
-    return render_template("auth/invitations.html", code=code, pending=pending, can_invite=can_invite)
-
-
-@bp.post("/family/invitations/<invite_id>/revoke")
-def revoke_invitation(invite_id):
-    if not g.is_family_parent:
-        abort(403)
-    registry().family_invitations.update_one({"_id": invite_id, "family_id": g.family_id,
-                                             "issued_by": g.account["_id"], "status": "open"},
-                                            {"$set": {"status": "revoked"}})
-    return redirect(url_for("public.invitations"))
 
 
 @bp.post("/family/leave")
@@ -161,7 +158,7 @@ def leave():
         leave_family(g.account["_id"], g.family_id)
     except ValueError as error:
         flash(str(error), "error")
-        return redirect(url_for("public.invitations"))
+        return redirect(url_for("parent.family", _anchor="family-invitations"))
     return redirect(url_for("public.who"))
 
 @bp.get("/favicon.ico")
@@ -173,30 +170,6 @@ def favicon():
         "favicon-32.png",
         mimetype="image/png",
     )
-
-
-@bp.get("/session/status")
-def session_status():
-    """A lightweight foreground check. Never disclose a different member's counters."""
-    from ..models import pending_count
-    from ..notify import unread_count
-    from .partial import member_scope
-
-    if not g.user or not g.account_session:
-        return jsonify(locked=True), 401
-    supplied = request.headers.get("X-Questly-Scope", "").encode()
-    if not compare_digest(supplied, member_scope().encode()):
-        return jsonify(locked=True), 409
-    db = get_db()
-    parent = g.user["role"] == "parent"
-    query = {} if parent else {"kid_id": g.user["_id"]}
-    # Only the fingerprint leaves the server. It also catches two offsetting changes.
-    recent = [(collection.find_one(query, {"_id": 1}, sort=[("_id", -1)]) or {}).get("_id")
-              for collection in (db.transactions, db.quest_claims, db.redemptions, db.pet_events)]
-    version = digest(supplied, repr(recent).encode(), "sha256").hex()
-    return jsonify(approvals=pending_count(db) if parent else 0,
-                   unread=unread_count(db, g.user["_id"]),
-                   points=None if parent else int(g.user.get("points", 0)), revision=version)
 
 
 @bp.get("/healthz")
@@ -211,8 +184,7 @@ def healthz():
 @bp.get("/service-worker.js")
 def service_worker():
     response = send_from_directory(
-        os.path.join(current_app.root_path, "static"),
-        "service-worker.js" if current_app.config["PWA_ENABLED"] else "retire-worker.js",
+        os.path.join(current_app.root_path, "static"), "service-worker.js",
         mimetype="application/javascript",
     )
     response.headers["Cache-Control"] = "no-cache"

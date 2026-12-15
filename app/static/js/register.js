@@ -16,16 +16,16 @@ sendCode.addEventListener("click", async (event) => {
     _csrf: registrationForm.elements.namedItem("_csrf").value,
   });
   sendCode.disabled = true;
-  status.textContent = "正在发送验证码…";
+  status.textContent = status.dataset.sending;
   try {
     const response = await fetch(registrationForm.getAttribute("action"), {
       method: "POST", headers: { Accept: "application/json" }, body: payload,
     });
-    const result = response.status === 429 ? { message: "请求过于频繁，请稍后再试。" } : await response.json();
-    status.textContent = result.message;
+    const result = response.status === 429 ? { message: status.dataset.limited } : await response.json();
+    status.textContent = result.message || status.dataset.failed;
     if (response.ok && address.value === email) registrationForm.elements.namedItem("code").focus();
   } catch {
-    status.textContent = "验证码发送失败，请稍后重试。";
+    status.textContent = status.dataset.failed;
   } finally {
     sendCode.disabled = false;
   }

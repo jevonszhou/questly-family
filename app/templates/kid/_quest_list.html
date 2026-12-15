@@ -1,0 +1,61 @@
+{% from 'partials/quest_applications.html' import submission_note with context %}
+  <div class="quests">
+    {% for q in quests %}
+      {% set form_id = 'quest-claim-' ~ q._id %}
+      <article class="quest quest--{{ q.state }}" id="quest-{{ q._id }}">
+        <span class="quest__emoji">{{ q.emoji }}</span>
+        <div class="quest__body">
+          <h3>{{ q.title }}</h3>
+          {% if q.description %}<p class="quest__desc">{{ q.description }}</p>{% endif %}
+          <p class="quest__meta">
+            <span class="chip chip--pts">+{{ q.points }} &#11088;</span>
+            <span class="chip">{{ q.repeat }}</span>
+            {% if q.limit > 1 %}
+              <span class="chip chip--reps">{{ q.used }} of {{ q.limit }} done</span>
+            {% endif %}
+          </p>
+          {% if q.state == 'open' and not q.steps_left %}{{ submission_note(form_id) }}{% endif %}
+        </div>
+        {% if q.state == 'open' and q.steps_left %}
+          <span class="stamp stamp--steps">{{ q.steps_left }} step{{ '' if q.steps_left == 1 else 's' }} left</span>
+        {% elif q.state == 'open' %}
+          <form id="{{ form_id }}" method="post" action="{{ url_for('kid.finish_quest', quest_id=q._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
+            {{ csrf_field() }}{{ idempotency_field() }}{% if task_page %}<input type="hidden" name="return_to" value="tasks">{% endif %}
+            <button class="btn btn--go" type="submit">{{ _('申请完成') }}</button>
+          </form>
+        {% elif q.state == 'pending' %}
+          <span class="stamp stamp--wait">Waiting&nbsp;&#9203;</span>
+        {% else %}
+          <span class="stamp stamp--done">Done&nbsp;&#9989;</span>
+        {% endif %}
+        {% if q.steps_total and (q.state == 'open' or (not task_page and q.state != 'done')) %}
+          <details class="steps" {{ 'open' if q.steps_left }}>
+            <summary>Steps &middot; {{ q.steps_done }} of {{ q.steps_total }}</summary>
+            <ul class="steplist">
+              {% for t in q.subtasks %}
+                <li>
+                  <form method="post"
+                        action="{{ url_for('kid.tick_step', quest_id=q._id, subtask_id=t.id) }}"{% if task_page and partial_forms %} data-partial-form{% endif %}>
+                    {{ csrf_field() }}
+                    {% if task_page %}
+                      <input type="hidden" name="return_to" value="tasks">
+                      <input type="hidden" name="complete" value="{{ '0' if t.id in q.ticked else '1' }}">
+                    {% endif %}
+                    <button type="submit" class="step {{ 'is-done' if t.id in q.ticked }}">
+                      <span class="step__box">{{ '&#10003;' | safe if t.id in q.ticked }}</span>
+                      <span class="step__text">{{ t.text }}</span>
+                    </button>
+                  </form>
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        {% endif %}
+      </article>
+    {% else %}
+      <div class="empty">
+        <div class="empty__emoji">&#127807;</div>
+        <p>{{ _('目前没有任务。先休息一下吧！') }}</p>
+      </div>
+    {% endfor %}
+  </div>

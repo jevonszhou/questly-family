@@ -2,41 +2,33 @@
 (function () {
   "use strict";
 
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  if (window.visualViewport && document.body.hasAttribute("data-family-layout")) {
-    const keyboard = () => document.body.classList.toggle("keyboard-open",
-      innerHeight - window.visualViewport.height > 130 &&
-      document.activeElement.matches("input,textarea,[contenteditable]"));
-    window.visualViewport.addEventListener("resize", keyboard);
-    document.addEventListener("focusin", keyboard);
-    document.addEventListener("focusout", keyboard);
+  if ("serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.hostname === "localhost")) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(function () {});
+    });
   }
+
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const navToggle = document.querySelector("[data-nav-toggle]");
   if (navToggle) {
     const nav = document.getElementById(navToggle.getAttribute("aria-controls"));
-    const toggles = Array.from(document.querySelectorAll("[data-nav-toggle], [data-dock-more]"));
-    let trigger = navToggle;
-    const setOpen = function (open) {
-      nav.classList.toggle("is-open", open);
-      toggles.forEach(button => button.setAttribute("aria-expanded", String(open)));
+    const closeNav = function () {
+      nav.classList.remove("is-open");
+      navToggle.setAttribute("aria-expanded", "false");
     };
-    const closeNav = () => setOpen(false);
-    toggles.forEach(button => button.addEventListener("click", function () {
-      trigger = button;
-      setOpen(!nav.classList.contains("is-open"));
-      if (button.hasAttribute("data-dock-more") && nav.classList.contains("is-open")) {
-        nav.querySelector("a")?.focus({ preventScroll: true });
-      }
-    }));
+    navToggle.addEventListener("click", function () {
+      const open = nav.classList.toggle("is-open");
+      navToggle.setAttribute("aria-expanded", String(open));
+    });
     document.addEventListener("click", function (event) {
-      if (!nav.contains(event.target) && !toggles.some(button => button.contains(event.target))) closeNav();
+      if (!nav.contains(event.target) && !navToggle.contains(event.target)) closeNav();
     });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && nav.classList.contains("is-open")) {
         closeNav();
-        trigger.focus();
+        navToggle.focus();
       }
     });
     window.addEventListener("resize", function () {
@@ -82,10 +74,10 @@
   /* ----------------------------------------------------- double-submit guard
      Stops an excited kid tapping "Buy" or "Done!" three times. */
   document.addEventListener("submit", function (event) {
-    if (event.defaultPrevented) return;
+    // Closing a dialog keeps its form and buttons around for the next opening.
+    if (event.defaultPrevented || event.target.method === "dialog") return;
     const buttons = event.target.querySelectorAll('button[type="submit"], button:not([type])');
     setTimeout(function () {
-      if (event.defaultPrevented) return;
       buttons.forEach(function (b) {
         b.disabled = true;
         b.style.opacity = ".6";
@@ -265,10 +257,9 @@
   });
 
   /* ------------------------------------------------------------- celebrate */
+  let burstFrame;
   const toast = document.querySelector("[data-celebrate]");
   if (toast) showCelebration(toast);
-
-  let burstFrame;
   function showCelebration(toast) {
     burst();
     setTimeout(function () {
@@ -336,28 +327,3 @@
     })(started);
   }
 })();
-
-document.addEventListener("input", event => {
-  const form = event.target.closest("[data-wallet]");
-  if (!form || event.target.name !== "amount") return;
-  const balance = Number(form.dataset.wallet);
-  const amount = event.target.valueAsNumber;
-  const valid = event.target.validity.valid && Number.isInteger(amount);
-  form.querySelector(".wallet-preview").textContent = valid
-    ? "加分后 " + (balance + amount) + " 分 · " +
-      (amount > balance ? "可用积分不足，无法扣分" : "扣分后 " + (balance - amount) + " 分")
-    : "当前余额 " + balance + " 分";
-});
-document.addEventListener("submit", event => {
-  const form = event.target;
-  if (!form.matches("[data-wallet]") || event.submitter?.name === "amount") return;
-  const amount = form.querySelector('input[name="amount"]').valueAsNumber;
-  const delta = event.submitter?.name === "negate" ? -amount : amount;
-  const after = Number(form.dataset.wallet) + delta;
-  if (!Number.isInteger(amount) || amount < 1 || after < 0) {
-    form.querySelector(".wallet-preview").textContent = after < 0 ? "可用积分不足" : "请输入积分数";
-    event.preventDefault();
-  } else if (!window.confirm(form.dataset.owner + " 变动 " + delta + " 分，预计余额 " + after + " 分。确认记账？")) {
-    event.preventDefault();
-  }
-});

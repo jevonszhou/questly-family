@@ -1,21 +1,18 @@
-html.questly-view-transition { view-transition-name: none; }
-.questly-view-transition main[data-partial-scope] { view-transition-name: questly-main; }
-::view-transition { pointer-events: none; }
-::view-transition-old(questly-main), ::view-transition-new(questly-main) {
-  animation-duration: var(--questly-page-transition, 220ms);
-  animation-timing-function: ease-out;
-}
-.questly-revalidating :is(.topbar, .kidhead, .tabbar, main, [data-celebrate]) { visibility: hidden; }
+.questly-revalidating body { visibility: hidden; }
+.questly-revalidating body * { visibility: inherit !important; }
 
 .partial-navigation-status {
   position: fixed;
-  z-index: 31;
-  right: var(--pad);
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  inset: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-content: center;
   gap: 8px;
-  max-width: calc(100% - 2 * var(--pad));
+  padding: var(--pad);
+  pointer-events: none;
 }
 .partial-navigation-status [role="status"]:not(:empty) {
   padding: 7px 12px;
@@ -23,6 +20,7 @@ html.questly-view-transition { view-transition-name: none; }
   background: var(--paper);
   box-shadow: var(--shadow);
   font-size: .875rem;
+  text-align: center;
 }
+.partial-navigation-status button { pointer-events: auto; }
 [data-navigation-retry][hidden], [data-navigation-unread][hidden], [data-navigation-approvals][hidden] { display: none; }
-.kidview .partial-navigation-status { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }

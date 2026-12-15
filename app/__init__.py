@@ -28,17 +28,29 @@ from .models import COLORS, pending_count
 from .families import load_access
 from .huawei import enabled as huawei_enabled
 from .i18n import LANGUAGES, translate
+from .services.quests import MAX_QUEST_NOTE_LENGTH
 
 APP_NAME = "Questly"
+
+
+def _configure_family_api(config):
+    """Keep the original on/off switch. A pilot must have an explicit, valid scope."""
+    from bson import ObjectId
+    mode = config["FAMILY_API_V1"]
+    raw = config["FAMILY_API_V1_FAMILIES"]
+    ids = [item.strip().lower() for item in raw.split(",")] if raw.strip() else []
+    enabled = mode is True or mode == "on"
+    config["FAMILY_API_V1_FAMILIES"] = None
+    if mode == "pilot" or (enabled and ids):
+        enabled = bool(ids) and all(ObjectId.is_valid(item) for item in ids)
+        config["FAMILY_API_V1_FAMILIES"] = frozenset(ids) if enabled else frozenset()
+    config["FAMILY_API_V1"] = enabled
 
 
 def create_app(overrides=None):
     app = Flask(__name__)
     app.config.from_mapping(
         APP_NAME=APP_NAME,
-        PWA_ENABLED=os.environ.get("PWA_ENABLED", "true").lower() == "true",
-        QUESTLY_UI=os.environ.get("QUESTLY_UI", "classic").strip().lower(),
-        QUESTLY_PILOT_FAMILIES=os.environ.get("QUESTLY_PILOT_FAMILIES", ""),
         SUPPORT_QQ_GROUP=os.environ.get("SUPPORT_QQ_GROUP", "").strip() or "1083421363",
         SUPPORT_TELEGRAM_URL=os.environ.get("SUPPORT_TELEGRAM_URL", "").strip() or "https://t.me/questlyfamily",
         SUPPORT_EMAIL=os.environ.get("SUPPORT_EMAIL", "").strip() or "jevons.zh@gmail.com",
@@ -60,6 +72,12 @@ def create_app(overrides=None):
         HUAWEI_APP_SECRET=os.environ.get("HUAWEI_APP_SECRET"),
         REQUIRE_VERIFIED_EMAIL=False,
         ACCOUNT_ONBOARDING_V2=os.environ.get("ACCOUNT_ONBOARDING_V2", "false").lower() == "true",
+        MODERN_UI_FAMILIES=frozenset(
+            family.strip() for family in os.environ.get("MODERN_UI_FAMILIES", "").split(",")
+            if family.strip()
+        ),
+        FAMILY_API_V1=os.environ.get("FAMILY_API_V1", "off").strip().lower(),
+        FAMILY_API_V1_FAMILIES=os.environ.get("FAMILY_API_V1_FAMILIES", ""),
         PARTIAL_NAVIGATION=os.environ.get("PARTIAL_NAVIGATION", "off").strip().lower(),
         KID_PARTIAL_NAVIGATION=os.environ.get("KID_PARTIAL_NAVIGATION", "off").strip().lower(),
         PARTIAL_FORMS=os.environ.get("PARTIAL_FORMS", "false").strip().lower() == "true",
@@ -68,6 +86,10 @@ def create_app(overrides=None):
         OPS_ROLE=os.environ.get("OPS_ROLE", "admin"),
         OPS_OPERATOR_NAME=os.environ.get("OPS_OPERATOR_NAME", "operator"),
         SMS_DELIVERY_URL=os.environ.get("SMS_DELIVERY_URL"),
+        SMS_DELIVERY_TOKEN=os.environ.get("SMS_DELIVERY_TOKEN", "").strip(),
+        SMS_SIGNATURE=os.environ.get("SMS_SIGNATURE", "").strip(),
+        SMS_LOGIN_TEMPLATE=os.environ.get("SMS_LOGIN_TEMPLATE", "").strip(),
+        SMS_PROFILE_TEMPLATE=os.environ.get("SMS_PROFILE_TEMPLATE", "").strip(),
         EMAIL_DELIVERY_URL=os.environ.get("EMAIL_DELIVERY_URL"),
         CONTACT_DELIVERY_TOKEN=os.environ.get("CONTACT_DELIVERY_TOKEN"),
         EMAIL_SMTP_HOST=os.environ.get("EMAIL_SMTP_HOST", ""),
@@ -83,6 +105,7 @@ def create_app(overrides=None):
     app.config.update({f"WECHAT_PAY_{name}": os.environ.get(f"WECHAT_PAY_{name}", "") for name in PAYMENT_SETTINGS})
     if overrides:
         app.config.update(overrides)
+    _configure_family_api(app.config)
     if not app.config.get("SECRET_KEY"):
         raise RuntimeError("Set SECRET_KEY in the environment before starting Questly.")
 
@@ -104,9 +127,8 @@ def create_app(overrides=None):
     _register_context(app)
     _register_filters(app)
 
-    from .views import api_v1, auth, billing, cloud, identities, kid, ops, parent, public, reports
+    from .views import api_v1, auth, billing, cloud, identities, kid, ops, parent, public
 
-    app.register_blueprint(api_v1.bp)
     app.register_blueprint(public.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(cloud.bp)
@@ -115,28 +137,18 @@ def create_app(overrides=None):
     app.register_blueprint(ops.bp)
     app.register_blueprint(kid.bp)
     app.register_blueprint(parent.bp)
-    app.register_blueprint(reports.bp)
+    app.register_blueprint(api_v1.bp)
 
     from . import cli
     cli.register(app)
 
-    @app.errorhandler(405)
-    def wrong_method(error):
-        if request.path.startswith("/api/v1/"):
-            return {"error": "请求方法无效。", "status": 405}, 405
-        return error
-
     @app.errorhandler(404)
     def not_found(_e):
-        if request.path.startswith("/api/v1/"):
-            return {"error": "找不到接口。", "status": 404}, 404
         return render_template("error.html", code=404,
                                message="找不到此页面。"), 404
 
     @app.errorhandler(500)
     def server_error(_e):
-        if request.path.startswith("/api/v1/"):
-            return {"error": "服务器发生错误，请先核对操作结果。", "status": 500}, 500
         return render_template("error.html", code=500,
                                message="服务器发生错误，请稍后重试。"), 500
 
@@ -150,21 +162,42 @@ def create_app(overrides=None):
 def _register_security(app):
     import hmac
     import secrets
+    from .views.api_v1 import family_in_scope, problem
+
+    @app.before_request
+    def family_api_route():
+        if request.path != "/api/v1" and not request.path.startswith("/api/v1/"):
+            return
+        # Disabled requests must not renew an account, look up members or parse a form.
+        if not app.config["FAMILY_API_V1"]:
+            return problem(404, "not_found")
+        if request.routing_exception:
+            from werkzeug.exceptions import MethodNotAllowed
+            if isinstance(request.routing_exception, MethodNotAllowed):
+                return (*problem(405, "method_not_allowed"),
+                        {"Allow": ", ".join(sorted(request.routing_exception.valid_methods or []))})
+            return problem(404, "not_found")
 
     app.before_request(load_access)
 
     @app.before_request
     def csrf_protect():
-        # API mutations never accept cookie identity. The blueprint checks device tokens.
-        if request.blueprint == "api_v1":
-            return None
+        api = request.blueprint == "api_v1"
+        if api and g.account and not family_in_scope(g.family_id):
+            return problem(404, "not_found")
         if request.endpoint in ("cloud.app_exchange", "billing.notify"):
             return None
         if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
             return None
-        sent = request.form.get("_csrf") or request.headers.get("X-CSRF-Token", "")
+        sent = request.headers.get("X-CSRF-Token", "")
+        if not api:
+            sent = request.form.get("_csrf") or sent
         expected = session.get("_csrf", "")
-        if not expected or not hmac.compare_digest(str(sent), str(expected)):
+        if not expected or not hmac.compare_digest(str(sent).encode(), str(expected).encode()):
+            if api:
+                if not g.account and request.endpoint != "api_v1.sign_in":
+                    return problem(401, "sign_in_required")
+                return problem(400, "invalid_csrf")
             return render_template(
                 "error.html", code=400,
                 message="页面已过期，请返回上一页后重试。",
@@ -176,7 +209,7 @@ def _register_security(app):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        if request.path.startswith("/api/v1/") or (request.endpoint and not request.endpoint.startswith("static")):
+        if not request.endpoint or not request.endpoint.startswith("static"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -185,15 +218,11 @@ def _register_security(app):
             session["_csrf"] = secrets.token_urlsafe(32)
         return session["_csrf"]
 
-    def csrf_field():
-        from .views.partial import member_scope
-        field = f'<input type="hidden" name="_csrf" value="{csrf_token()}">'
-        if g.get("user") and g.get("account_session") and g.get("locale"):
-            field += f'<input type="hidden" name="_member_scope" value="{member_scope()}">'
-        return Markup(field)
-
+    app.jinja_env.globals["quest_note_limit"] = MAX_QUEST_NOTE_LENGTH
     app.jinja_env.globals["csrf_token"] = csrf_token
-    app.jinja_env.globals["csrf_field"] = csrf_field
+    app.jinja_env.globals["csrf_field"] = lambda: Markup(
+        f'<input type="hidden" name="_csrf" value="{csrf_token()}">'
+    )
     import uuid
     app.jinja_env.globals["idempotency_field"] = lambda: Markup(
         f'<input type="hidden" name="idempotency_key" value="{uuid.uuid4().hex}">'
@@ -201,7 +230,10 @@ def _register_security(app):
 
 
 def _register_context(app):
+    from .views.helpers import harmony_client
     from .views.identities import sms_enabled, wechat_enabled
+    from .views.partial import preview_layout
+    from .views.preview import preview_context
 
     @app.before_request
     def apply_family_preferences():
@@ -215,29 +247,8 @@ def _register_context(app):
         except (ZoneInfoNotFoundError, ValueError):
             g.timezone = timezone.utc
 
-    @app.before_request
-    def verify_member_form():
-        from hmac import compare_digest
-        from .views.partial import FORM_ACTIONS, FORM_SCHEMA, PARTIAL_HEADER, member_scope
-        protected = FORM_ACTIONS + ("parent.award", "parent.update_quest", "kid.tick_step",
-                                    "reports.export_history", "parent.create_quest", "parent.create_reward",
-                                    "parent.update_reward", "parent.add_kid", "parent.update_kid",
-                                    "parent.update_parent_access", "parent.kid_pet", "parent.pet_rules",
-                                    "kid.customize_companion", "kid.set_goal", "kid.choose_theme",
-                                    "parent.settings", "parent.layout")
-        if request.method != "POST" or request.endpoint not in protected or not g.get("user"):
-            return None
-        sent = request.form.get("_member_scope", "").encode()
-        if g.get("account_session") and compare_digest(sent, member_scope().encode()):
-            return None
-        if request.headers.get(PARTIAL_HEADER) == FORM_SCHEMA:
-            return {"schema": FORM_SCHEMA, "location": "/"}, 409
-        return render_template("error.html", code=409,
-                               message="操作页面已失效，请刷新并确认当前家庭和成员后重试。"), 409
-
     @app.context_processor
     def inject():
-        from .views.partial import allow_layout_choice, member_scope, modern_layout
         approvals = 0
         unread = 0
         family_name = getattr(g, "family_name", None)
@@ -252,9 +263,7 @@ def _register_context(app):
                 pass
         return {
             "app_name": app.config["APP_NAME"],
-            "modern": modern_layout(),
-            "layout_choice": allow_layout_choice(),
-            "page_scope": member_scope() if user and g.get("account_session") and g.get("locale") else "",
+            **(preview_context() if preview_layout() else {}),
             "family_name": family_name or app.config["APP_NAME"],
             "locale": getattr(g, "locale", "zh_CN"),
             "languages": LANGUAGES,
@@ -268,7 +277,7 @@ def _register_context(app):
             "family_owner": getattr(g, "is_family_parent", False),
             "sms_enabled": sms_enabled(),
             "wechat_web_enabled": wechat_enabled(),
-            "harmony_client": "QuestlyHarmony" in request.user_agent.string,
+            "harmony_client": harmony_client(),
         }
 
 

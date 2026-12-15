@@ -1,0 +1,39 @@
+{% from 'partials/preview_icons.html' import portrait, icon, coin, heart %}
+<div class="hero">
+  <div class="info">
+    {% if preview_is_child %}
+      <div class="kid">{{ portrait(child.avatar) }}<b>{{ child.name }}</b></div>
+    {% else %}
+      <button type="button" class="kid" data-preview-dialog="preview-child-picker">{{ portrait(child.avatar) }}<b>{{ child.name }}</b>{{ icon('down', 16) }}</button>
+    {% endif %}
+    <div class="total">{{ coin() }}<strong>{{ "{:,}".format(child.points) }}</strong><span>{{ _('可用积分') }}</span></div>
+    <div class="buttons">
+      {% if preview_is_child %}
+        <a class="preview-link button primary" href="{{ url_for('kid.tasks') }}"{% if pilot_scope %} data-partial-link="kid.tasks"{% endif %}>{{ icon('tasks', 18) }} {{ _('去做任务') }}</a>
+        <a class="preview-link button white" href="{{ url_for('kid.shop') }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}>{{ icon('gift', 18) }} {{ _('兑换奖励') }}</a>
+      {% else %}
+        <button type="button" class="primary" data-preview-dialog="preview-points-add">{{ icon('plus', 20) }}{{ _('加分') }}</button>
+        <button type="button" class="white" data-preview-dialog="preview-points-deduct">{{ icon('minus', 20) }}{{ _('扣分') }}</button>
+      {% endif %}
+    </div>
+  </div>
+  {% if preview_pet %}
+    <a class="petpill" href="{{ url_for('kid.pet') if preview_is_child else url_for('parent.kid_pet', kid_id=child._id) }}"{% if preview_is_child and pilot_scope %} data-partial-link="kid.pet"{% endif %}>
+      <span class="petname">{{ preview_pet.name }} {{ icon('next', 14) }}</span>
+      <span class="hp">{{ heart() }}{{ preview_pet.hp }} <small>/ {{ preview_pet.max_hp }}</small></span>
+      <span class="bar"><i style="width:{{ [0, [100, preview_pet.hp * 100 / (preview_pet.max_hp or 1)]|min]|max }}%"></i></span>
+    </a>
+  {% endif %}
+</div>
+{% if not preview_is_child %}
+<dialog class="preview-dialog" id="preview-child-picker" aria-labelledby="preview-child-picker-title">
+  <div class="head"><h2 id="preview-child-picker-title">{{ _('切换孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+  <div class="preview-member-picker">
+    {% for member in preview_children %}
+      {% set target = url_for('parent.kid_detail', kid_id=member._id, days=wallet_days) if wallet_days is defined else url_for('parent.dashboard', kid=member._id, days=preview_chart.period|default(7)) %}
+      <a class="pick" href="{{ target }}"{% if pilot_scope %} data-partial-link="{{ 'parent.kid_detail' if wallet_days is defined else 'parent.dashboard' }}"{% endif %}>{{ portrait(member.avatar) }}{{ member.name }}{% if member._id == child._id %}{{ icon('check') }}{% endif %}</a>
+    {% endfor %}
+    <a class="link" href="{{ url_for('parent.family') }}">{{ _('管理家庭与孩子') }}{{ icon('next', 15) }}</a>
+  </div>
+</dialog>
+{% endif %}

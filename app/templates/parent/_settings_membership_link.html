@@ -1,0 +1,10 @@
+{% if family_owner %}
+<section class="card settings-about__menu">
+  <a class="settings-about__row" href="{{ url_for('billing.membership') }}">
+    <span class="membership" aria-hidden="true">
+      <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="24" height="24">
+    </span>
+    <span>Questly Pro</span><span class="settings-about__chevron" aria-hidden="true"></span>
+  </a>
+</section>
+{% endif %}

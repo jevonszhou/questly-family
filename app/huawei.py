@@ -99,12 +99,16 @@ def verified_quick_identity(code):
     }, as_json=True)
     if not isinstance(info, dict):
         raise ValueError("Invalid Huawei quick login response")
-    if info.get("resultCode", 0) != 0:
-        raise QuickLoginError(info.get("resultCode"))
+    status = info.get("resultCode", 0)
+    if isinstance(status, str) and re.fullmatch(r"[0-9]{1,10}", status):
+        status = int(status)
+    if type(status) is not int or status != 0:
+        raise QuickLoginError(status)
     union_id = info.get("unionId")
-    if not isinstance(union_id, str) or not union_id.strip() or not info.get("openId"):
+    if any(not isinstance(value, str) or not value.strip() for value in (union_id, info.get("openId"))):
         raise ValueError("Huawei identity could not be verified")
-    return HuaweiIdentity(union_id, phone=_phone(info.get("phoneNumber")), phone_verified=info.get("phoneNumberValid") == 1)
+    phone = _phone(info.get("phoneNumber"))
+    return HuaweiIdentity(union_id, phone=phone, phone_verified=bool(phone and info.get("phoneNumberValid") == 1))
 
 
 def verified_identity(code, channel, *, include_contacts=True):

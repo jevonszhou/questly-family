@@ -1,0 +1,7 @@
+  <form method="post" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--full"><span>{{ _('家庭名称') }}</span><input name="family_name" maxlength="80" value="{{ settings.family_name }}" required></label>
+    <label class="field"><span>{{ _('默认语言') }}</span><select name="default_locale">{% for code, name in languages.items() %}<option value="{{ code }}" {{ 'selected' if settings.default_locale == code }}>{{ name }}</option>{% endfor %}</select></label>
+    <label class="field"><span>{{ _('时区') }}</span><input name="timezone" value="{{ settings.timezone }}" required></label>
+    <button class="btn btn--primary" type="submit" data-confirm="{{ _('确认保存家庭名称、语言和时区？') }}">{{ _('保存设置') }}</button>
+  </form>

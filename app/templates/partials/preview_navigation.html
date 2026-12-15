@@ -1,0 +1,30 @@
+{% from 'partials/preview_icons.html' import icon, mobile_icon %}
+{% macro item_link(item, mobile=false) -%}
+  <a href="{{ item.url }}" class="preview-link{% if preview_selected == item.key %} {{ 'green' if mobile else 'chosen' }} is-active{% endif %}"
+     data-preview-key="{{ item.key }}"{% if preview_selected == item.key %} aria-current="page"{% endif %}
+     {% if item.partial and pilot_scope %}data-partial-link="{{ item.endpoint }}"{% endif %}>
+    {{ mobile_icon(item.key, harmony_client) if mobile else icon(item.key, 21) }} {{ _(item.text) }}
+    {% if not mobile and item.key == 'pending' %}<b class="badge" data-navigation-approvals {% if not approvals_waiting %}hidden{% endif %}>{{ approvals_waiting }}</b>{% endif %}
+  </a>
+{%- endmacro %}
+<button type="button" class="shade" data-preview-menu aria-label="{{ _('关闭') }}"></button>
+<aside id="preview-sidebar">
+  <a class="brand" href="{{ preview_nav[0].url }}"{% if pilot_scope %} data-partial-link="{{ preview_nav[0].endpoint }}"{% endif %}>
+    <img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" alt="" width="41" height="41">Questly
+  </a>
+  <nav class="preview-nav" aria-label="{{ _('家庭导航') }}">
+    {% for item in preview_nav %}
+      {% if item.key == 'data' %}<hr>{% endif %}
+      {{ item_link(item) }}
+    {% endfor %}
+  </nav>
+  <div class="foot">
+    <a class="family" href="{{ url_for('kid.home' if preview_is_child else 'parent.family') }}"{% if pilot_scope and not preview_is_child %} data-partial-link="parent.family"{% endif %}>
+      <span class="house" aria-hidden="true">🏡</span><span>{{ family_name }}</span>{{ icon('down', 16) }}
+    </a>
+  </div>
+</aside>
+<nav class="bottom preview-bottom" aria-label="{{ _('家庭导航') }}">
+  {% for item in preview_mobile %}{{ item_link(item, true) }}{% endfor %}
+  <button type="button" data-preview-menu aria-controls="preview-sidebar" aria-expanded="false">{{ mobile_icon('menu', harmony_client) }} {{ _('更多') }}</button>
+</nav>

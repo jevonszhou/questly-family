@@ -9,11 +9,12 @@ from flask import current_app
 from flask.cli import with_appcontext
 
 from .demo import seed_demo
-from . import billing
+from . import billing, wechat_pay
 from .db import family_db, registry
-from .families import LIVE_MEMBERSHIP
+from .families import LIVE_MEMBERSHIP, OPEN_FAMILY
 from .identities import _identity_key
-from .models import now
+from .models import now, oid
+from .services.family_check import check_family
 from .views.auth import normalize_phone
 
 
@@ -79,6 +80,17 @@ def account_upgrade(apply):
     click.echo("Backfill complete.")
 
 
+@click.command("payment-check")
+@click.option("--expect", type=click.Choice(("off", "configured")))
+@with_appcontext
+def payment_check(expect):
+    """Check WeChat Pay configuration locally without contacting the provider."""
+    state = wechat_pay.check_configuration()
+    click.echo(json.dumps({"wechat_pay": state}))
+    if state in ("incomplete", "invalid") or (expect and state != expect):
+        raise click.ClickException("Check WeChat Pay settings and mounted keys.")
+
+
 @click.command("reconcile-payments")
 @click.option("--limit", type=click.IntRange(1, 500), default=50)
 @with_appcontext
@@ -100,7 +112,8 @@ def reconcile_payments(limit):
     for order in orders:
         try:
             billing.sync_order(order)
-            billing.review_transaction("order", order["_id"])
+            if root.payment_orders.find_one({"_id": order["_id"], "status": {"$in": ["closed", "paid"]}}):
+                billing.review_transaction("order", order["_id"])
         except (OSError, ValueError, KeyError):
             failed += 1
             click.echo(f"Review order {order['_id']}", err=True)
@@ -111,8 +124,9 @@ def reconcile_payments(limit):
         try:
             if not order:
                 raise ValueError("Unknown order")
-            billing.sync_refund(order, refund)
-            billing.review_transaction("refund", refund["_id"])
+            if billing.sync_refund(order, refund) == "failed":
+                failed += 1
+                click.echo(f"Review refund {refund['_id']}", err=True)
         except (OSError, ValueError, KeyError):
             failed += 1
             click.echo(f"Review refund {refund['_id']}", err=True)
@@ -123,7 +137,54 @@ def reconcile_payments(limit):
     click.echo("Outstanding payments and refunds reconciled.")
 
 
+@click.command("family-api-status")
+@click.option("--expect", type=click.Choice(("off", "pilot", "on")), help="Fail if the effective scope differs.")
+@with_appcontext
+def family_api_status(expect):
+    """Read the effective API scope and eligible family count without printing IDs."""
+    config = current_app.config
+    allowed = config["FAMILY_API_V1_FAMILIES"]
+    mode = "off"
+    if config["FAMILY_API_V1"]:
+        mode = "pilot" if allowed is not None else "on"
+    report = {"mode": mode, "routes": sum(r.endpoint.startswith("api_v1.") for r in current_app.url_map.iter_rules())}
+    if allowed is not None:
+        report["configured"] = len(allowed)
+    if mode == "pilot":
+        root = current_app.extensions["mongo_client"][config["MONGO_DB"]]
+        report["eligible"] = root.families.count_documents({
+            "_id": {"$in": [oid(value) for value in allowed]}, **OPEN_FAMILY,
+        })
+    click.echo(json.dumps(report, sort_keys=True))
+    if allowed is not None and not allowed:
+        raise click.ClickException("Invalid API family list. Access is disabled.")
+    if expect and mode != expect:
+        raise click.ClickException("Unexpected family API scope.")
+    if mode == "pilot" and report["eligible"] != len(allowed):
+        raise click.ClickException("Some pilot families are unavailable.")
+
+
+@click.command("family-check")
+@click.option("--family-id", help="Limit the read-only integrity report to one family.")
+@with_appcontext
+def family_check(family_id):
+    root = current_app.extensions["mongo_client"][current_app.config["MONGO_DB"]]
+    selected = oid(family_id)
+    if family_id and not selected:
+        raise click.ClickException("Invalid family ID.")
+    query = {"_id": selected} if selected else {}
+    families = list(root.families.find(query, {"_id": 1}))
+    if selected and not families:
+        raise click.ClickException("Family not found.")
+    for item in families:
+        family = item["_id"]
+        click.echo(json.dumps({"family_id": str(family), **check_family(family_db(family))}, sort_keys=True))
+
+
 def register(app):
     app.cli.add_command(seed_demo)
+    app.cli.add_command(family_check)
+    app.cli.add_command(family_api_status)
     app.cli.add_command(account_upgrade)
     app.cli.add_command(reconcile_payments)
+    app.cli.add_command(payment_check)

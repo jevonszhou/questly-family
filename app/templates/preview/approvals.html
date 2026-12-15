@@ -1,0 +1,26 @@
+{% from 'preview/components.html' import approval_row, empty, card_link with context %}
+<div class="approval-scope">
+  {% if approval_all %}<b>{{ _('全家') }}</b>{% else %}{% include 'preview/selector.html' %}{% endif %}
+  {% if preview_child %}
+    <a class="preview-link outline small" href="{{ url_for('parent.approvals', kid=preview_child._id, show=none if approval_all else 'all') }}"{% if pilot_scope %} data-partial-link="parent.approvals"{% endif %}>{{ _('仅看当前孩子') if approval_all else _('查看全家') }}</a>
+  {% endif %}
+</div>
+{% for title, items, is_reward, blank in [
+    ('任务待审核', claims, false, '暂无待审核任务'),
+    ('奖励待交付', redemptions, true, '暂无待交付奖励')
+] %}
+  <section class="card approval-group" aria-labelledby="pending-{{ 'rewards' if is_reward else 'tasks' }}">
+    <div class="head">
+      <h2 id="pending-{{ 'rewards' if is_reward else 'tasks' }}">{{ _(title) }}<b class="badge">{{ items|length }}</b></h2>
+    </div>
+    {% for item in items %}{{ approval_row(item, is_reward) }}{% else %}{{ empty(blank) }}{% endfor %}
+  </section>
+{% endfor %}
+<section class="card">
+  <div class="head"><h2>{{ _('最近处理') }}</h2>
+    {% if preview_child and not approval_all %}{{ card_link(url_for('parent.kid_detail', kid_id=preview_child._id, tab='history', records='applications')) }}{% endif %}
+  </div>
+  {% for item, is_reward in recent_reviews %}
+    {{ approval_row(item, is_reward) }}
+  {% else %}{{ empty('还没有处理记录') }}{% endfor %}
+</section>

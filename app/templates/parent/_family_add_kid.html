@@ -1,0 +1,42 @@
+  <form method="post" action="{{ url_for('parent.add_kid') }}" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--grow">
+      <span>{{ _('姓名') }}</span>
+      <input name="name" required maxlength="40" placeholder="小明">
+    </label>
+    <label class="field field--num">
+      <span>{{ _('初始积分') }}</span>
+      <input name="points" type="number" min="0" max="100000" value="0" inputmode="numeric">
+    </label>
+    <label class="field field--num">
+      <span>{{ _('登录 PIN <em>（必填）</em>') | safe }}</span>
+      <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+             placeholder="{{ _('4 至 6 位数字') }}" autocomplete="off" required>
+    </label>
+
+    <fieldset class="field field--full">
+      <span>{{ _('选择头像') }}</span>
+      <div class="avatarpick">
+        {% for a in avatars %}
+          <label>
+            <input type="radio" name="avatar" value="{{ a }}" {{ 'checked' if loop.first }}>
+            <span>{{ a }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="field field--full">
+      <span>{{ _('选择颜色') }}</span>
+      <div class="colourpick">
+        {% for name, hex in colors %}
+          <label title="{{ name }}">
+            <input type="radio" name="color" value="{{ hex }}" {{ 'checked' if loop.first }}>
+            <span style="--swatch:{{ hex }}"></span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <button class="btn btn--primary" type="submit">{{ _('添加孩子') }}</button>
+  </form>

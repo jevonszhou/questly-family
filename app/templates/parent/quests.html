@@ -2,89 +2,21 @@
 {% block title %}{{ _('任务管理') }} · {{ family_name }}{% endblock %}
 
 {% block content %}
-{% if modern %}
-<section class="q-hub">
-  <div><h1>{{ _('任务管理') }}</h1><p>先看本周期进度，再展开任务修改规则。</p></div>
-  <div class="q-count"><b>{{ quests|selectattr("active")|list|length }}</b> 项已启用
-    <small>共 {{ quests|length }} 项</small></div>
-</section>
-{% else %}
+{% if preview_ui %}{% include 'preview/quests.html' %}{% else %}
 <div class="section__head section__head--page">
   <h2>{{ _('任务管理') }}</h2>
   <span class="section__hint">{{ quests | selectattr('active') | list | length }} {{ _('项启用中') }}</span>
 </div>
-{% endif %}
 
-{% if modern %}<details class="q-create" {{ 'open' if not quests }}><summary>＋ {{ _('添加任务') }}</summary>{% endif %}
 <section class="card card--form">
-  {% if not modern %}<h2 class="card__title">{{ _('添加任务') }}</h2>{% endif %}
+  <h2 class="card__title">{{ _('添加任务') }}</h2>
   <p class="card__note">{{ _('孩子提交完成申请后，由家长审批；批准后才会发放积分。<strong>每周期次数</strong>大于 1 时，可重复完成该任务。') | safe }}</p>
-  <form method="post" action="{{ url_for('parent.create_quest') }}" class="formgrid">
-    {{ csrf_field() }}
-    <label class="field field--emoji">
-      <span>{{ _('图标') }}</span>
-      <input name="emoji" maxlength="4" value="&#11088;" class="emoji-input">
-    </label>
-    <label class="field field--grow">
-      <span>{{ _('任务名称') }}</span>
-      <input name="title" required maxlength="80" placeholder="{{ _('整理房间') }}">
-    </label>
-    <label class="field field--num">
-      <span>{{ _('奖励积分') }}</span>
-      <input name="points" type="number" min="1" max="1000" value="5" inputmode="numeric" required>
-    </label>
-    <label class="field field--num">
-      <span>{{ _('重复周期') }}</span>
-      <select name="repeat">
-        {% for r in repeats %}<option value="{{ r }}">{{ {'daily':_('每天'),'weekly':_('每周'),'once':_('一次')}.get(r, r) }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="field field--num">
-      <span>{{ _('每周期次数') }}</span>
-      <input name="times_per_period" type="number" min="1" max="20" value="1" inputmode="numeric">
-    </label>
-    <label class="field field--full">
-      <span>{{ _('说明 <em>（可选）</em>') | safe }}</span>
-      <input name="description" maxlength="240"
-             placeholder="{{ _('地面收拾干净、整理床铺、拉开窗帘') }}">
-    </label>
-    <label class="field field--full">
-      <span>{{ _('步骤 <em>（可选，每行一项，全部勾选后才能提交）</em>') | safe }}</span>
-      <textarea name="subtasks" rows="3"
-                placeholder="{{ _('收拾玩具') }}&#10;{{ _('放好衣服') }}&#10;{{ _('整理床铺') }}"></textarea>
-    </label>
-    <fieldset class="field field--full">
-      <span>{{ _('分配对象 <em>（不勾选表示分配给所有孩子）</em>') | safe }}</span>
-      <div class="whochips">
-        {% for k in kids %}
-          <label class="whochip" style="--kid:{{ k.color }}">
-            <input type="checkbox" name="assigned_to" value="{{ k._id }}">
-            <span>{{ k.avatar }} {{ k.name }}</span>
-          </label>
-        {% endfor %}
-      </div>
-    </fieldset>
-    <button class="btn btn--primary" type="submit">{{ _('添加任务') }}</button>
-  </form>
+  {% include "parent/_quest_create_form.html" %}
 </section>
-{% if modern %}</details>{% endif %}
 
-<div class="q-catalog">
-{% if modern and quests %}
-  <div class="q-tools">
-    <input type="search" data-query placeholder="搜索任务名称" aria-label="搜索任务名称">
-    <select data-state aria-label="任务状态">
-      <option value="">全部状态</option><option value="active">已启用</option><option value="off">已暂停</option>
-    </select>
-    <select data-child aria-label="按孩子筛选"><option value="">全部孩子</option>
-      {% for k in kids %}<option value="{{ k._id }}">{{ k.name }}</option>{% endfor %}</select>
-    <output aria-live="polite" data-matches>{{ quests|length }} 项</output>
-  </div>
-{% endif %}
 <div class="stacklist">
   {% for q in quests %}
-    <details {% if modern %}data-item="{{ q.title }}" data-status="{{ 'active' if q.active else 'off' }}"
-      data-kids="{{ q.assigned_to|default([], true)|join(' ') }}"{% endif %} class="rowcard {{ 'is-off' if not q.active }}">
+    <details class="rowcard {{ 'is-off' if not q.active }}">
       <summary>
         <span class="rowcard__emoji">{{ q.emoji }}</span>
         <span class="rowcard__title">
@@ -95,76 +27,12 @@
           {% if q.assigned_to %}
             <em class="tag">分配给 {{ q.assigned_to | length }} 个孩子</em>
           {% endif %}
-          {% if modern %}
-            {% for row in q.progress %}
-              <span class="q-line" data-for="{{ row.child._id }}"><b>{{ row.child.name }}</b> · 已通过 {{ row.approved }} 次 · 待审核 {{ row.pending }} 次 · {{ ('还可提交 %s 次'|format(row.left)) if q.active else '已暂停' }}</span>
-            {% else %}<span class="q-line">暂无可执行的孩子</span>{% endfor %}
-          {% endif %}
         </span>
         <span class="price">+{{ q.points }} &#11088;</span>
         <span class="rowcard__chev">&#9662;</span>
       </summary>
 
-      <form method="post" action="{{ url_for('parent.update_quest', quest_id=q._id) }}" class="formgrid">
-        {{ csrf_field() }}
-        <label class="field field--emoji">
-          <span>{{ _('图标') }}</span>
-          <input name="emoji" maxlength="4" value="{{ q.emoji }}" class="emoji-input">
-        </label>
-        <label class="field field--grow">
-          <span>{{ _('任务名称') }}</span>
-          <input name="title" value="{{ q.title }}" maxlength="80" required>
-        </label>
-        <label class="field field--num">
-          <span>{{ _('奖励积分') }}</span>
-          <input name="points" type="number" min="1" max="1000" value="{{ q.points }}" required>
-        </label>
-        <label class="field field--num">
-          <span>{{ _('周期') }}</span>
-          <select name="repeat">
-            {% for r in repeats %}
-              <option value="{{ r }}" {{ 'selected' if q.repeat == r }}>{{ {'daily':_('每天'),'weekly':_('每周'),'once':_('一次')}.get(r, r) }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label class="field field--num">
-          <span>{{ _('每周期次数') }}</span>
-          <input name="times_per_period" type="number" min="1" max="20"
-                 value="{{ q.times_per_period or 1 }}" inputmode="numeric">
-        </label>
-        <label class="field field--full">
-          <span>{{ _('说明') }}</span>
-          <input name="description" value="{{ q.description or '' }}" maxlength="240">
-        </label>
-        <label class="field field--full">
-          <span>{{ _('步骤 <em>（每行一项）</em>') | safe }}</span>
-          <textarea name="subtasks" rows="3">{% for t in q.subtasks or [] %}{{ t.text }}
-{% endfor %}</textarea>
-        </label>
-        <fieldset class="field field--full">
-          <span>{{ _('分配对象') }}（不选则分给所有孩子）</span>
-          {% for k in inactive if k._id in (q.assigned_to or []) %}
-            <label><input type="checkbox" name="assigned_to" value="{{ k._id }}" checked> {{ k.name }}（已停用，恢复后生效）</label>
-          {% endfor %}
-          <div class="whochips">
-            {% for k in kids %}
-              <label class="whochip" style="--kid:{{ k.color }}">
-                <input type="checkbox" name="assigned_to" value="{{ k._id }}"
-                       {{ 'checked' if k._id in (q.assigned_to or []) }}>
-                <span>{{ k.avatar }} {{ k.name }}</span>
-              </label>
-            {% endfor %}
-          </div>
-        </fieldset>
-        <div class="rowcard__actions">
-          <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
-          <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">
-            {{ _('恢复') if not q.active else _('暂停') }}
-          </button>
-          <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
-                  data-confirm="确定删除任务「{{ q.title }}」吗？已提交的申请将保留，仍可审核。">{{ _('删除') }}</button>
-        </div>
-      </form>
+      {% include "parent/_quest_update_form.html" %}
     </details>
   {% else %}
     <div class="empty empty--big">
@@ -173,5 +41,5 @@
     </div>
   {% endfor %}
 </div>
-</div>
+{% endif %}
 {% endblock %}

@@ -29,6 +29,10 @@ def send(payload):
     if payload["purpose"] in ("registration", "activation"):
         message["Subject"] = "Questly 注册验证码"
         body = f"你的 Questly 注册验证码为 {payload['code']}。\n验证码 10 分钟内有效。"
+    elif payload["purpose"] == "password-reset":
+        message["Subject"] = "Questly 找回密码验证码"
+        body = (f"你正在重置 Questly 登录密码，验证码为 {payload['code']}。\n"
+                "请在 10 分钟内返回申请验证码的页面完成重置。请勿将验证码提供给任何人。")
     elif payload["purpose"] == "activation-link":
         message["Subject"] = "激活你的 Questly 账号"
         body = f"请打开下方链接并激活账号。链接 24 小时内有效。\n\n{payload['link']}"

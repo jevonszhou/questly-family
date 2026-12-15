@@ -1,13 +1,14 @@
 <div class="decide">
   <form method="post" action="{{ url_for('parent.decide_redemption_route', redemption_id=r._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
     {{ csrf_field() }}
-    <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
-    <button class="btn btn--go btn--sm" type="submit" name="decision" value="approve" data-confirm="确认已将奖励交给孩子？">确认交付</button>
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button class="btn btn--go btn--sm" type="submit" name="decision" value="approve" data-confirm="确认已将「{{ r.reward_title }}」交付给{{ r.kid_name }}？不会再次扣分。">{{ _('确认交付') }}</button>
   </form>
   <form method="post" action="{{ url_for('parent.decide_redemption_route', redemption_id=r._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
     {{ csrf_field() }}
-    <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <input type="hidden" name="quoted_refund" value="{{ r.charged_points }}">
     <button class="btn btn--ghost btn--sm" type="submit" name="decision" value="reject"
-            data-confirm="拒绝此兑换并退还 {{ r.kid_name }} 的 {{ r.cost }} 积分？">拒绝并退款</button>
+            data-confirm="拒绝兑换「{{ r.reward_title }}」并向{{ r.kid_name }}退还 {{ r.charged_points }} 积分？">{{ _('拒绝并退款') }}</button>
   </form>
 </div>

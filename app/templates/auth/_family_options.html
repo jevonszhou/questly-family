@@ -1,0 +1,68 @@
+{% from 'auth/_fields.html' import password, pin with context %}
+{% from 'partials/preview_icons.html' import icon %}
+{% macro choice(glyph, title) -%}
+  <summary class="family-row">
+    <span class="family-glyph">{{ icon(glyph, 22) }}</span>
+    <strong class="family-name">{{ _(title) }}</strong>
+    {{ icon('down', 18) }}
+  </summary>
+{%- endmacro %}
+<div class="family-list">
+  <details name="family-choice"{% if not invitations_enabled and not archives %} open{% endif %}>
+    {{ choice('home', '创建家庭') }}
+    <form method="post" action="{{ url_for('public.new_family') }}" class="auth-form">
+      {{ csrf_field() }}
+      <label class="auth-field"><span>{{ _('家庭名称') }}</span>
+        <span class="auth-control">{{ icon('home', 19) }}<input name="name" required maxlength="80"></span>
+      </label>
+      <label class="auth-field"><span>{{ _('你的称呼') }}</span>
+        <span class="auth-control">{{ icon('user', 19) }}<input name="display_name" required maxlength="40"></span>
+      </label>
+      {{ pin('pin', '家长 PIN（4 至 6 位数字）') }}
+      <label class="auth-field"><span>{{ _('家庭时区') }}</span>
+        <span class="auth-control">{{ icon('pending', 19) }}<input name="timezone" value="Asia/Shanghai" required></span>
+      </label>
+      <button type="submit" class="btn btn--primary">{{ _('创建家庭') }}</button>
+    </form>
+  </details>
+  {% if invitations_enabled %}
+  <details name="family-choice">
+    {{ choice('family', '加入家庭') }}
+    <form method="post" action="{{ url_for('public.join') }}" class="auth-form">
+      {{ csrf_field() }}
+      <label class="auth-field"><span>{{ _('一次性邀请码') }}</span>
+        <span class="auth-control">{{ icon('family', 19) }}<input name="code" required maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false"></span>
+      </label>
+      <button type="submit" class="btn btn--primary">{{ _('继续') }}</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if archives %}
+  <details name="family-choice" id="restore-family">
+    {{ choice('history', '恢复已归档家庭') }}
+    {% if g.account.password_hash %}
+    <form method="post" action="{{ url_for('public.restore') }}" class="auth-form">
+      {{ csrf_field() }}
+      <p class="family-note">{{ _('仅限当时执行归档的家长。恢复后保留原有孩子和历史记录，只重新绑定你本人。其他家长需要重新受邀，旧邀请码仍然失效。') }}</p>
+      <fieldset class="family-archives">
+        <legend>{{ _('选择已归档家庭') }}</legend>
+        {% for family in archives %}
+          <label>
+            <input type="radio" name="archive" value="{{ family._id }}:{{ family.members_revision }}" required{% if loop.length == 1 %} checked{% endif %}>
+            <span><strong>{{ family.name }}</strong><br>
+              <small>{{ _('归档时间') }} · {{ family.archived_at|datetime }}</small>
+            </span>
+          </label>
+        {% endfor %}
+      </fieldset>
+      {{ password('password', 'Questly 账号密码', '请输入密码') }}
+      {{ pin('pin', '原家长 PIN') }}
+      <label class="family-confirm"><input name="confirm" type="checkbox" value="yes" required>{{ _('我确认恢复并重新绑定所选家庭。') }}</label>
+      <button type="submit" class="btn btn--primary">{{ _('恢复家庭') }}</button>
+    </form>
+    {% else %}
+      <p class="family-note">{{ _('此账号未设置登录密码，暂时无法自助恢复。请联系管理员。') }}</p>
+    {% endif %}
+  </details>
+  {% endif %}
+</div>

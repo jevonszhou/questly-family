@@ -1,0 +1,42 @@
+{% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% from 'partials/preview_icons.html' import icon, portrait %}
+{% from 'preview/components.html' import empty, task_row with context %}
+{% block title %}{{ _('我的任务') }} · {{ family_name }}{% endblock %}
+{% block body_class %}kidview{% endblock %}
+{% block chrome %}{% include 'partials/kidhead.html' %}{% endblock %}
+{% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
+
+{% block content %}
+{% if preview_ui %}
+  <div class="my-tasks">
+    <button class="kid tasks-identity" type="button" data-preview-dialog="preview-role" aria-haspopup="dialog" aria-label="{{ _('切换使用模式') }} · {{ kid.name }}">
+      {{ portrait(kid.avatar) }}<b>{{ kid.name }}</b>{{ icon('down', 16) }}
+    </button>
+    <section class="card" aria-labelledby="current-tasks">
+      <div class="head">
+        <h2 id="current-tasks">{{ _('本期任务') }}</h2>
+        {% if quests|selectattr('pending_count')|list %}
+          <a class="preview-link link" href="{{ url_for('kid.tasks') }}"{% if pilot_scope %} data-partial-link="kid.tasks" data-partial-refresh{% endif %}>{{ _('刷新结果') }}</a>
+        {% endif %}
+      </div>
+      {% for item in quests %}
+        {{ task_row(item, loop.index0, task_page=true) }}
+      {% else %}
+        {{ empty('本期还没有分配给你的任务。') }}
+      {% endfor %}
+    </section>
+  </div>
+{% else %}
+  <section class="section">
+    <div class="section__head">
+      <h2>{{ _('我的任务') }}</h2>
+      {% if quests|selectattr('pending_count')|list %}
+        <a class="section__link" href="{{ url_for('kid.tasks') }}"{% if pilot_scope %} data-partial-link="kid.tasks" data-partial-refresh{% endif %}>{{ _('刷新结果') }}</a>
+      {% endif %}
+    </div>
+    {% set task_page = true %}
+    {% include 'kid/_quest_list.html' %}
+  </section>
+{% endif %}
+{% endblock %}
+

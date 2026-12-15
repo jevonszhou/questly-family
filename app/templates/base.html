@@ -1,22 +1,24 @@
 <!doctype html>
-<html lang="{{ locale|replace('_', '-') }}">
+<html lang="{{ locale|replace('_', '-') }}"{% if preview_ui %} class="preview-ui"{% endif %}{% if harmony_client %} data-questly-harmony{% endif %}>
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover{% if 'QuestlyHarmony' in request.user_agent.string %}, maximum-scale=1, user-scalable=no{% endif %}">
-  <meta name="theme-color" content="#7c4dff">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover{% if harmony_client %}, maximum-scale=1, user-scalable=no{% endif %}">
+  <meta name="theme-color" content="{{ '#f6f8fa' if auth_entry else '#159c73' if preview_ui else '#7c4dff' }}">
   <title>{% block title %}{{ family_name }}{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20') }}">
-  {% if modern and current_user %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family.css', v='2') }}">{% endif %}
-  {% block styles %}{% endblock %}
-  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='2') }}">{% endif %}
-
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
-  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
-  {% if config.PWA_ENABLED and not harmony_client %}
-  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+  {% if not auth_entry %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile.css', v='3') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='27') }}">
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='22') }}">{% endif %}
+  {% block styles %}{% endblock %}
+  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='3') }}">{% endif %}
+
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/preview/icon.svg' if auth_entry else 'icons/icon.svg') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
 
   {# Installed to a home screen, iOS runs this full-bleed: the CSS pads for
      the status bar with env(safe-area-inset-top). #}
@@ -25,21 +27,26 @@
   <meta name="apple-mobile-web-app-title" content="Questly">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
-<body data-client="{{ 'harmony' if harmony_client else 'web' }}" data-pwa="{{ 'on' if config.PWA_ENABLED else 'off' }}"
-      {% if page_scope %}data-page-scope="{{ page_scope }}" data-count-approvals="{{ approvals_waiting }}" data-count-unread="{{ unread_news }}" data-wallet-points="{{ current_user.points if current_user.role == 'kid' else '' }}"{% endif %}
-      {% if modern and current_user %}data-family-layout="{{ current_user.role }}"{% endif %} class="{% block body_class %}{% endblock %}"
-      {% if current_user and current_user.role == 'kid' %}data-theme="{{ current_user.theme or 'grape' }}"{% endif %}>
+<body class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% endif %}"
+      {% if current_user and current_user.role == 'kid' and not preview_ui and not auth_entry %}data-theme="{{ current_user.theme or 'grape' }}"{% endif %}>
   <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
-  {% block chrome %}{% include 'partials/topbar.html' %}{% endblock %}
+  {% if preview_ui %}
+    {% block preview_navigation %}{% include 'partials/preview_navigation.html' %}{% endblock %}
+    <div class="preview-frame">
+      {% block preview_header %}{% include 'partials/preview_header.html' %}{% endblock %}
+  {% else %}
+    {% block chrome %}{% include 'partials/topbar.html' %}{% endblock %}
+  {% endif %}
 
-  <main class="page"{% if pilot_scope %} data-partial-scope="{{ pilot_scope }}" data-partial-shell="{{ current_user.role }}"{% endif %}>
-    {% if not current_user %}
-      <div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div>
+  <main class="page{% if preview_ui %} body{% endif %}"{% if pilot_scope %} data-partial-scope="{{ pilot_scope }}" data-partial-shell="{{ current_user.role }}"{% endif %}>
+    {% if (not current_user or auth_entry) and not ops_ui %}
+      {% block gate_tools %}<div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div>{% endblock %}
     {% endif %}
     {% include 'partials/flashes.html' %}
     {% block content %}{% endblock %}
   </main>
+  {% if preview_ui %}</div>{% if not ops_ui %}{% include 'partials/preview_role.html' %}{% endif %}{% endif %}
   {% if pilot_scope %}
   <div class="partial-navigation-status">
     <span role="status" data-navigation-status data-loading="{{ _('正在加载…') }}" data-error="{{ _('页面加载失败，请重试。') }}"
@@ -48,33 +55,17 @@
   </div>
   {% endif %}
 
-  {% block bottomnav %}{% endblock %}
+  {% if not preview_ui %}{% block bottomnav %}{% endblock %}{% endif %}
 
-  {% if page_scope %}
-  <section data-connection hidden role="status" aria-live="polite">
-    <div><strong data-connection-title></strong><p data-connection-text></p>
-      <button type="button" data-connection-retry class="btn btn--primary">重新连接</button>
-      <a href="/" data-connection-home>返回首页</a>
-    </div>
-  </section>
-  <aside data-new-records hidden role="status">
-    <span>家庭记录已更新</span>
-    <button type="button" class="btn btn--sm btn--ghost" data-load-records>刷新记录</button>
-  </aside>
-  {% endif %}
-  <aside class="mobile-update" hidden data-update role="status">
-    <span>新版已就绪，请先完成当前操作。</span>
-    <button class="btn btn--sm btn--primary" type="button" data-apply-update>更新并刷新</button>
-    <button class="btn btn--sm btn--ghost" type="button" data-defer-update>稍后</button>
-  </aside>
   <canvas id="confetti" aria-hidden="true"></canvas>
   {% if celebrate %}<div class="toast-pop" data-celebrate>{{ celebrate }}</div>{% endif %}
 
-  <script src="{{ url_for('static', filename='js/pwa.js', v='1') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='6') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/session-watch.js', v='1') }}" defer></script>
-  {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='4') }}" defer></script>{% endif %}
-  {% if modern and current_user %}<script src="{{ url_for('static', filename='js/family.js', v='3') }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/app.js', v='4') }}" defer></script>
+  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='8') }}" defer></script>{% endif %}
+  {% if pilot_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='6') }}" defer></script>{% endif %}
+  {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}
+  <script src="{{ url_for('static', filename='js/settings-about.js', v='2') }}" defer></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

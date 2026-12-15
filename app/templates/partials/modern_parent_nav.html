@@ -1,0 +1,41 @@
+{% macro nav_item(endpoint, label, symbol, partial_link=false) -%}
+  {% set active = request.endpoint == endpoint %}
+  <a href="{{ url_for(endpoint) }}" class="{{ 'is-active' if active }}"{% if active %} aria-current="page"{% endif %}
+     {% if partial_link and pilot_scope %}data-partial-link="{{ endpoint }}"{% endif %}>
+    <span class="modern-nav__symbol" aria-hidden="true">{{ symbol }}</span>
+    <span>{{ _(label) }}</span>
+    {% if endpoint == 'parent.approvals' %}
+      <span class="pip" data-navigation-approvals{% if not approvals_waiting %} hidden{% endif %}>{{ approvals_waiting }}</span>
+    {% endif %}
+  </a>
+{%- endmacro %}
+<header class="modern-header">
+  <a href="{{ url_for('parent.dashboard') }}" class="modern-brand"{% if pilot_scope %} data-partial-link="parent.dashboard"{% endif %}>
+    <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="34" height="34">
+    <span>{{ family_name }}</span>
+  </a>
+  <a class="bell {{ 'has-new' if unread_news }}" href="{{ url_for('parent.news') }}" aria-label="{{ _('通知') }}">
+    <span aria-hidden="true">🔔</span>
+    <span class="pip" data-navigation-unread{% if not unread_news %} hidden{% endif %}>{{ unread_news }}</span>
+  </a>
+  <a class="whoami" href="{{ url_for('parent.account') }}" title="{{ _('我的账户') }}">
+    <span class="whoami__face" aria-hidden="true">{{ current_user.avatar or '🧑' }}</span>
+    <span class="whoami__name">{{ current_user.name }}</span>
+  </a>
+</header>
+<nav class="modern-nav" aria-label="{{ _('家庭导航') }}">
+  {{ nav_item('parent.dashboard', '首页', '⌂', true) }}
+  {{ nav_item('parent.quests', '任务', '✓', true) }}
+  {{ nav_item('parent.approvals', '待审批', '◷', true) }}
+  {{ nav_item('parent.rewards', '奖励商城', '◇', true) }}
+  <details class="modern-nav__more">
+    <summary><span class="modern-nav__symbol" aria-hidden="true">☰</span><span>{{ _('更多') }}</span></summary>
+    <div class="modern-nav__extra">
+      {{ nav_item('parent.family', '家庭成员', '⌂') }}
+      {{ nav_item('parent.settings', '设置', '⚙') }}
+      {% include 'partials/language_picker.html' %}
+      {% include 'partials/parent_account_controls.html' %}
+    </div>
+  </details>
+</nav>
+

@@ -1,0 +1,47 @@
+<form method="post" action="{{ url_for('parent.create_quest') }}" class="formgrid">
+    {{ csrf_field() }}
+    <label class="field field--emoji">
+      <span>{{ _('图标') }}</span>
+      <input name="emoji" maxlength="4" value="&#11088;" class="emoji-input">
+    </label>
+    <label class="field field--grow">
+      <span>{{ _('任务名称') }}</span>
+      <input name="title" required maxlength="80" placeholder="{{ _('整理房间') }}">
+    </label>
+    <label class="field field--num">
+      <span>{{ _('奖励积分') }}</span>
+      <input name="points" type="number" min="1" max="1000" value="5" inputmode="numeric" required>
+    </label>
+    <label class="field field--num">
+      <span>{{ _('重复周期') }}</span>
+      <select name="repeat">
+        {% for r in repeats %}<option value="{{ r }}">{{ {'daily':_('每天'),'weekly':_('每周'),'once':_('一次')}.get(r, r) }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field field--num">
+      <span>{{ _('每周期次数') }}</span>
+      <input name="times_per_period" type="number" min="1" max="20" value="1" inputmode="numeric">
+    </label>
+    <label class="field field--full">
+      <span>{{ _('说明 <em>（可选）</em>') | safe }}</span>
+      <input name="description" maxlength="240"
+             placeholder="{{ _('地面收拾干净、整理床铺、拉开窗帘') }}">
+    </label>
+    <label class="field field--full">
+      <span>{{ _('步骤 <em>（可选，每行一项，全部勾选后才能提交）</em>') | safe }}</span>
+      <textarea name="subtasks" rows="3"
+                placeholder="{{ _('收拾玩具') }}&#10;{{ _('放好衣服') }}&#10;{{ _('整理床铺') }}"></textarea>
+    </label>
+    <fieldset class="field field--full">
+      <span>{{ _('分配对象 <em>（不勾选表示分配给所有孩子）</em>') | safe }}</span>
+      <div class="whochips">
+        {% for k in kids %}
+          <label class="whochip" style="--kid:{{ k.color }}">
+            <input type="checkbox" name="assigned_to" value="{{ k._id }}">
+            <span>{{ k.avatar }} {{ k.name }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <button class="btn btn--primary" type="submit">{{ _('添加任务') }}</button>
+  </form>

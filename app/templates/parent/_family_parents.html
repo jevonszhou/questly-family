@@ -1,0 +1,31 @@
+{% from 'partials/preview_icons.html' import portrait %}
+<section class="card family-parents">
+  <div class="head"><h2 class="{{ '' if preview_ui else 'card__title' }}">{{ _('家长') }}</h2></div>
+  <div class="family-list">
+    {% for p in parents %}
+    <div class="row">
+      {% if preview_ui %}{{ portrait(p.avatar or '🧑') }}{% else %}<span class="rowcard__emoji">{{ p.avatar or '🧑' }}</span>{% endif %}
+      <div class="grow"><b>{{ p.name }}</b>{% if p.managed_parent %}<small> {{ _('仅使用 PIN') }}</small>{% endif %}</div>
+      {% if p._id == current_user._id %}
+      <a class="{{ 'preview-link link' if preview_ui else 'btn btn--ghost btn--sm' }}" href="{{ url_for('parent.account') }}">{{ _('我的账号') }}</a>
+      {% elif family_owner %}
+      <div class="{{ 'tools' if preview_ui else 'family-parent-tools' }}">
+      {% if can_invite and p.managed_parent %}
+      <form method="post" action="{{ url_for('parent.family', _anchor='family-invitations') }}">
+        {{ csrf_field() }}
+        <input type="hidden" name="parent_id" value="{{ p._id }}">
+        <button class="{{ 'outline small' if preview_ui else 'btn btn--ghost btn--sm' }}" name="action" value="link_parent"
+                data-confirm="{{ _('为「{0}」生成专用关联码？旧关联码将失效。请仅交给这位家长本人。').format(p.name) }}">{{ _('关联账号') }}</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('parent.update_parent_access', user_id=p._id) }}">
+        {{ csrf_field() }}
+        <button type="submit" class="{{ 'outline small red' if preview_ui else 'btn btn--danger btn--sm' }}"
+                name="action" value="remove" data-confirm="{{ _('确定移除「{0}」吗？').format(p.name) }}">{{ _('移除') }}</button>
+      </form>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>

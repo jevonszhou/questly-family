@@ -1,20 +1,26 @@
-{% extends 'base.html' %}
-{% block title %}加入家庭 · Questly{% endblock %}
-{% block body_class %}gate{% endblock %}
-{% block chrome %}{% endblock %}
-{% block content %}
-<div class="gate__wrap">
-  <a class="backlink" href="{{ url_for('public.who') }}">← 返回</a>
-  <section class="card card--form">
-    <h1>加入{{ invite_name }}</h1>
-    <p>确认后，你将以家长身份加入这个家庭。</p>
-    <form method="post" action="{{ url_for('public.join') }}" class="formgrid">
-      {{ csrf_field() }}
-      <input type="hidden" name="code" value="{{ code }}">
-      <label class="field"><span>你的称呼</span><input name="display_name" required maxlength="40"></label>
-      <label class="field"><span>家长 PIN（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" required maxlength="6" autocomplete="new-password"></label>
-      <button name="confirm" value="yes" class="btn btn--primary">确认加入</button>
-    </form>
-  </section>
-</div>
+{% extends 'auth/_family_layout.html' %}
+{% from 'auth/_fields.html' import pin with context %}
+{% from 'partials/preview_icons.html' import icon %}
+{# The invite preview is POST-only. Its code must not enter a language-switch URL. #}
+{% set hide_language = true %}
+{% block title %}{{ _('加入家庭') }} · Questly{% endblock %}
+{% set family_title = invite_name %}
+{% block form_intro %}<p>{{ _('加入家庭') }}</p>{% endblock %}
+{% block auth_form %}
+  <form method="post" action="{{ url_for('public.join') }}" class="auth-form">
+    {{ csrf_field() }}
+    <input type="hidden" name="code" value="{{ code }}">
+    {% if parent_name %}
+      <strong>{{ _('关联「{0}」的原家长身份').format(parent_name) }}</strong>
+      <p class="family-note">{{ _('确认后将保留原称呼和历史记录，原 PIN 和旧设备上的该身份将失效。') }}</p>
+      {{ pin('old_pin', '原家长 PIN') }}
+    {% else %}
+      <p class="family-note">{{ _('确认后，你将以家长身份加入这个家庭。') }}</p>
+      <label class="auth-field"><span>{{ _('你的称呼') }}</span>
+        <span class="auth-control">{{ icon('user', 19) }}<input name="display_name" required maxlength="40"></span>
+      </label>
+    {% endif %}
+    {{ pin('pin', '新家长 PIN（4 至 6 位数字）' if parent_name else '家长 PIN（4 至 6 位数字）', new=true) }}
+    <button type="submit" name="confirm" value="yes" class="btn btn--primary">{{ _('确认关联并加入') if parent_name else _('确认加入') }}</button>
+  </form>
 {% endblock %}

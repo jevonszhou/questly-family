@@ -1,51 +1,40 @@
-{% extends 'base.html' %}
-{% block title %}{{ '创建家庭' if members is none else '选择身份' }} · {{ family_name }}{% endblock %}
-{% block body_class %}gate{% endblock %}
-{% block chrome %}{% endblock %}
-
-{% block content %}
-<div class="gate__wrap">
-  <div class="gate__logo">
-    <h1 class="gate__title">{{ family_name }}</h1>
-  </div>
-  {% if members is none and not g.family_unavailable %}
-  <section class="card card--form">
-    <h2>创建家庭</h2>
-    <form method="post" action="{{ url_for('public.new_family') }}" class="formgrid">
-      {{ csrf_field() }}
-      <label class="field"><span>家庭名称</span><input name="name" required maxlength="80"></label>
-      <label class="field"><span>你的称呼</span><input name="display_name" required maxlength="40"></label>
-      <label class="field"><span>家长口令（4 至 6 位数字）</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off" required></label>
-      <label class="field"><span>家庭时区</span><input name="timezone" value="Asia/Shanghai" required></label>
-      <button type="submit" class="btn btn--primary">创建</button>
-    </form>
-  </section>
-  {% if invitations_enabled %}
-  <section class="card card--form">
-    <h2>加入家庭</h2>
-    <form method="post" action="{{ url_for('public.join') }}" class="formgrid">
-      {{ csrf_field() }}
-      <label class="field"><span>一次性邀请码</span><input name="code" required maxlength="24" autocomplete="off" autocapitalize="none"></label>
-      <button type="submit" class="btn btn--primary">继续</button>
-    </form>
-  </section>
+{% extends 'auth/_family_layout.html' %}
+{% from 'partials/preview_icons.html' import icon, portrait %}
+{% from 'auth/_fields.html' import symbol %}
+{% set family_title = _('我的家庭') if members is none else family_name %}
+{% block title %}{{ _('我的家庭') if members is none else _('选择身份') }} · {{ family_name }}{% endblock %}
+{% block form_intro %}
+  {% if members is not none %}
+    <p>{{ _('请选择你的身份') }}</p>
+  {% elif not g.family_unavailable %}
+    <p>{{ _('创建或加入一个家庭') if invitations_enabled else _('创建家庭') }}</p>
   {% endif %}
-  {% elif members is none %}
-  <p class="gate__q">当前家庭无法访问。</p>
+{% endblock %}
+{% block auth_form %}
+  {% if members is not none %}
+    <nav class="family-list" aria-label="{{ _('选择身份') }}">
+      {% for member in members %}
+        {% set parent = member.role == 'parent' %}
+        <a class="picker family-row {{ 'is-parent' if parent else 'is-kid' }}"
+           href="{{ url_for('auth.member_login', user_id=member._id) }}">
+          <span class="family-face" aria-hidden="true">{{ portrait(member.avatar) }}</span>
+          <strong class="family-name">{{ member.name }}</strong>
+          <span class="family-role">{{ icon('user' if parent else 'pet', 15) }}{{ _('家长') if parent else _('孩子') }}</span>
+          {{ icon('next', 18) }}
+        </a>
+      {% else %}
+        <p class="family-note">{{ _('暂无可选择的家庭成员。') }}</p>
+      {% endfor %}
+    </nav>
+  {% elif g.family_unavailable %}
+    <p class="family-note" role="status">{{ _('当前家庭无法访问。') }}</p>
   {% else %}
-  <h2 class="gate__q">请选择你的身份</h2>
-  <p class="gate__sub">选择自己的头像，再输入成员口令。</p>
-  <div class="pickers">
-    {% for member in members %}
-      <a class="picker" href="{{ url_for('auth.member_login', user_id=member._id) }}"
-         {% if member.color %}style="--kid:{{ member.color }}"{% endif %}>
-        <span class="picker__face">{{ member.avatar }}</span>
-        <span class="picker__name">{{ member.name }}</span>
-        <span class="picker__pts">{{ '家长' if member.role == 'parent' else '儿童' }}</span>
-      </a>
-    {% endfor %}
-  </div>
+    {% include 'auth/_family_options.html' %}
   {% endif %}
-  {% include 'partials/system_logout.html' %}
-</div>
+{% endblock %}
+{% block auth_footer %}
+  <form class="family-logout" method="post" action="{{ url_for('auth.logout') }}">
+    {{ csrf_field() }}
+    <button type="submit" class="family-action">{{ symbol('logout', 17) }}{{ _('退出系统') }}</button>
+  </form>
 {% endblock %}

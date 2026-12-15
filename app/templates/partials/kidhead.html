@@ -10,11 +10,11 @@
     <a class="bell bell--kid {{ 'has-new' if unread_news }}" href="{{ url_for('kid.news') }}"
        aria-label="最新消息">
       <span class="bell__ico">&#128276;</span>
-      <span class="pip" data-navigation-unread{% if not unread_news %} hidden{% endif %}>{{ unread_news }}</span>
+      {% if unread_news or pilot_scope %}<span class="pip" data-navigation-unread{% if not unread_news %} hidden{% endif %}>{{ unread_news }}</span>{% endif %}
     </a>
     <div class="balance" title="你的积分">
       <span class="balance__star">&#11088;</span>
-      <span class="balance__n" data-count="{{ kid.points }}" data-navigation-points>{{ kid.points }}</span>
+      <span class="balance__n" data-count="{{ kid.points }}"{% if pilot_scope %} data-navigation-points{% endif %}>{{ kid.points }}</span>
     </div>
   </div>
 </header>

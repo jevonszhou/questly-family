@@ -362,8 +362,19 @@ class UpgradeTests(unittest.TestCase):
             self.assertIsNone(create_family(accounts[joined], "重复家庭", "Asia/Shanghai", "家长", "4321"))
         joined_web = clients[joined]
         self.assertEqual(self.unlock(joined_web, member["user_id"], "4567").location, "/parent/")
-        invitations = self.post(joined_web, "/family/invitations", "/family/invitations").get_data(as_text=True)
+        invitations = self.post(joined_web, "/parent/family", "/parent/family", action="invite").get_data(as_text=True)
         self.assertIn("邀请码", invitations)
+        with self.app.app_context():
+            issued = root.family_invitations.find_one({"issued_by": accounts[joined], "status": "open"})
+            creator = root.memberships.find_one({"account_id": accounts[0]})
+        self.assertEqual(self.unlock(self.web, creator["user_id"], "8899").location, "/parent/")
+        revoke = f"/parent/family/invites/{issued['_id']}/revoke"
+        self.assertIn(revoke, invitations)
+        self.assertNotIn(revoke, self.get(self.web, "/parent/family").get_data(as_text=True))
+        self.post(self.web, revoke, "/parent/family")
+        other_pin = f"/parent/family/parents/{member['user_id']}"
+        self.assertNotIn(other_pin, self.get(self.web, "/parent/account").get_data(as_text=True))
+        self.assertEqual(self.post(self.web, other_pin, "/parent/account", action="pin", pin="7777").status_code, 404)
         with self.app.app_context():
             self.assertEqual(root.family_invitations.count_documents({"issued_by": accounts[joined], "status": "open"}), 1)
             leave_family(accounts[joined], family)
@@ -382,7 +393,7 @@ class UpgradeTests(unittest.TestCase):
             invite = issue_invitation(family, account)
             preserved = family_db(family).quests.insert_one({"title": "历史任务"}).inserted_id
         self.assertEqual(self.unlock(self.web, member["user_id"], "8899").location, "/parent/")
-        self.assertEqual(self.post(self.web, "/family/leave", "/family/invitations", confirm="yes").location, "/who")
+        self.assertEqual(self.post(self.web, "/family/leave", "/parent/family", confirm="yes").location, "/who")
         self.assertIn("创建家庭", self.get(self.web, "/who").get_data(as_text=True))
         with self.app.app_context():
             self.assertEqual(root.families.find_one({"_id": family})["status"], "archived")
@@ -454,7 +465,9 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(self.unlock(other, members[other_id], "4321").location, "/parent/")
         self.assertEqual(self.get(other, "/membership/analysis").status_code, 403)
         family_page = self.get(other, "/parent/family").get_data(as_text=True)
-        self.assertIn('href="/family/invitations"', family_page)
+        self.assertIn('id="family-invitations"', family_page)
+        self.assertIn('action="/family/leave"', family_page)
+        self.assertNotIn('href="/family/invitations"', family_page)
         self.assertNotIn("添加家长", family_page)
         self.assertNotIn("家庭会员", family_page)
         self.app.config.update(SUPPORT_QQ_GROUP="123456", SUPPORT_TELEGRAM_URL="https://t.me/questly_test",
@@ -479,7 +492,19 @@ class UpgradeTests(unittest.TestCase):
             "appid": "app", "amount": {"total": 600, "currency": "CNY"}, "transaction_id": "tx",
             "success_time": now().isoformat()}
         self.assertEqual(self.post(payer, order_path + "/refresh", order_path).location, order_path)
-        self.assertIn("家庭时区", self.get(other, "/membership/analysis").get_data(as_text=True))
+        with self.app.app_context():
+            db = family_db(family)
+            stamp = now()
+            child = ObjectId()
+            db.transactions.insert_many([
+                {"kid_id": child, "kind": kind, "delta": delta, "created_at": stamp}
+                for kind, delta in (("quest", 10), ("redeem", -4), ("refund", 4))
+            ])
+        analysis = self.get(other, "/membership/analysis").get_data(as_text=True)
+        self.assertIn("家庭时区", analysis)
+        self.assertIn("获得积分 10", analysis)
+        self.assertIn("兑换退款 4", analysis)
+        self.assertIn("积分净变动 +10", analysis)
         self.assertEqual(self.post(other, order_path + "/refund", "/parent/settings", reason="不允许代退款").status_code, 404)
         self.assertEqual(self.post(payer, order_path + "/refund", order_path, reason="整单退款").location, order_path)
         self.assertIn("待处理", self.get(payer, order_path).get_data(as_text=True))
@@ -604,6 +629,12 @@ class SMTPDeliveryTests(unittest.TestCase):
                     activation = relay.send_message.call_args.args[0]
                     self.assertEqual(activation["Subject"], "激活你的 Questly 账号")
                     self.assertIn(link, activation.get_content())
+                    email_delivery.send({"kind": "email", "purpose": "password-reset",
+                                         "destination": "parent@example.test", "code": "001234"})
+                    recovery = relay.send_message.call_args.args[0]
+                    self.assertIn("找回密码", recovery["Subject"])
+                    self.assertIn("001234", recovery.get_content())
+                    self.assertIn("10 分钟", recovery.get_content())
 
 
 class WeChatSignatureTests(unittest.TestCase):

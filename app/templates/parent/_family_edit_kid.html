@@ -1,0 +1,43 @@
+      <form method="post" action="{{ url_for('parent.update_kid', kid_id=kid._id) }}" class="formgrid">
+        {{ csrf_field() }}
+        <label class="field field--grow">
+          <span>{{ _('姓名') }}</span>
+          <input name="name" value="{{ kid.name }}" maxlength="40" required>
+        </label>
+        <fieldset class="field field--full">
+          <span>{{ _('头像') }}</span>
+          <div class="avatarpick">
+            {% for a in avatars %}
+              <label>
+                <input type="radio" name="avatar" value="{{ a }}" {{ 'checked' if kid.avatar == a }}>
+                <span>{{ a }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <fieldset class="field field--full">
+          <span>{{ _('颜色') }}</span>
+          <div class="colourpick">
+            {% for name, hex in colors %}
+              <label title="{{ name }}">
+                <input type="radio" name="color" value="{{ hex }}" {{ 'checked' if kid.color == hex }}>
+                <span style="--swatch:{{ hex }}"></span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <div class="rowcard__actions">
+          <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
+        </div>
+      </form>
+
+      <form method="post" action="{{ url_for('parent.update_kid', kid_id=kid._id) }}" class="subform">
+        {{ csrf_field() }}
+        <input type="hidden" name="action" value="pin">
+        <label class="field field--num">
+          <span>{{ _('重置 PIN') }}</span>
+          <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+                 placeholder="{{ _('4 至 6 位数字') }}" autocomplete="off" required>
+        </label>
+        <button class="btn btn--ghost" type="submit">{{ _('更新 PIN') }}</button>
+      </form>

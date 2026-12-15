@@ -1,0 +1,37 @@
+<section class="card">
+  <div class="head"><h2>有效会员家庭</h2></div>
+  <div class="table" tabindex="0" role="region" aria-label="有效会员家庭">
+    <table><thead><tr><th>家庭</th><th>权益到期时间</th></tr></thead><tbody>
+      {% for family_id, expires in membership_rows %}
+      <tr><th scope="row">{{ family_labels[family_id] }}<small>{{ family_id }}</small></th><td>{{ expires|datetime }}</td></tr>
+      {% else %}<tr><td colspan="2" class="ops-empty">暂无有效会员家庭</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+<section class="card">
+  <div class="head"><h2>会员价格</h2>
+    {% call editor('new-price', '发布价格版本', '发布价格', true) %}
+    <form method="post" class="ops-form" action="{{ url_for('ops.price_create') }}">
+      <label>方案编号<input name="plan" required maxlength="24" pattern="[a-zA-Z0-9_\-]{1,24}"></label>
+      <label>方案名称<input name="name" required maxlength="40"></label>
+      <div class="ops-pair">
+        <label>有效天数<input name="days" type="number" min="1" max="3660" required></label>
+        <label>金额（分）<input name="amount" type="number" min="1" max="1000000" required></label>
+      </div>
+      <label>生效时间（{{ config.TIMEZONE }}，留空立即生效）<input name="effective_at" type="datetime-local"></label>
+      <label>发布操作<select name="active"><option value="yes">上架</option><option value="no">下架</option></select></label>
+      {{ reason() }}
+      <button class="primary" data-confirm="确认发布此价格版本？生效后将替代同编号的旧版本。">发布价格版本</button>
+    </form>
+    {% endcall %}
+  </div>
+  <div class="table" tabindex="0" role="region" aria-label="会员价格">
+    <table class="ops-records"><thead><tr><th>方案</th><th>状态</th><th>金额</th><th>有效天数</th><th>生效时间</th></tr></thead><tbody>
+    {% for price in prices %}
+      <tr><th scope="row">{{ price.name }}<small>{{ price.plan }}</small></th>
+        <td>{{ badge(price.status) }}</td><td data-label="金额">{{ amount(price.amount) }}</td><td data-label="有效天数">{{ price.days }}</td><td data-label="生效时间">{{ price.effective_at|datetime }}</td></tr>
+    {% else %}<tr><td colspan="5" class="ops-empty">暂无会员价格</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <p class="ops-caption">同一方案以最新生效的版本为准。调整价格不会改变已创建订单的金额。</p>
+</section>

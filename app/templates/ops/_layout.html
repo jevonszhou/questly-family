@@ -1,4 +1,46 @@
 {% extends 'base.html' %}
-{% block body_class %}ops-shell{% endblock %}
-{% block chrome %}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ops.css', v='1') }}">{% endblock %}
+{% from 'partials/preview_icons.html' import icon, mobile_icon %}
+{% block title %}{{ heading }} · Questly 运营后台{% endblock %}
+{% block body_class %}ops-shell{% if not menu %} ops-login{% endif %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ops.css', v='2') }}">{% endblock %}
+{% set role_label = {'admin':'管理员','billing':'财务','support':'客服'}.get(role) %}
+{% macro menu_link(item, mobile=false) %}
+  <a href="{{ item.url }}" class="preview-link{% if section == item.key %} chosen is-active{% endif %}"
+     {% if section == item.key %}aria-current="page"{% endif %}>
+    {{ mobile_icon(item.icon, harmony_client) if mobile else icon(item.icon, 21) }}
+    {{ {'overview':'概览','accounts':'账号','families':'家庭','membership':'会员','invitations':'邀请','refunds':'退款'}[item.key] if mobile else item.text }}
+  </a>
+{% endmacro %}
+{% block preview_navigation %}
+{% if menu %}
+<button type="button" class="shade" data-preview-menu aria-label="关闭菜单"></button>
+<aside id="ops-sidebar">
+  <a class="brand" href="{{ url_for('ops.home') }}"><img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" width="41" height="41" alt="">Questly</a>
+  <nav class="preview-nav" aria-label="运营后台">
+    {% for item in menu %}
+      {% if item.key == 'audit' %}<hr>{% endif %}
+      {{ menu_link(item) }}
+    {% endfor %}
+  </nav>
+  <div class="foot"><div class="family">{{ icon('user') }}<span>{{ g.ops.actor }}</span><small>{{ role_label }}</small></div></div>
+</aside>
+<nav class="bottom preview-bottom" aria-label="快捷导航">
+  {% for item in menu[:4] %}{{ menu_link(item, true) }}{% endfor %}
+  <button type="button" data-preview-menu aria-controls="ops-sidebar" aria-expanded="false"
+          {% if section not in menu[:4]|map(attribute='key')|list %}class="is-active"{% endif %}>{{ mobile_icon('menu', harmony_client) }} 更多</button>
+</nav>
+{% endif %}
+{% endblock %}
+{% block preview_header %}
+{% if menu %}
+<header class="preview-header">
+  <button type="button" class="bare mobile preview-menu-toggle" data-preview-menu aria-label="菜单" aria-controls="ops-sidebar" aria-expanded="false">{{ icon('menu', 24) }}</button>
+  <h1 class="preview-title">{{ heading }}</h1>
+  <span class="date">{{ icon('date', 17) }}{{ day }}</span>
+  <form class="right" method="post" action="{{ url_for('ops.logout') }}">
+    {{ csrf_field() }}<span class="ops-role">{{ role_label }}</span>
+    <button class="mode" type="submit">{{ icon('user', 18) }}退出后台</button>
+  </form>
+</header>
+{% endif %}
+{% endblock %}

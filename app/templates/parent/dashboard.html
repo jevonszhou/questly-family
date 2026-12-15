@@ -1,10 +1,10 @@
 {% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% from 'partials/quest_applications.html' import application_notes with context %}
 {% block title %}{{ _('奖励积分') }} &middot; {{ family_name }}{% endblock %}
 
 {% block content %}
 <div class="section__head section__head--page">
   <h2>{{ _('奖励积分') }}</h2>
-  {% include 'parent/_layout_choice.html' %}
   {% if approvals_waiting %}
     <a class="btn btn--warn btn--sm" href="{{ url_for('parent.approvals') }}">
       {{ approvals_waiting }} 项待处理
@@ -24,8 +24,12 @@
         <span class="kidcard__go">&rsaquo;</span>
       </a>
 
+      {% if not manual_rules.max_manual_delta %}
+        <p>{{ _('当前家庭已暂停手动加扣分。') }}</p>
+      {% else %}
       <form class="award" method="post" action="{{ url_for('parent.award') }}">
         {{ csrf_field() }}{{ idempotency_field() }}
+        <input type="hidden" name="member_scope" value="{{ manual_scope }}">
         <input type="hidden" name="kid_id" value="{{ kid._id }}">
         <input type="hidden" name="next" value="{{ url_for('parent.dashboard') }}">
         <input class="award__reason" name="reason" maxlength="240" required
@@ -38,12 +42,13 @@
         <details class="award__more">
           <summary>{{ _('自定义金额') }}</summary>
           <div class="award__custom">
-            <input type="number" name="amount" min="1" max="1000" placeholder="0" inputmode="numeric">
+            <input type="number" name="amount" min="1" max="{{ manual_rules.max_manual_delta }}" placeholder="1–{{ manual_rules.max_manual_delta }}" inputmode="numeric">
             <button class="btn btn--sm btn--primary" type="submit">{{ _('奖励') }}</button>
             <button class="btn btn--sm btn--danger" type="submit" name="negate" value="1">{{ _('扣除') }}</button>
           </div>
         </details>
       </form>
+      {% endif %}
     </article>
   {% else %}
     <div class="empty empty--big">
@@ -61,24 +66,27 @@
     <a class="section__link" href="{{ url_for('parent.approvals') }}"{% if pilot_scope %} data-partial-link="parent.approvals"{% endif %}>{{ _('查看待审批') }}</a>
   </div>
   <div class="card feed">
-    {% for r in redemptions[:4] %}
-      <div class="feed__row">
-        <span class="feed__emoji">{{ r.reward_emoji }}</span>
-        <div class="feed__text">
-          <p><strong>{{ r.kid_name }}</strong> 兑换了 {{ r.reward_title }}</p>
-          <span class="feed__when">{{ r.created_at | ago }} &middot; {{ r.cost }} &#11088;</span>
-        </div>
-        {% include 'parent/_decide_redemption.html' %}
-      </div>
-    {% endfor %}
+    {% if claims %}<h3>{{ _('任务待审核') }} · {{ claims|length }}</h3>{% endif %}
     {% for c in claims[:4] %}
       <div class="feed__row">
         <span class="feed__emoji">{{ c.quest_emoji }}</span>
         <div class="feed__text">
-          <p><strong>{{ c.kid_name }}</strong> 申请完成 {{ c.quest_title }}</p>
+          <p><strong>{{ c.kid_name }}</strong> 申请完成「{{ c.quest_title }}」</p>
           <span class="feed__when">{{ c.created_at | ago }} &middot; +{{ c.points }} &#11088;</span>
+          {{ application_notes(c) }}
         </div>
         {% include 'parent/_decide_claim.html' %}
+      </div>
+    {% endfor %}
+    {% if redemptions %}<h3>{{ _('奖励待交付') }} · {{ redemptions|length }}</h3>{% endif %}
+    {% for r in redemptions[:4] %}
+      <div class="feed__row">
+        <span class="feed__emoji">{{ r.reward_emoji }}</span>
+        <div class="feed__text">
+          <p><strong>{{ r.kid_name }}</strong> 申请兑换「{{ r.reward_title }}」</p>
+          <span class="feed__when">{{ r.created_at | ago }} &middot; {{ r.charged_points }} &#11088;</span>
+        </div>
+        {% include 'parent/_decide_redemption.html' %}
       </div>
     {% endfor %}
   </div>

@@ -1,0 +1,36 @@
+{% set chart = preview_chart %}
+{% if chart %}
+<section class="card trend">
+  <div class="head">
+    <h2>{{ _('积分趋势') }}</h2>
+    {% if wallet_days is not defined %}
+      {% from 'preview/components.html' import period_picker with context %}
+      {{ period_picker(chart.period) }}
+    {% endif %}
+  </div>
+  <div class="stats"><span>{{ _('获得积分') }} <b class="orange">+{{ chart.credit }}</b></span><span>{{ _('消耗积分') }} <b class="green">−{{ chart.debit }}</b></span></div>
+  <div class="plot" aria-label="{{ _('每日获得的积分') }}">
+    {% for label in chart.labels %}<div class="line" style="bottom:{{ loop.index0 * 25 }}%"><span>{{ label }}</span></div>{% endfor %}
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="preview-area" x2="0" y2="1"><stop stop-color="#33cea0" stop-opacity=".32"/><stop offset="1" stop-color="#33cea0" stop-opacity=".02"/></linearGradient></defs>
+      <path fill="url(#preview-area)" d="{{ chart.path }} V100 H0 Z"/>
+      <path fill="none" stroke="#18b988" stroke-width="3" vector-effect="non-scaling-stroke" d="{{ chart.path }}"/>
+    </svg>
+    {% for point in chart.points %}
+      <button class="dot" type="button" aria-label="{{ point.day }} {{ _('获得积分') }} {{ point.credit }} {{ _('消耗积分') }} {{ point.debit }}" style="left:{{ point.x }}%;top:{{ point.y }}%"><span>{{ point.label }}　+{{ point.credit }}　−{{ point.debit }}</span></button>
+      {% if point.mark %}<small style="left:{{ point.x }}%">{{ point.label }}</small>{% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+  <section class="card">
+    <div class="head">
+      <h2>{{ _('今日任务进度') }}</h2>
+      <a class="preview-link link" href="{{ url_for('kid.tasks') if preview_is_child else url_for('parent.quests', kid=preview_child._id) }}"
+         {% if pilot_scope %}data-partial-link="{{ 'kid.tasks' if preview_is_child else 'parent.quests' }}"{% endif %}>{{ _('查看任务') }}</a>
+    </div>
+    {% if preview_tasks is defined %}
+      <p>{{ _('已完成 {0} 次 · 待审核 {1} 次').format(preview_tasks|sum(attribute='done_count'), preview_tasks|sum(attribute='pending_count')) }}</p>
+    {% endif %}
+  </section>
+{% endif %}

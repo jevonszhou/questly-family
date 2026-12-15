@@ -1,0 +1,42 @@
+{% from 'partials/preview_icons.html' import portrait, icon %}
+{% from 'preview/components.html' import empty with context %}
+<section class="card">
+  <div class="head"><h2>{{ family_name }}</h2>
+    {% if family_owner %}<button type="button" class="primary small" data-preview-dialog="preview-kid-add">{{ icon('plus', 17) }}{{ _('添加孩子') }}</button>{% endif %}
+  </div>
+  <div class="family-list">
+    {% for kid in kids %}
+    {% set pet = pets.get(kid._id) %}
+    <div class="row" id="kid-{{ kid._id }}">
+      {{ portrait(kid.avatar) }}
+      <div class="grow">
+        <b>{{ kid.name }}{% if kid.status == 'inactive' %}{{ _('（已停用）') }}{% endif %}</b>
+        <small>{{ _('可用积分') }} {{ kid.points }}{% if pet %} · {{ _('{0}的生命值 {1}').format(pet.name, pet.hp) }}{% endif %}</small>
+      </div>
+      <div class="tools">
+        {% if kid.status != 'inactive' %}
+        <a class="preview-link link" href="{{ url_for('parent.dashboard', kid=kid._id) }}"{% if pilot_scope %} data-partial-link="parent.dashboard"{% endif %}>{{ _('查看') }}</a>
+        {% endif %}
+        {% if family_owner %}
+        <button type="button" class="outline small" data-preview-dialog="preview-edit-{{ kid._id }}">{{ _('编辑') }}</button>
+        {{ kid_status(kid) }}
+        {% endif %}
+      </div>
+    </div>
+    {% else %}{{ empty('还没有添加孩子。') }}{% endfor %}
+  </div>
+</section>
+{% if family_owner %}{% include 'parent/_family_invitations.html' %}{% endif %}
+{% include 'parent/_family_parents.html' %}
+{% if family_owner %}
+  {% for kid in kids %}
+    <dialog class="preview-dialog preview-editor" id="preview-edit-{{ kid._id }}" aria-label="{{ _('编辑孩子') }}">
+      <div class="head"><h2>{{ _('编辑孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+      {% include 'parent/_family_edit_kid.html' %}
+    </dialog>
+  {% endfor %}
+<dialog class="preview-dialog preview-editor" id="preview-kid-add" aria-label="{{ _('添加孩子') }}">
+  <div class="head"><h2>{{ _('添加孩子') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+  {% include 'parent/_family_add_kid.html' %}
+</dialog>
+{% endif %}

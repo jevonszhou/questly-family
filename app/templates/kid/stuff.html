@@ -1,11 +1,12 @@
 {% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
+{% from 'partials/quest_applications.html' import application_notes with context %}
 {% block title %}{{ _('我的记录') }} · {{ family_name }}{% endblock %}
 {% block body_class %}kidview{% endblock %}
 {% block chrome %}{% include 'partials/kidhead.html' %}{% endblock %}
 {% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
 
 {% block content %}
-<p><a class="btn btn--ghost btn--sm" href="{{ url_for('reports.my_history') }}">查看我的全部历史 →</a></p>
+{% if preview_ui %}{% include 'preview/records.html' %}{% else %}
 <div class="stats">
   <div class="stat">
     <span class="stat__n">{{ kid.points }}</span>
@@ -16,28 +17,31 @@
     <span class="stat__l">累计获得</span>
   </div>
   <div class="stat">
-    <span class="stat__n">{{ delivered }}</span>
+    <span class="stat__n">{{ redemptions | selectattr('status', 'equalto', 'approved') | list | length }}</span>
     <span class="stat__l">已获得奖励</span>
   </div>
 </div>
 
+{% if classic_claims %}
 <section class="section">
-  <div class="section__head"><h2>我的任务申请</h2></div>
+  <div class="section__head"><h2>{{ _('我的申请') }}</h2></div>
   <div class="card feed">
-    {% for c in claims %}
+    {% for claim in classic_claims %}
       <div class="feed__row">
-        <span class="feed__emoji">{{ c.quest_emoji }}</span>
+        <span class="feed__emoji">{{ claim.quest_emoji }}</span>
         <div class="feed__text">
-          <p>{{ c.quest_title }}</p>
-          <span class="feed__when">{{ c.created_at | datetime }} · {{ c.points }} 积分</span>
-          {% if c.submit_note %}<p>我的说明 · {{ c.submit_note }}</p>{% endif %}
-          {% if c.review_note %}<p>家长回复 · {{ c.review_note }}</p>{% endif %}
+          <p>{{ claim.quest_title }}</p>
+          <span class="feed__when">{{ claim.created_at | datetime }}</span>
+          {{ application_notes(claim) }}
         </div>
-        <span>{{ {'pending':'待审核','approved':'已通过','rejected':'已退回'}.get(c.status, '待确认') }}</span>
+        <span class="stamp stamp--{{ 'done' if claim.status == 'approved' else 'out' if claim.status == 'rejected' else 'wait' }}">
+          {{ _('已通过') if claim.status == 'approved' else _('已驳回') if claim.status == 'rejected' else _('待审核') }}
+        </span>
       </div>
-    {% else %}<p class="empty">还没有任务申请。</p>{% endfor %}
+    {% endfor %}
   </div>
 </section>
+{% endif %}
 
 <section class="section">
   <div class="section__head"><h2>我的奖励兑换</h2></div>
@@ -47,12 +51,13 @@
         <span class="feed__emoji">{{ r.reward_emoji }}</span>
         <div class="feed__text">
           <p>{{ r.reward_title }}</p>
-          <span class="feed__when">{{ r.created_at | ago }} &middot; {{ r.cost }} &#11088;</span>
+          <span class="feed__when">{{ r.created_at | ago }} &middot; {{ r.charged_points }} &#11088;</span>
         </div>
         <span class="stamp stamp--{{ 'done' if r.status == 'approved' else ('wait' if r.status == 'pending' else 'out') }}">
           {%- if r.status == 'approved' -%}已交付
           {%- elif r.status == 'pending' -%}待交付
-          {%- else -%}已退款{%- endif -%}
+          {%- elif r.returned_points -%}{{ _('已退还 {0} 积分').format(r.returned_points) }}
+          {%- else -%}已拒绝{%- endif -%}
         </span>
       </div>
     {% else %}
@@ -78,4 +83,5 @@
     {% endfor %}
   </div>
 </section>
+{% endif %}
 {% endblock %}

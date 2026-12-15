@@ -3,7 +3,7 @@ import hmac
 import re
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, session, url_for
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
 
@@ -11,7 +11,8 @@ from ..db import get_db, registry
 from ..families import (end_account, generated_username, needs_account_setup, pin_fields, profile_ready,
                         start_account, start_huawei_setup, take_handoff, valid_pin, visible_members)
 from ..identities import (IdentityConflict, activate_email, consume_challenge, create_account, delivery_enabled,
-                          finish_huawei_setup, send_activation_link, send_challenge)
+                          finish_huawei_setup, request_password_reset, reset_password, send_activation_link, send_challenge)
+from ..i18n import translate
 from ..models import check_password, now, oid, valid_parent_username, verify_member_pin
 
 bp = Blueprint("auth", __name__)
@@ -91,7 +92,7 @@ def password_matches(account):
     return 0 < len(password) <= 128 and check_password(account, password)
 
 
-def login_candidate(identity):
+def password_sign_in(identity, password):
     db = registry()
     identity = identity.strip().lower()[:320]
     phone = normalize_phone(identity)
@@ -103,7 +104,44 @@ def login_candidate(identity):
         field = "username"
     if _rate_limited(db, "login", "", limit=30) or _rate_limited(db, "login-user", identity):
         abort(429)
-    return db.accounts.find_one({field: identity})
+    account = db.accounts.find_one({field: identity})
+    return account if 0 < len(password) <= 128 and check_password(account, password) else None
+
+
+def unlock_member(member, pin, *, setup_password=""):
+    db = get_db()
+    if _rate_limited(db, "pin", str(member["_id"])):
+        abort(429)
+    parent = member["role"] == "parent"
+    setup = parent and not member.get("pin_hash") and member["_id"] == g.membership["user_id"]
+    if setup and valid_pin(pin) and 0 < len(setup_password) <= 128 and check_password(g.account, setup_password):
+        member = db.users.find_one_and_update(
+            {"_id": member["_id"], "pin_hash": None, "status": {"$ne": "inactive"}},
+            {"$set": pin_fields(pin), "$inc": {"auth_version": 1}},
+            return_document=True,
+        )
+        if not member:
+            return None
+    elif not (valid_pin(pin) and verify_member_pin(member, pin)):
+        return None
+    fields = {"family_id": g.family_id, "uid": member["_id"], "auth_version": int(member.get("auth_version", 0))}
+    update = {"$set": fields}
+    if not parent or member["_id"] != g.membership["user_id"]:
+        update["$unset"] = {"verified_at": ""}
+    result = registry().account_sessions.update_one({"_id": g.account_session["_id"]}, update)
+    if result.matched_count:
+        session.pop("celebrate", None)
+        return member
+    return None
+
+
+def lock_member():
+    if g.family_id:
+        registry().account_sessions.update_one(
+            {"_id": g.account_session["_id"]},
+            {"$unset": {"family_id": "", "uid": "", "auth_version": ""}},
+        )
+    session.pop("celebrate", None)
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -113,8 +151,8 @@ def parent_login():
     if g.huawei_setup:
         return redirect(url_for("auth.account_setup"))
     if request.method == "POST":
-        account = login_candidate(request.form.get("identity", ""))
-        if password_matches(account):
+        account = password_sign_in(request.form.get("identity", ""), request.form.get("password", ""))
+        if account:
             if account.get("email_activation_pending") and account.get("status") != "disabled":
                 flash("请先打开邮件中的激活链接，或在此重新发送链接。", "error")
                 return redirect(url_for("auth.email_activation"))
@@ -122,6 +160,51 @@ def parent_login():
                 return redirect(account_destination(account))
         flash("账号或密码错误。", "error")
     return render_template("auth/login.html")
+
+
+@bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if g.account or g.huawei_setup:
+        return redirect(url_for("auth.parent_login"))
+    available = delivery_enabled("email")
+    template = "auth/forgot_password.html"
+    if request.method == "GET":
+        return render_template(template, email_available=available)
+    sending = request.form.get("action") == "send-code"
+    json_reply = sending and request.accept_mimetypes.best == "application/json"
+    if not available:
+        if json_reply:
+            return {"message": translate("邮件服务暂不可用，请稍后再试。")}, 503
+        return render_template(template, email_available=False), 503
+    root = registry()
+    try:
+        email = account_email(request.form.get("email", ""))
+        if sending:
+            if (_rate_limited(root, "password-reset-ip", "", limit=10)
+                    or _rate_limited(root, "password-reset-email", email, limit=3, global_scope=True)):
+                abort(429)
+            message = "若邮箱已验证且账号可用，你将收到验证码。请在本页输入，10 分钟内有效。"
+            if json_reply:
+                response = make_response({"message": translate(message)})
+            else:
+                flash(message, "success")
+                response = make_response(render_template(template, email_available=True))
+            request_password_reset(email, response)
+            return response
+        if _rate_limited(root, "password-reset-verify", "", limit=30):
+            abort(429)
+        password = new_password(request.form)
+        code = request.form.get("code", "").strip()
+        if not re.fullmatch(r"[0-9]{6}", code) or not reset_password(email, code, password):
+            raise ValueError("验证码无效或已过期，请在获取验证码的浏览器中重试。")
+    except ValueError as error:
+        if json_reply:
+            return {"message": translate(str(error))}, 400
+        flash(str(error), "error")
+        return render_template(template, email_available=True), 400
+    end_account()
+    flash("密码已重置，请使用新密码重新登录。", "success")
+    return redirect(url_for("auth.parent_login"))
 
 
 @bp.route("/account/setup", methods=["GET", "POST"])
@@ -240,7 +323,7 @@ def _registration_code():
     except ValueError as error:
         message, status = str(error), 400
     if request.accept_mimetypes.best == "application/json":
-        return {"message": message}, status
+        return {"message": translate(message)}, status
     flash(message, "success" if status == 200 else "error")
     return render_template("auth/register.html", email_available=True), status
 
@@ -314,43 +397,17 @@ def member_login(user_id):
     parent = member["role"] == "parent"
     setup = parent and not member.get("pin_hash") and member["_id"] == g.membership["user_id"]
     if request.method == "POST":
-        if _rate_limited(db, "pin", str(member["_id"])):
-            abort(429)
-        pin = request.form.get("pin", "").strip()
-        if setup and valid_pin(pin) and password_matches(g.account):
-            member = db.users.find_one_and_update(
-                {"_id": member["_id"], "pin_hash": None, "status": {"$ne": "inactive"}},
-                {"$set": pin_fields(pin), "$inc": {"auth_version": 1}},
-                return_document=True,
-            )
-            if not member:
-                return redirect(url_for("public.who"))
-        elif not (valid_pin(pin) and verify_member_pin(member, pin)):
-            flash("请输入正确的账号密码和 4 至 6 位数字成员口令。" if setup else "成员口令不正确，请重试。", "error")
-            return redirect(url_for("auth.member_login", user_id=user_id))
-        result = registry().account_sessions.update_one(
-            {"_id": g.account_session["_id"]},
-            {"$set": {"family_id": g.family_id, "uid": member["_id"],
-                      "auth_version": int(member.get("auth_version", 0))}},
-        )
-        if result.matched_count:
-            if not parent or member["_id"] != g.membership["user_id"]:
-                registry().account_sessions.update_one({"_id": g.account_session["_id"]},
-                                                        {"$unset": {"verified_at": ""}})
-            session.pop("celebrate", None)
+        if unlock_member(member, request.form.get("pin", "").strip(),
+                         setup_password=request.form.get("password", "")):
             return redirect(url_for("parent.dashboard" if parent else "kid.home"))
-        return redirect(url_for("public.who"))
+        flash("请输入正确的账号密码和 4 至 6 位数字 PIN。" if setup else "PIN 不正确，请重试。", "error")
+        return redirect(url_for("auth.member_login", user_id=user_id))
     return render_template("auth/member_pin.html", member=member, setup=setup)
 
 
 @bp.post("/switch")
 def switch_identity():
-    if g.family_id:
-        registry().account_sessions.update_one(
-            {"_id": g.account_session["_id"]},
-            {"$unset": {"family_id": "", "uid": "", "auth_version": ""}},
-        )
-    session.pop("celebrate", None)
+    lock_member()
     return redirect(url_for("public.who"))
 
 
