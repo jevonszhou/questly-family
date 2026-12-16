@@ -13,9 +13,11 @@ from zipfile import ZipFile
 
 from bson import ObjectId
 from flask import g
+from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app import huawei
+from app.version import RELEASE_NOTES, __version__
 from app.db import family_db, registry
 from app.families import pin_fields, token_key
 from app.models import now, period_key
@@ -389,17 +391,9 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(self.get(native, root_url + "/session").status_code, 401)
         self.assertEqual(self.get(self.web, root_url + "/session").status_code, 200)
 
-        manual = self.get(self.web, "/membership/data/self-hosting")
-        self.assertIn("下载 API 文档", manual.get_data(as_text=True))
-        package = self.get(self.web, "/membership/data/release.zip")
-        with ZipFile(io.BytesIO(package.data)) as archive:
-            self.assertIsNone(archive.testzip())
-            self.assertIn("docker-compose.yml", archive.namelist())
-            self.assertIn("app/views/api_v1/__init__.py", archive.namelist())
-            self.assertIn(b"FAMILY_API_V1=off", archive.read(".env.example"))
-            self.assertNotIn(".env", archive.namelist())
-            self.assertFalse(any("backup" in name or "mongo-data" in name for name in archive.namelist()))
-        self.assertEqual(self.get(kid, "/membership/data/release.zip").status_code, 403)
+        for client in (self.web, kid):
+            for name in ("self-hosting", "api-spec", "release.zip"):
+                self.assertEqual(self.get(client, "/membership/data/" + name).status_code, 404)
         checked = self.app.test_cli_runner().invoke(args=["family-check", "--family-id", str(owner["family_id"])])
         self.assertEqual(checked.exit_code, 0, checked.output)
         report = json.loads(checked.output)
@@ -837,6 +831,43 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(root.payment_orders.count_documents({}), 1)
         channel.create_order.assert_not_called()
 
+    def test_ops_development_requires_an_admin_grant_for_page_and_downloads(self):
+        page = "/ops?section=development"
+        spec, release = "/ops/development/api-spec", "/ops/development/release.zip"
+        self.app.config.update(OPS_PASSWORD_HASH=generate_password_hash("test-only"), OPS_TOTP_SECRET="test-only")
+        for step, role in enumerate(("support", "billing", "admin"), 1):
+            self.app.config["OPS_ROLE"] = role
+            client = self.app.test_client()
+            for path in (page, spec, release):
+                self.assertEqual(self.get(client, path).location, "/ops/login")
+            with patch("app.views.ops._totp_step", return_value=step):
+                response = self.post(client, "/ops/login", "/ops/login", password="test-only", code="123456")
+            self.assertEqual(response.location, "/ops")
+            menu = self.get(client, "/ops").get_data(as_text=True)
+            if role != "admin":
+                self.assertNotIn("开发与自托管", menu)
+                for path in (page, spec, release):
+                    self.assertEqual(self.get(client, path).status_code, 403)
+                continue
+            self.assertIn("开发与自托管", menu)
+            html = self.get(client, page).get_data(as_text=True)
+            self.assertIn(spec, html)
+            self.assertIn(release, html)
+            with self.get(client, spec) as docs:
+                self.assertIn("家庭 API v1", docs.get_data(as_text=True))
+                self.assertTrue(docs.cache_control.no_store)
+            package = self.get(client, release)
+            self.assertTrue(package.cache_control.no_store)
+            with ZipFile(io.BytesIO(package.data)) as archive:
+                self.assertIsNone(archive.testzip())
+                self.assertIn("docker-compose.yml", archive.namelist())
+                self.assertIn("app/views/api_v1/__init__.py", archive.namelist())
+                self.assertIn(b"FAMILY_API_V1=off", archive.read(".env.example"))
+                self.assertNotIn(".env", archive.namelist())
+                self.assertFalse(any("backup" in name or "mongo-data" in name for name in archive.namelist()))
+                self.assertIn("app/templates/billing/self_hosting_readme.md", archive.namelist())
+                self.assertTrue(any(name.endswith(".webp") for name in archive.namelist()))
+
     def test_data_view_and_exports_share_the_family_boundary_and_selected_tables(self):
         self.onboard(self.web, "family-data")
         owner = self.create_family(self.web, "family-data", "验收家庭")
@@ -871,7 +902,26 @@ class MultiFamilyTests(unittest.TestCase):
             page = self.web.get(f"{link}?table={table}", base_url=HOST, headers={"X-Questly-Partial": "main-v1"})
             self.assertEqual(page.status_code, 200)
             self.assertIn(value, page.json["mainHtml"])
-            self.assertIn("导出当前表", page.json["mainHtml"])
+            toolbar = page.json["mainHtml"].split('class="data-toolbar"', 1)[1].split("</div>", 1)[0]
+            self.assertLess(toolbar.index('class="data-table-filter"'), toolbar.index('class="data-columns"'))
+            self.assertLess(toolbar.index('class="data-columns"'), toolbar.index("导出当前表"))
+            self.assertNotIn("开发与自托管", page.json["mainHtml"])
+            self.assertNotIn("release.zip", page.json["mainHtml"])
+            expected = {"children": [1, 3, 4, 5, 6], "tasks": [1, 3, 4, 6], "rewards": [1, 3, 4],
+                        "applications": [2, 3, 5, 7, 8, 9], "ledger": [2, 3, 4, 5, 6, 7, 8]}[table]
+            checked = re.findall(r'name="column" value="(\d+)" checked', toolbar)
+            self.assertEqual(list(map(int, checked)), expected)
+            thead = page.json["mainHtml"].split("<thead>")[1].split("</thead>")[0]
+            self.assertNotRegex(thead, "编号|头像|图标")
+            href = re.search(r'href="([^"]+\.csv[^"]*)"', toolbar).group(1).replace("&amp;", "&")
+            self.assertEqual(parse_qs(urlsplit(href).query)["column"], checked)
+        all_columns = "&".join(f"column={i}" for i in range(7))
+        custom = self.get(self.web, link + "?table=children&" + all_columns).get_data(as_text=True)
+        self.assertIn('scope="col">编号', custom)
+        self.assertIn('scope="col">头像', custom)
+        self.assertIn("children.csv?" + all_columns, custom.replace("&amp;", "&"))
+        selected = self.get(self.web, csv_path + "?column=0&column=2")
+        self.assertEqual(selected.data.decode("utf-8-sig").splitlines()[0], "编号,名称")
         self.assertEqual(self.get(self.web, link + "?table=users").status_code, 404)
 
         export = self.get(self.web, csv_path)
@@ -881,6 +931,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["名称"], "' =1+1")
         self.assertEqual(rows[0]["积分变动"], "-3")
+        self.assertIn("关联编号", rows[0])
 
         export = self.get(self.web, json_path)
         self.assertIn("家庭积分.json", unquote(export.headers["Content-Disposition"]))
@@ -963,6 +1014,11 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn("昨日任务", html(link))
         first = html(path + "&records=applications&filter=approved" + date_filter)
         self.assertIn("当日任务-30", first)
+        self.assertIn('class="history-types"', first)
+        self.assertIn('<details class="history-dates">', first)
+        self.assertIn('<span class="date-value">2026-12-13</span>', first)
+        self.assertIn('data-clear-dates', first)
+        self.assertNotIn('data-preview-submit', first.split('class="history-dates"', 1)[1].split("</details>", 1)[0])
         for hidden in ("当日任务-00", "昨日任务", "次日任务", "别人的任务", "专属奖励单"):
             self.assertNotIn(hidden, first)
         cursor = re.search(r"before=([a-f0-9]{24})", first)[1]
@@ -980,6 +1036,8 @@ class MultiFamilyTests(unittest.TestCase):
         self.unlock(self.web, child, "4321")
         child_page = html(f"/me/stuff?tab=history&records=pets&kid_id={other}&ref={transaction}")
         self.assertIn("我的生命值联动", child_page)
+        self.assertIn('<details class="history-dates">', child_page)
+        self.assertNotIn('class="date-value"', child_page)
         self.assertIn("95 → 100", child_page)
         self.assertNotIn("别人的生命值", child_page)
         self.assertNotIn('id="preview-child-options"', child_page)
@@ -1073,6 +1131,99 @@ class MultiFamilyTests(unittest.TestCase):
                 self.assertNotIn("data-partial-form", payload["mainHtml"])
         self.app.config["MODERN_UI_FAMILIES"] = {str(ObjectId())}
         self.assertNotIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
+
+    def test_family_dashboard_rewards_task_icons_pet_and_columns(self):
+        from app.models import create_kid
+        self.app.config.update(PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True)
+        self.onboard(self.web, "dashboard-ui")
+        owner = self.create_family(self.web, "dashboard-ui", "测试家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid = create_kid(db, "小甲", None, None, pin="4321", points=8)
+            registry().families.update_one({"_id": owner["family_id"]}, {"$set": {"analysis_policy": "free"}})
+            rewards = db.rewards.insert_many([
+                {"active": i < 5, "title": f"礼物{i}", "cost": i + 1, "emoji": "🎁", "stock_mode": "unlimited"}
+                for i in range(6)
+            ]).inserted_ids
+
+        def page(path):
+            return self.get(self.web, path).get_data(as_text=True)
+
+        home = page("/parent/")
+        self.assertIn('data-reward-step="-1"', home)
+        self.assertIn('data-reward-step="1"', home)
+        self.assertIn("rotating-rewards", home)
+        rotation = home.split('class="rewards rotating-rewards"')[1].split("</section>")[0]
+        self.assertEqual(rotation.count("<div hidden>"), 2)
+        self.assertIn("礼物4", home)
+        self.assertNotIn("礼物5", home)
+        prizes = re.findall(r'<button class="prize"[^>]+>', page("/parent/rewards"))
+        self.assertEqual(len(prizes), 6)
+        for i, reward in enumerate(rewards):
+            prize = next(button for button in prizes if f'preview-redeem-{reward}"' in button)
+            self.assertEqual(" disabled" in prize, i == 5)
+
+        tasks = page("/parent/quests").split('id="preview-quest-new"')[1]
+        self.assertIn('<select name="emoji">', tasks)
+        self.assertIn("🧹 扫地", tasks)
+        self.assertIn("🎹 钢琴", tasks)
+        path = f"/parent/kid/{kid}/pet"
+        self.assertIn('class="formgrid pet-adjust"', page(path))
+        self.post(self.web, path, path, action="adopt", species="cat", name="团子")
+        pet = page(path)
+        self.assertNotIn('class="card pet-card"', pet)
+        panel = pet.split('class="card pet-adoption"')[1].split("</section>")[0]
+        for action in ("adjust", "adopt"):
+            self.assertIn(f'name="action" value="{action}"', panel)
+        self.post(self.web, path, path, action="adjust", delta="-3", reason="调整测试")
+        self.assertIn("97/100 HP", page(path))
+        self.assertIn('class="column-count"', page("/membership/data"))
+        self.assertIn('data-privacy-back', page("/privacy"))
+
+    def test_family_release_clock_languages_and_pet_rules(self):
+        self.onboard(self.web, "release-notes")
+        family = self.create_family(self.web, "release-notes", "测试家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        self.post(self.web, "/parent/family/kids", "/parent/family", name="小甲", pin="4321")
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            kid = db.users.find_one({"role": "kid"})
+            db.family_settings.update_one({"_id": "family"}, {"$set": {
+                "timezone": "Asia/Shanghai", "pet_rules.ratio_denominator": 3, "pet_rules.ratio_numerator": 2,
+            }})
+        self.app.config.update(MODERN_UI_FAMILIES={str(family["family_id"])}, PARTIAL_NAVIGATION="all")
+
+        def html(path):
+            response = self.get(self.web, path)
+            self.assertEqual(response.status_code, 200)
+            return response.get_data(as_text=True)
+
+        path = "/parent/kid/" + str(kid["_id"]) + "/pet"
+        pet = html(path)
+        self.assertIn("每变化 3 分，生命值相应增减 2 点", pet)
+        self.assertIn("管理宠物规则", pet)
+        self.assertNotIn('class="pet-health"', pet)
+        back = re.search(r'href="([^"]*/pet-rules\?kid=[a-f0-9]+)"', pet)[1]
+        self.assertIn('href="' + path + '"', html(back))
+        settings = html("/parent/settings")
+        self.assertNotIn("多端使用", settings)
+        self.assertNotIn("管理宠物规则", settings)
+        self.assertLess(settings.index("settings-pro"), settings.index("<h2>家庭设置"))
+        self.assertIn('data-clock-zone="Asia/Shanghai"', settings)
+        self.assertRegex(settings, r"\d{4}年\d{2}月\d{2}日 \d{2}:\d{2} 星期[一二三四五六日]")
+        self.assertIn("🌐 默认语言", settings)
+        self.assertIn(RELEASE_NOTES[0][2][0], settings)
+        self.assertEqual(__version__, RELEASE_NOTES[0][0])
+        self.web.set_cookie("questly_locale", "en", domain="questly.test")
+        english = html("/parent/settings")
+        articles = re.findall(r'<article class="release-notes".*?</article>', english, re.S)
+        self.assertEqual(len(articles), len(RELEASE_NOTES))
+        for article, (version, _, notes) in zip(articles, RELEASE_NOTES):
+            self.assertIn(version, article)
+            self.assertEqual(article.count("<li>"), len(notes))
+            self.assertNotRegex(article, r"[\u4e00-\u9fff]")
+        self.assertIn("Copy invitation codes", articles[0])
 
     def test_parent_pet_navigation_keeps_the_selected_child_and_has_full_page_fallback(self):
         self.app.config["PARTIAL_NAVIGATION"] = "all"
@@ -1202,6 +1353,59 @@ class MultiFamilyTests(unittest.TestCase):
         page = self.get(self.web, path).get_data(as_text=True)
         self.assertIn('disabled>待审核</button>', page)
         self.assertNotIn(f'id="proxy-{a}-{task}"', page)
+
+    def test_home_reward_confirmation_uses_selected_child_and_returns_home(self):
+        from app.models import create_kid
+        self.app.config.update(PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True)
+        self.onboard(self.web, "home-checkout")
+        owner = self.create_family(self.web, "home-checkout", "兑换测试")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            a = create_kid(db, "小甲", None, None, pin="4321", points=20)
+            b = create_kid(db, "小乙", None, None, pin="4322", points=8)
+            gift, expensive, empty = db.rewards.insert_many([
+                {"active": True, "title": "拼图", "emoji": "🧩", "cost": 4, "stock_mode": "fixed", "stock": 2},
+                {"active": True, "title": "绘本", "emoji": "📚", "cost": 9, "stock_mode": "unlimited"},
+                {"active": True, "title": "积木", "emoji": "🧱", "cost": 2, "stock_mode": "fixed", "stock": 0},
+            ]).inserted_ids
+
+        def dialog(html, item):
+            return html.split(f'id="preview-redeem-{item}"')[1].split("</dialog>")[0]
+
+        path = f"/parent/?kid={b}"
+        home = self.get(self.web, path).get_data(as_text=True)
+        self.assertNotIn("data-reward-step", home)
+        self.assertNotIn('<a class="prize"', home)
+        self.assertIn(f'data-preview-dialog="preview-redeem-{gift}"', home)
+        for item, reason in ((empty, "已兑完"), (expensive, "还差 1 分")):
+            panel = dialog(home, item)
+            self.assertIn(reason, panel)
+            self.assertNotIn('method="post"', panel)
+        panel = dialog(home, gift)
+        action = f"/parent/kid/{b}/rewards/{gift}/redeem"
+        self.assertIn(f'action="{action}"', panel)
+        fields = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', panel))
+        headers = {"X-Questly-Partial": "form-v1", "X-Questly-Scope": fields["member_scope"]}
+        for _ in range(2):
+            result = self.web.post(action, data=fields, headers=headers, base_url=HOST)
+            self.assertEqual((result.status_code, result.json["location"]), (200, path))
+
+        kid_client = self.app.test_client()
+        self.post(kid_client, "/login", "/login", identity="home-checkout", password=PASSWORD)
+        self.unlock(kid_client, a, "4321")
+        panel = dialog(self.get(kid_client, "/me/").get_data(as_text=True), gift)
+        self.assertIn("申请兑换", panel)
+        self.assertNotIn("/parent/", panel)
+        buy = f"/me/shop/{gift}/buy"
+        self.assertIn(f'action="{buy}"', panel)
+        fields = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', panel))
+        self.assertEqual(self.post(kid_client, buy, "/me/", **fields).location, "/me/")
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one(a)["points"], 16)
+            self.assertEqual(db.users.find_one(b)["points"], 4)
+            self.assertEqual(db.redemptions.count_documents({"status": "pending"}), 2)
+        self.assertIn("已兑完", dialog(self.get(self.web, path).get_data(as_text=True), gift))
 
     def test_parent_redeems_once_for_selected_child_and_can_refund(self):
         from app.models import create_kid
@@ -1636,6 +1840,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn(f'action="{update}"', profile)
         issued = self.post(self.web, page, page, action="invite")
         self.assertEqual(issued.cache_control.no_store, True)
+        self.assertIn("data-copy-invite", issued.get_data(as_text=True))
         code = re.search(r'<code>([^<]+)</code>', issued.get_data(as_text=True))[1]
         pending = self.get(self.web, page).get_data(as_text=True)
         self.assertNotIn(code, pending)

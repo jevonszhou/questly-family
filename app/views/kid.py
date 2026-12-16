@@ -12,8 +12,7 @@ from ..models import (THEMES, annotate_rewards, claim_quest, get_quest,
                       set_kid_theme, theme_for)
 from ..models import get_user, list_parents
 from ..notify import compose, fanout, mark_all_read, notify_many, recent
-from ..services.pets import active_pet, customize_pet, pet_history, status_for
-from ..services.pets import DEFAULT_PET_RULES
+from ..services.pets import active_pet, customize_pet, pet_history, pet_overview
 from ..services.points import EARNED_KINDS
 from .helpers import kid_required, local_now, safe_next
 from .partial import form_result, form_unavailable, preview_layout, render_navigation_page, vary_navigation
@@ -88,7 +87,7 @@ def shop():
 @bp.post("/shop/<reward_id>/buy")
 @kid_required
 def buy(reward_id):
-    destination = url_for("kid.shop")
+    destination = url_for("kid.home" if request.form.get("from_home") == "1" else "kid.shop")
     if unavailable := form_unavailable(destination):
         return unavailable
     db = get_db()
@@ -292,14 +291,8 @@ def stuff():
 @kid_required
 def pet():
     db = get_db()
-    companion = active_pet(db, g.user["_id"])
-    if companion:
-        settings = db.family_settings.find_one({"_id": "family"}) or {}
-        companion["status"] = status_for(
-            companion.get("hp", 0),
-            settings.get("pet_rules", DEFAULT_PET_RULES),
-        )
-    return render_navigation_page("kid/pet.html", kid=g.user, pet=companion,
+    companion, rules = pet_overview(db, g.user["_id"])
+    return render_navigation_page("kid/pet.html", kid=g.user, pet=companion, pet_rules=rules,
                                   history=pet_history(db, g.user["_id"], limit=50))
 
 

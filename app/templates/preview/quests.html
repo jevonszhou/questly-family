@@ -80,13 +80,13 @@
         <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('parent.update_quest', quest_id=q._id) }}">{{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}<button class="outline small" type="submit" name="action" value="toggle">{{ _('暂停') if q.active else _('恢复') }}</button></form>
       </div>
     </div>
-    <dialog class="preview-dialog preview-editor" id="preview-quest-{{ q._id }}" aria-label="{{ _('编辑任务') }}">
+    <dialog class="preview-dialog preview-editor task-editor" id="preview-quest-{{ q._id }}" aria-label="{{ _('编辑任务') }}">
       <div class="head"><h2>{{ _('编辑任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
       {% include 'parent/_quest_update_form.html' %}
     </dialog>
   {% else %}{{ empty('还没有任务') }}{% endfor %}
 </section>
-<dialog class="preview-dialog preview-editor" id="preview-quest-new" aria-label="{{ _('新建任务') }}">
+<dialog class="preview-dialog preview-editor task-editor" id="preview-quest-new" aria-label="{{ _('新建任务') }}">
   <div class="head"><h2>{{ _('新建任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
   {% include 'parent/_quest_create_form.html' %}
 </dialog>

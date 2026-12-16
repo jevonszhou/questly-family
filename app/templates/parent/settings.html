@@ -7,12 +7,6 @@
   <h1 class="card__title">{{ _('家庭设置') }}</h1>
   {% include 'parent/_family_settings_form.html' %}
 </section>
-<section class="card card--form">
-  <h2 class="card__title">{{ _('宠物与积分') }}</h2>
-  <p class="card__note">{{ _('设置 HP 上限、积分换算比例及参与联动的交易类型。') }}</p>
-  <a class="btn btn--primary" href="{{ url_for('parent.pet_rules') }}">{{ _('管理宠物规则') }}</a>
-</section>
-
 {% endif %}
 {% include 'parent/_settings_about.html' %}
 {% endblock %}

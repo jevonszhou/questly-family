@@ -125,18 +125,62 @@
   {% endif %}
 {%- endmacro %}
 
-{% macro reward_tiles(rewards, edit=false) -%}
-  {% if rewards %}
-    <div class="rewards{% if edit %} full{% endif %}">
-      {% for reward in rewards %}
-        <div>
-          <a class="prize" href="{{ url_for('kid.shop') if preview_is_child else url_for('parent.rewards', kid=preview_child._id if preview_child else '') }}"{% if pilot_scope %} data-partial-link="{{ 'kid.shop' if preview_is_child else 'parent.rewards' }}"{% endif %}>
-            {{ art(reward.emoji, ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5]) }}
-            <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
-          </a>
-        </div>
-      {% endfor %}
+{% macro reward_checkout(r, scope='', home=false) -%}
+  {% set unavailable = '请先添加孩子' if not preview_child else '已下架' if not r.active else '已兑完' if r.sold_out else '' %}
+  <dialog class="preview-dialog reward-checkout" id="preview-redeem-{{ r._id }}" aria-label="{{ _('奖励兑换') }}">
+    <div class="head"><h2>{{ _('奖励兑换') }}</h2><button type="button" class="bare" data-preview-close aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></div>
+    <div class="row">
+      <span class="pic">{{ r.emoji }}</span>
+      <div class="grow"><b>{{ r.title }}</b>{% if r.description %}<small>{{ r.description }}</small>{% endif %}</div>
+      <strong class="orange">{{ coin() }} {{ r.cost }}</strong>
     </div>
+    {% if preview_child %}
+      <p>{{ _('兑换给') }} <strong>{{ preview_child.name }}</strong></p>
+      <p>{{ _('当前可用') }} <strong>{{ preview_child.points }}</strong> {{ _('积分') }}</p>
+    {% endif %}
+    {% if unavailable %}<p role="status">{{ _(unavailable) }}</p>
+    {% elif preview_child.points < r.cost %}<p role="status">{{ _('还差 {0} 分').format(r.cost - preview_child.points) }}</p>
+    {% else %}
+      <p class="green">{{ _('兑换后预计剩余 {0} 积分').format(preview_child.points - r.cost) }}</p>
+      <p>{{ _('申请后扣除积分，家长拒绝时退回。') if preview_is_child else _('确认后扣除积分，奖励待交付。拒绝交付时退回积分。') }}</p>
+      {% set action = url_for('kid.buy', reward_id=r._id) if preview_is_child else url_for('parent.redeem_reward', kid_id=preview_child._id, reward_id=r._id) %}
+      <form method="post" action="{{ action }}"{% if partial_forms %} data-partial-form{% endif %}>
+        {{ csrf_field() }}{{ idempotency_field() }}
+        {% if not preview_is_child %}<input type="hidden" name="member_scope" value="{{ scope }}">{% endif %}
+        {% if home %}<input type="hidden" name="from_home" value="1">{% endif %}
+        <input type="hidden" name="quoted_cost" value="{{ r.cost }}">
+        <div class="actions">
+          <button type="button" class="outline" data-preview-close>{{ _('取消') }}</button>
+          <button type="submit" class="primary">{{ _('申请兑换') if preview_is_child else _('确认兑换') }}</button>
+        </div>
+      </form>
+    {% endif %}
+  </dialog>
+{%- endmacro %}
+
+{% macro reward_tiles(rewards) -%}
+  {% if rewards %}
+    {% set rotating = rewards|length > 3 %}
+    <div class="reward-carousel">
+      {% if rotating %}
+        <button type="button" class="reward-step" data-reward-step="-1" aria-label="{{ _('上一组奖励') }}">{{ icon('next', 18) }}</button>
+      {% endif %}
+      <div class="rewards{% if rotating %} rotating-rewards{% endif %}">
+        {% for reward in rewards %}
+          <div{% if loop.index > 3 %} hidden{% endif %}>
+            <button class="prize" type="button" data-preview-dialog="preview-redeem-{{ reward._id }}" aria-haspopup="dialog"
+                    aria-label="{{ _('申请兑换') if preview_is_child else _('兑换') }} · {{ reward.title }} · {{ reward.cost }} {{ _('积分') }}">
+              {{ art(reward.emoji, ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5]) }}
+              <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
+            </button>
+          </div>
+        {% endfor %}
+      </div>
+      {% if rotating %}
+        <button type="button" class="reward-step" data-reward-step="1" aria-label="{{ _('下一组奖励') }}">{{ icon('next', 18) }}</button>
+      {% endif %}
+    </div>
+    {% for reward in rewards %}{{ reward_checkout(reward, manual_scope, home=true) }}{% endfor %}
   {% else %}{{ empty('暂无奖励') }}{% endif %}
 {%- endmacro %}
 {% macro points_dialog(child, deduct=false) -%}
@@ -220,15 +264,36 @@
   </select>
 {%- endmacro %}
 
+{% macro pet_history_card(pet, history, rules, show_actor=false) -%}
+<section class="section pet-history" aria-label="{{ _('生命值历史') }}">
+  <div class="card">
+    {% if pet %}
+      {% set state = {'healthy':'活力满满','good':'精神不错','care':'需要照顾','weak':'身体抱恙','recover':'需要恢复'} %}
+      <div class="head"><h2>{{ pet.name }} · {{ _(state.get(pet.status, '活力满满')) }}</h2></div>
+      <p>{{ _('生命值 {0} / {1}。').format(pet.hp, pet.max_hp) }}
+        {% if rules.enabled and rules.apply_kinds %}
+          {{ _('参与联动的积分每变化 {0} 分，生命值相应增减 {1} 点。兑换奖励不会扣除宠物生命值。').format(rules.ratio_denominator, rules.ratio_numerator) }}
+        {% else %}
+          {{ _('当前积分变动不会影响宠物生命值。') }}
+        {% endif %}
+      </p>
+    {% else %}
+      <div class="head"><h2>{{ _('生命值历史') }}</h2></div>
+    {% endif %}
+    {{ pet_events(history, show_actor) }}
+  </div>
+</section>
+{%- endmacro %}
+
 {% macro pet_events(history, show_actor=false) -%}
   {% for event in history %}
     <div class="row">
       <span class="feed__delta {{ 'is-up' if event.applied_hp_delta > 0 else 'is-down' if event.applied_hp_delta < 0 else 'is-neutral' }}">{{ event.applied_hp_delta|signed }}</span>
-      <div class="feed__text"><p>{{ event.reason or '宠物生命值变动' }}</p>
-        <span class="feed__when">{{ event.created_at|datetime }} · {{ event.hp_before }} → {{ event.hp_after }} HP{% if show_actor %} · {{ event.actor_name or '系统' }}{% endif %}</span>
+      <div class="feed__text"><p>{{ event.reason or _('宠物生命值变动') }}</p>
+        <span class="feed__when">{{ event.created_at|datetime }} · {{ event.hp_before }} → {{ event.hp_after }} HP{% if show_actor %} · {{ event.actor_name or _('系统') }}{% endif %}</span>
       </div>
     </div>
   {% else %}
-    <div class="empty"><p>还没有生命值变化记录。</p></div>
+    <div class="empty"><p>{{ _('还没有生命值变化记录。') }}</p></div>
   {% endfor %}
 {%- endmacro %}

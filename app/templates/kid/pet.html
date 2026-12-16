@@ -36,12 +36,6 @@
   {% endif %}
 </section>
 
-<section class="section">
-  <div class="card">
-      <div class="head"><h2>{{ pet.name }} · {{ {'healthy':'活力满满','good':'精神不错','care':'需要照顾','weak':'身体抱恙','recover':'需要恢复'}.get(pet.status, '活力满满') }}</h2></div>
-      <p>生命值 {{ pet.hp }} / {{ pet.max_hp }}。每获得 1 积分，生命值增加 1 点，最高为100。扣分时，每消耗 1 积分，生命值减少 1 点，最低为 0。兑换奖励不会扣除宠物生命值。</p>
-    {% from 'preview/components.html' import pet_events with context %}
-    {{ pet_events(history) }}
-  </div>
-</section>
+{% from 'preview/components.html' import pet_history_card with context %}
+{{ pet_history_card(pet, history, pet_rules) }}
 {% endblock %}

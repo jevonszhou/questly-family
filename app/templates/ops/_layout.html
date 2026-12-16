@@ -1,5 +1,5 @@
 {% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
-{% from 'partials/preview_icons.html' import icon, mobile_icon %}
+{% from 'partials/preview_icons.html' import header_clock, icon, mobile_icon %}
 {% block title %}{{ heading }} · Questly 运营后台{% endblock %}
 {% block body_class %}ops-shell{% if not menu %} ops-login{% endif %}{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ops.css', v='2') }}">{% endblock %}
@@ -36,7 +36,7 @@
 <header class="preview-header">
   <button type="button" class="bare mobile preview-menu-toggle" data-preview-menu aria-label="菜单" aria-controls="ops-sidebar" aria-expanded="false">{{ icon('menu', 24) }}</button>
   <h1 class="preview-title">{{ heading }}</h1>
-  <span title="{{ day }}" class="date">{{ icon('date', 17) }}{{ _('今天') }} {{ day.split()[-1] }}</span>
+  {{ header_clock(day, locale) }}
   <form class="right" method="post" action="{{ url_for('ops.logout') }}">
     {{ csrf_field() }}<span class="ops-role">{{ role_label }}</span>
     <button class="mode" type="submit">{{ icon('user', 18) }}退出后台</button>

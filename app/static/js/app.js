@@ -9,6 +9,34 @@
     });
   }
 
+  const back = document.querySelector("[data-privacy-back]");
+  if (back) {
+    // A language change posts back to the policy. Keep the original destination for that hop.
+    const previous = document.referrer && new URL(document.referrer);
+    const fromSite = previous && previous.origin === location.origin && previous.pathname !== location.pathname;
+    if (fromSite) {
+      back.href = previous.href;
+      back.addEventListener("click", event => {
+        if (history.length <= 1 || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        history.back();
+      });
+    } else if (previous && previous.origin === location.origin) {
+      try {
+        const saved = sessionStorage.getItem("policyReturn");
+        sessionStorage.removeItem("policyReturn");
+        if (saved && new URL(saved).origin === location.origin) back.href = saved;
+      } catch { /* Storage may be disabled. The regular link still works. */ }
+    }
+    document.querySelector(".privacy-bar form")?.addEventListener("submit", () => {
+      const target = new URL(back.href);
+      const destination = new URL(target.pathname, location.origin);
+      const kid = target.searchParams.get("kid");
+      if (kid && target.pathname === "/parent/settings") destination.searchParams.set("kid", kid);
+      try { sessionStorage.setItem("policyReturn", destination.href); } catch { /* Optional navigation hint. */ }
+    });
+  }
+
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const navToggle = document.querySelector("[data-nav-toggle]");
@@ -40,6 +68,65 @@
     select.addEventListener("change", function () {
       select.form.requestSubmit();
     });
+  });
+
+  // The header survives partial navigation. Keep the server's time zone across midnight and DST.
+  const clock = document.querySelector("[data-clock-zone]");
+  if (clock && window.Intl) {
+    let formatter;
+    try {
+      formatter = new Intl.DateTimeFormat("en-GB", {
+        timeZone: clock.dataset.clockZone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "long"
+      });
+    } catch {
+      // Some WebViews don't recognise every IANA time zone. Keep the server-rendered date.
+    }
+    if (formatter?.formatToParts) {
+      const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+      let timer;
+      function tick() {
+        clearTimeout(timer);
+        if (document.hidden) return;
+        const now = new Date();
+        const parts = Object.fromEntries(formatter.formatToParts(now).map(p => [p.type, p.value]));
+        const { year, month, day, hour, minute, weekday } = parts;
+        const time = hour + ":" + minute;
+        clock.dateTime = now.toISOString();
+        clock.textContent = document.documentElement.lang === "en"
+          ? year + "-" + month + "-" + day + " " + time + " " + weekday
+          : year + "年" + month + "月" + day + "日 " + time + " 星期" + "一二三四五六日"[weekdays.indexOf(weekday)];
+        timer = setTimeout(tick, 60000 - now.getTime() % 60000);
+      }
+      document.addEventListener("visibilitychange", tick);
+      window.addEventListener("pageshow", tick);
+      tick();
+    }
+  }
+
+  document.addEventListener("click", async event => {
+    const button = event.target.closest("[data-copy-invite]");
+    if (!button) return;
+    const code = button.closest(".family-code__row").querySelector("code");
+    const label = button.querySelector("span");
+    if (!code?.textContent) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copied = true;
+    } catch {
+      // Keep the code selected for manual copying if the clipboard is unavailable.
+      if (!code.isConnected) return;
+      const selection = window.getSelection();
+      selection.selectAllChildren(code);
+      try { copied = document.execCommand("copy"); } catch {}
+      if (copied) selection.removeAllRanges();
+    }
+    if (!button.isConnected) return;
+    button.dataset.original ||= label.textContent;
+    label.textContent = copied ? button.dataset.copied : button.dataset.manual;
+    clearTimeout(button.copyTimer);
+    button.copyTimer = setTimeout(() => { label.textContent = button.dataset.original; }, 2500);
   });
 
   // An action must always be explicitly confirmed. Only its result auto-dismisses.

@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='28') }}">
-  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='27') }}">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='33') }}">
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='35') }}">{% endif %}
   {% block styles %}{% endblock %}
   {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='4') }}">{% endif %}
 
@@ -57,8 +57,8 @@
 
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="{{ url_for('static', filename='js/app.js', v='6') }}" defer></script>
-  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='9') }}" defer></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/app.js', v='8') }}" defer></script>
+  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='13') }}" defer></script>{% endif %}
   {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='9') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}
   <script src="{{ url_for('static', filename='js/settings-about.js', v='3') }}" defer></script>

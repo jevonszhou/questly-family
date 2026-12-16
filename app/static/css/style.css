@@ -667,9 +667,25 @@ html:has(.about-sheet[open]) { overflow: hidden; }
 .quest__meta { display: flex; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
 .quest-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .quest-note-editor { margin-top: 6px; font-size: .875rem; }
-.quest-note-editor summary, .data-columns summary { cursor: pointer; }
-.data-columns { margin-block: 10px; }
-.data-columns form { margin-block: 8px; align-items: center; }
+.quest-note-editor summary, .data-columns summary, .history-dates summary { cursor: pointer; }
+.data-toolbar {
+  position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 16px;
+}
+.data-toolbar > a[download] { margin-inline-start: auto; }
+.data-columns { position: relative; }
+.data-columns form, .history-date-fields {
+  position: absolute; z-index: 1; inset-inline-end: 0; top: calc(100% + 8px);
+  width: min(100%, 27rem); max-height: min(48vh, 24rem); overflow-y: auto;
+  margin: 0; padding: 14px; align-items: center; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow);
+}
+.data-columns form {
+  inset-inline: 0 auto; width: min(27rem, 55vw);
+}
+@media (max-width: 540px) {
+  .data-columns { position: static; }
+  .data-columns form { inset-inline: auto 0; width: 100%; }
+}
 .data-columns form label { display: inline-flex; align-items: center; gap: 5px; }
 .decide .quest-note-editor { flex-basis: 100%; }
 .field.quest-note-field { display: grid; gap: 4px; margin-block: 6px; }
@@ -1479,6 +1495,7 @@ p.field--full { flex: 1 1 100%; margin: 0; }
   border: 1px solid #e1e6eb; border-radius: var(--r-md); background: #fbfaff;
   font: inherit;
 }
+select { --select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23607080' stroke-width='1.8' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 .language-picker {
   flex: 0 0 auto;
   border-radius: 999px;
@@ -1524,7 +1541,9 @@ p.field--full { flex: 1 1 100%; margin: 0; }
 .family-leave input { flex: none; width: 17px; height: 17px; padding: 0; margin: 3px 0 0; accent-color: var(--green); }
 .family-invite-row button, .family-leave button { margin-left: auto; }
 .family-code { margin-top: 12px; padding: 12px; border-radius: 10px; background: #eefaf6; color: #14664f; }
-.family-code code { display: block; font-size: 1rem; font-weight: 700; user-select: all; }
+.family-code__row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; }
+.family-code__row button { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; color: #087b5c; }
+.family-code code { min-width: 0; overflow-wrap: anywhere; display: block; font-size: 1rem; font-weight: 700; user-select: all; }
 html:not(.preview-ui) :is(.family-parents, .family-invitations) { margin-top: 16px; padding: 16px; }
 html:not(.preview-ui) .family-list .row { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
 html:not(.preview-ui) .family-list .row + .row { border-top: 1px solid var(--line); }
@@ -1540,3 +1559,45 @@ html:not(.preview-ui) .family-parents .grow { flex-basis: 6rem; }
 @media (max-width: 460px) {
   #parent-pin > .formgrid .btn { width: 100%; }
 }
+
+/* Public policy uses the same palette and system fonts as the sign-in pages. */
+body.privacy-page {
+  --ink: #1d2d3e; --ink-2: #506274; --ink-3: #677b89; --accent: #087e5a;
+  background: #f6f8fa; color: var(--ink); font: 16px/1.7 "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+.privacy-page .blobs { display: none; }
+.privacy-page .page { max-width: 900px; gap: 20px; }
+.privacy-bar, .privacy-brand, .policy h1, .privacy-bar a { display: flex; align-items: center; }
+.privacy-bar { justify-content: space-between; gap: 12px; }
+.privacy-bar a {
+  background: white; border: 1px solid #dfe7eb; border-radius: 24px; color: var(--ink-2); font-weight: 600;
+}
+.privacy-bar a { min-height: 42px; padding: 6px 16px 6px 10px; gap: 5px; text-decoration: none; }
+.privacy-bar a:hover { background: #e6f8f1; color: var(--accent); }
+.privacy-bar .language-picker { background: transparent; border-radius: 10px; }
+.privacy-bar .language-picker select,
+.preview-ui .preview-dropdown .language-picker select {
+  appearance: none; min-height: 42px; height: auto; width: 100%; max-width: none;
+  border: 1px solid #dbe5eb; border-radius: 10px; padding: 10px 32px 10px 12px;
+  font: inherit; font-weight: 400; color: var(--ink); cursor: pointer;
+  background: #fff var(--select-arrow) right 10px center no-repeat;
+}
+:is(.privacy-bar, .preview-dropdown) .language-picker select:hover { border-color: #92dbc5; }
+:is(.privacy-bar, .preview-dropdown) .language-picker select:focus-visible {
+  outline: 3px solid #9ee4cd; outline-offset: 1px;
+}
+.policy {
+  background: #fff; border: 1px solid #e3ebee; border-radius: 22px; overflow: hidden;
+  box-shadow: 0 6px 24px #16394d06; --gutter: clamp(19px, 4vw, 40px);
+}
+.policy header { background: linear-gradient(115deg, #dcfaed, #f0fbf7); padding: 26px var(--gutter); }
+.privacy-brand { font-weight: 800; font-size: 1.22rem; letter-spacing: -.5px; gap: 9px; }
+.policy h1, .policy h2 { font-family: inherit; font-weight: 700; line-height: 1.4; }
+.policy h1 { margin: 22px 0 0; gap: 10px; color: #173e32; font-size: clamp(1.5rem, 4vw, 1.9rem); }
+.policy header p { text-wrap: balance; }
+.policy h1 svg { color: var(--accent); }
+.policy section { margin-inline: var(--gutter); padding-block: 24px; }
+.policy section + section { border-top: 1px solid #ebeff1; }
+.policy h2 { margin: 0; font-size: 1.14rem; }
+.policy p { margin: 10px 0 0; color: #495e6c; overflow-wrap: anywhere; }
+.policy a { color: var(--accent); text-underline-offset: 3px; }

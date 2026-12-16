@@ -2,9 +2,9 @@
   {{ csrf_field() }}
   <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
   <select name="locale" aria-label="{{ _('语言') }}" data-language-select>
-    <option value="">{{ _('默认语言') }}</option>
+    <option value="">{% if language_icons %}🌐 {% endif %}{{ _('默认语言') }}</option>
     {% for code, name in languages.items() %}
-      <option value="{{ code }}" {{ 'selected' if request.cookies.get('questly_locale') == code }}>{{ name }}</option>
+      <option value="{{ code }}" {{ 'selected' if request.cookies.get('questly_locale') == code }}>{% if language_icons %}{{ {'zh_CN':'㊥', 'en':'Ⓐ'}.get(code, '🌐') }} {% endif %}{{ name }}</option>
     {% endfor %}
   </select>
 </form>

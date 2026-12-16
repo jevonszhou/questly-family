@@ -2,7 +2,114 @@
     {{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}
     <label class="field field--emoji">
       <span>{{ _('图标') }}</span>
-      <input name="emoji" maxlength="4" value="&#11088;" class="emoji-input">
+      {% if preview_ui %}
+        <select name="emoji">
+        {% for group, group_en, icons in [
+          ('学习与学校', 'Study & school', [
+            ('⭐', '通用任务', 'General task'),
+            ('📚', '阅读', 'Reading'),
+            ('📖', '朗读', 'Read aloud'),
+            ('📝', '写作业', 'Homework'),
+            ('✍️', '练字', 'Handwriting'),
+            ('🧮', '数学', 'Maths'),
+            ('🔤', '英语', 'English'),
+            ('📜', '背诵', 'Recitation'),
+            ('🖊️', '听写', 'Dictation'),
+            ('📒', '整理笔记', 'Organise notes'),
+            ('🔍', '复习', 'Review'),
+            ('🎒', '整理书包', 'Pack schoolbag'),
+            ('🧪', '科学实验', 'Science'),
+            ('💻', '编程', 'Coding'),
+            ('🗺️', '地理', 'Geography'),
+            ('🗓️', '制订计划', 'Planning'),
+          ]),
+          ('日常习惯', 'Daily habits', [
+            ('🌅', '早起', 'Wake up early'),
+            ('🛏️', '叠被子', 'Make bed'),
+            ('🪥', '刷牙', 'Brush teeth'),
+            ('🧼', '洗手', 'Wash hands'),
+            ('🚿', '洗澡', 'Shower'),
+            ('👕', '穿衣', 'Get dressed'),
+            ('🥣', '吃早餐', 'Breakfast'),
+            ('🥦', '吃蔬菜', 'Eat vegetables'),
+            ('🍎', '吃水果', 'Eat fruit'),
+            ('💧', '喝水', 'Drink water'),
+            ('👀', '护眼休息', 'Eye break'),
+            ('⏰', '守时', 'Be on time'),
+            ('📵', '减少屏幕时间', 'Screen break'),
+            ('🌙', '早睡', 'Bedtime'),
+          ]),
+          ('家务与照料', 'Home & care', [
+            ('🧹', '扫地', 'Sweep'),
+            ('🪣', '拖地', 'Mop'),
+            ('🧽', '擦桌子', 'Wipe table'),
+            ('🧸', '收玩具', 'Tidy toys'),
+            ('🏠', '整理房间', 'Tidy room'),
+            ('🧺', '洗衣服', 'Laundry'),
+            ('👖', '叠衣服', 'Fold clothes'),
+            ('🗑️', '倒垃圾', 'Take out rubbish'),
+            ('♻️', '垃圾分类', 'Recycle'),
+            ('🍽️', '摆餐具', 'Set table'),
+            ('🥄', '洗碗', 'Wash dishes'),
+            ('🍳', '做饭', 'Cooking'),
+            ('🛒', '购物', 'Shopping'),
+            ('🪴', '浇花', 'Water plants'),
+            ('🐾', '照顾宠物', 'Pet care'),
+            ('🐕', '遛狗', 'Walk dog'),
+          ]),
+          ('运动与户外', 'Sports & outdoors', [
+            ('🏃', '跑步', 'Running'),
+            ('🤸', '跳绳', 'Jump rope'),
+            ('🚶', '散步', 'Walking'),
+            ('🚲', '骑车', 'Cycling'),
+            ('🏊', '游泳', 'Swimming'),
+            ('⚽', '足球', 'Football'),
+            ('🏀', '篮球', 'Basketball'),
+            ('🏸', '羽毛球', 'Badminton'),
+            ('🏓', '乒乓球', 'Table tennis'),
+            ('🎾', '网球', 'Tennis'),
+            ('🥋', '武术', 'Martial arts'),
+            ('🛼', '轮滑', 'Skating'),
+            ('🧘', '拉伸', 'Stretching'),
+            ('⛰️', '登山', 'Hiking'),
+            ('☀️', '户外活动', 'Outdoor play'),
+            ('🏆', '个人挑战', 'Personal best'),
+          ]),
+          ('兴趣与创造', 'Arts & play', [
+            ('🎨', '绘画', 'Drawing'),
+            ('🎹', '钢琴', 'Piano'),
+            ('🎻', '小提琴', 'Violin'),
+            ('🎸', '吉他', 'Guitar'),
+            ('🥁', '打鼓', 'Drums'),
+            ('🎤', '唱歌', 'Singing'),
+            ('💃', '舞蹈', 'Dance'),
+            ('✂️', '手工', 'Crafts'),
+            ('🧩', '拼图', 'Puzzles'),
+            ('🧱', '搭积木', 'Building blocks'),
+            ('♟️', '下棋', 'Chess'),
+            ('📷', '摄影', 'Photography'),
+            ('📔', '写日记', 'Journal'),
+            ('🎭', '表演', 'Performing'),
+          ]),
+          ('成长与关爱', 'Life skills', [
+            ('💬', '主动交流', 'Conversation'),
+            ('🤝', '帮助他人', 'Help others'),
+            ('❤️', '关心家人', 'Family care'),
+            ('🙏', '表达感谢', 'Gratitude'),
+            ('😊', '礼貌待人', 'Manners'),
+            ('🌱', '培养新习惯', 'New habit'),
+            ('💰', '学习理财', 'Money skills'),
+            ('🎯', '完成目标', 'Reach a goal'),
+          ]),
+        ] %}
+          <optgroup label="{{ group_en if locale == 'en' else group }}">
+            {% for emoji, name, name_en in icons %}
+              <option value="{{ emoji }}">{{ emoji }} {{ name_en if locale == 'en' else name }}</option>
+            {% endfor %}
+          </optgroup>
+        {% endfor %}
+        </select>
+      {% else %}<input name="emoji" maxlength="4" value="&#11088;" class="emoji-input">{% endif %}
     </label>
     <label class="field field--grow">
       <span>{{ _('任务名称') }}</span>

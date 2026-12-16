@@ -34,7 +34,7 @@ from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
 from ..version import RELEASE_NOTES, __version__
 from ..services.pets import (DEFAULT_PET_RULES, active_pet, adjust_pet_hp,
-                             adopt_pet, pet_history, status_for,
+                             adopt_pet, pet_history, pet_overview,
                              update_pet_rules)
 
 bp = Blueprint("parent", __name__, url_prefix="/parent")
@@ -179,18 +179,13 @@ def kid_pet(kid_id):
         else:
             abort(400)
         return form_result(destination, accepted=not error)
-    companion = active_pet(db, kid["_id"])
-    if companion:
-        companion["status"] = status_for(
-            companion.get("hp", 0),
-            (db.family_settings.find_one({"_id": "family"}) or {})
-            .get("pet_rules", DEFAULT_PET_RULES))
+    companion, rules = pet_overview(db, kid["_id"])
     history = list(db.pet_events.find({"kid_id": kid["_id"]})
                    .sort("created_at", -1).limit(100))
     pets = list(db.pets.find({"kid_id": kid["_id"]}).sort("created_at", -1))
     return render_navigation_page(
         "parent/pet.html", kid=kid, pet=companion,
-        history=history, pets=pets, **_manual_context(db),
+        history=history, pets=pets, pet_rules=rules, **_manual_context(db),
         preview_chart={"period": 7},
     )
 
@@ -234,8 +229,8 @@ def pet_rules():
         ok, error = update_pet_rules(db, g.user, updated_rules,
                                      request.form.get("reason", ""))
         flash(error or "宠物规则已保存。", "error" if error else "success")
-        return redirect(url_for("parent.pet_rules"))
-    return render_template("parent/pet_rules.html", rules=rules)
+        return redirect(url_for("parent.pet_rules", kid=oid(request.args.get("kid"))))
+    return render_template("parent/pet_rules.html", rules=rules, rules_child=selected_child())
 
 
 @lru_cache(maxsize=1)
@@ -445,7 +440,8 @@ def rewards():
 @bp.post("/kid/<kid_id>/rewards/<reward_id>/redeem")
 @parent_required
 def redeem_reward(kid_id, reward_id):
-    destination = url_for("parent.rewards", kid=kid_id)
+    page = "parent.dashboard" if request.form.get("from_home") == "1" else "parent.rewards"
+    destination = url_for(page, kid=kid_id)
     if unavailable := form_unavailable(destination):
         return unavailable
     key = request.form.get("idempotency_key", "")
@@ -461,7 +457,7 @@ def redeem_reward(kid_id, reward_id):
     reward = get_reward(db, reward_id)
     if not child or child.get("role") != "kid" or child.get("status") == "inactive":
         flash("找不到这个孩子。", "error")
-        return form_result(url_for("parent.rewards"), accepted=False)
+        return form_result(url_for(page), accepted=False)
     if not reward:
         flash("该奖励当前不可兑换。", "error")
         return form_result(destination, accepted=False)

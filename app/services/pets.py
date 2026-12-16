@@ -97,6 +97,15 @@ def apply_points_effect(db, kid, transaction, session):
     return transaction
 
 
+def pet_overview(db, kid_id):
+    """Use the same effective rules for the status and the history description."""
+    pet = active_pet(db, kid_id)
+    rules = _rules(db) if pet else DEFAULT_PET_RULES
+    if pet:
+        pet["status"] = status_for(pet.get("hp", 0), rules)
+    return pet, rules
+
+
 def status_for(hp, rules):
     return _status(int(hp), rules.get("thresholds", DEFAULT_PET_RULES["thresholds"]))
 

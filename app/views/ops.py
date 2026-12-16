@@ -3,14 +3,17 @@
 import base64
 import hashlib
 import hmac
+import io
 import re
 import secrets
 import time
 from datetime import datetime, timedelta
 from functools import wraps
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, session, url_for
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import check_password_hash
 
@@ -19,6 +22,7 @@ from ..db import family_db, registry
 from ..families import MAX_INVITE_HOURS, OPEN_FAMILY, invitation_hours, token_key
 from ..identities import delivery_enabled
 from ..models import now, oid
+from ..version import __version__
 from .identities import wechat_configured
 from .partial import MAIN_SCHEMA, PARTIAL_HEADER
 from .auth import _rate_limited, account_username, normalize_phone
@@ -159,6 +163,7 @@ SECTIONS = {
     "refunds": ("退款与对账", "tasks", ("admin", "billing")),
     "audit": ("近期操作", "history", ("admin",)),
     "configuration": ("功能配置", "settings", ("admin",)),
+    "development": ("开发与自托管", "download", ("admin",)),
 }
 INVITE_STATES = {"open": "待使用", "used": "已使用", "expired": "已过期", "revoked": "已撤销"}
 
@@ -226,7 +231,7 @@ def home():
     day = now().astimezone(g.timezone)
     data = dict(role=role, section=section, menu=items, preview_ui=True, ops_ui=True,
                 heading=SECTIONS[section][0], amount=billing.amount_text, mask=_mask,
-                day=f"{day.year}年{day.month}月{day.day}日 星期{'一二三四五六日'[day.weekday()]}")
+                day=day)
     ids = set()
     if section in ("overview", "families"):
         limit = 5 if section == "overview" else 50
@@ -263,6 +268,8 @@ def home():
                     payment_review=root.payment_review.find({"reference": reference} if reference else {}).sort("updated_at", -1).limit(30))
     if section in ("overview", "audit") and role == "admin":
         data["audit_logs"] = root.ops_audit_logs.find({}).sort("created_at", -1).limit(5 if section == "overview" else 30)
+    if section == "development":
+        data["version"] = __version__
     if section == "configuration":
         policies = {row["_id"]: row for row in root.feature_policies.find({"_id": {"$in": list(FEATURES)}})}
         flags = {name: policies.get(name, {}).get("enabled", True) for name in FEATURES}
@@ -297,6 +304,44 @@ def _reason():
     if not 1 <= len(reason) <= 200:
         abort(400)
     return reason
+
+
+@bp.get("/development/api-spec")
+@require_ops("admin")
+def api_spec():
+    response = send_file(Path(current_app.root_path) / "api-v1.zh-CN.md",
+                         mimetype="text/markdown", as_attachment=True, download_name="Questly-API-v1.md")
+    response.cache_control.no_store = True
+    return response
+
+
+@bp.get("/development/release.zip")
+@require_ops("admin")
+def self_hosted_release():
+    root = Path(current_app.root_path).parent
+    package = io.BytesIO()
+    runtime_files = (
+        ".dockerignore", ".env.example", "Dockerfile", "docker-compose.yml", "requirements.txt",
+        "wsgi.py", "LICENSE", "scripts/init-replica-set.js", "app/api-v1.zh-CN.md",
+        "app/templates/billing/self_hosting_readme.md",
+    )
+    with ZipFile(package, "w", ZIP_DEFLATED) as archive:
+        for name in runtime_files:
+            archive.write(root / name, name)
+        for directory, suffixes in (
+            ("app", {".py"}), ("app/templates", {".html"}),
+            ("app/static", {".css", ".js", ".png", ".svg", ".webmanifest", ".webp"}),
+        ):
+            for path in (root / directory).rglob("*"):
+                if path.suffix in suffixes and path.is_file() and not path.is_symlink():
+                    if path.resolve().is_relative_to((root / directory).resolve()):
+                        archive.write(path, path.relative_to(root).as_posix())
+        archive.writestr("README.md", render_template("billing/self_hosting_readme.md", version=__version__))
+    package.seek(0)
+    response = send_file(package, mimetype="application/zip", as_attachment=True,
+                         download_name=f"questly-web-{__version__}.zip")
+    response.cache_control.no_store = True
+    return response
 
 
 @bp.post("/configuration")

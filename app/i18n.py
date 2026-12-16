@@ -5,6 +5,199 @@ from flask import g
 LANGUAGES = {"zh_CN": "简体中文", "en": "English"}
 
 ENGLISH = {
+    "复制": "Copy",
+    "复制邀请码": "Copy invitation code",
+    "已复制": "Copied",
+    "请手动复制": "Copy manually",
+    "调整生命值": "Adjust health",
+    "宠物规则": "Pet rules",
+    "宠物状态": "Pet status",
+    "生命值历史": "Health history",
+    "活力满满": "Full of energy",
+    "精神不错": "Feeling good",
+    "需要照顾": "Needs care",
+    "身体抱恙": "Feeling unwell",
+    "需要恢复": "Recovering",
+    "生命值 {0} / {1}。": "Health {0} / {1}.",
+    "参与联动的积分每变化 {0} 分，生命值相应增减 {1} 点。兑换奖励不会扣除宠物生命值。":
+        "For eligible point changes, every {0} points add or subtract {1} HP. Redeeming rewards does not reduce health.",
+    "当前积分变动不会影响宠物生命值。": "Point changes currently have no effect on pet health.",
+    "宠物生命值变动": "Pet health changed",
+    "系统": "System",
+    "还没有生命值变化记录。": "No health changes yet.",
+    "设置全家宠物的生命值上限和健康等级，选择影响生命值的积分类型并调整换算比例。":
+        "Set health limits and status levels for all family pets. Choose which point changes affect health and set the conversion rate.",
+    "家长模式": "Parent mode",
+    "孩子模式": "Child mode",
+    "切换身份": "Switch profile",
+    "切换使用模式": "Switch mode",
+    "审核": "Review",
+    "积分账户": "Points account",
+    "奖励兑换": "Rewards",
+    "数据视图": "Data view",
+    "系统设置": "Settings",
+    "家长口令": "Parent PIN",
+    "修改设置": "Edit settings",
+    "切换到家长身份时需要验证成员 PIN。": "Enter your member PIN to switch to a parent profile.",
+    "加分": "Add points",
+    "扣分": "Deduct points",
+    "调整原因": "Reason",
+    "宠物不会死亡。HP 为 0 时进入需要恢复状态，之后可通过正向行为恢复。":
+        "Pets never die. At 0 HP, they need care and can recover through positive actions.",
+    "确认保存本次生命值修正？": "Save this health adjustment?",
+    "修正 HP": "Adjust HP",
+    "领养或更换宠物": "Adopt or replace a pet",
+    "宠物档案": "Pet profiles",
+    "当前宠物": "Current pet",
+    "尚未领养宠物": "No pet yet",
+    "更换后会保留旧宠物和全部生命值记录。": "Previous pets and their health records are kept when you switch pets.",
+    "宠物名字": "Pet name",
+    "宠物种类": "Species",
+    "给新伙伴起个名字": "Name your new pet",
+    "领养": "Adopt",
+    "🐱 猫咪": "🐱 Cat",
+    "🐶 小狗": "🐶 Dog",
+    "🐰 兔子": "🐰 Rabbit",
+    "🦖 恐龙": "🦖 Dinosaur",
+    "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "页头按家庭时区显示日期和时间。家庭邀请码支持一键复制，更新日志随语言设置切换。":
+        "The header shows the date and time in your family’s time zone. Copy invitation codes in one click and read release notes in your chosen language.",
+    "宠物规则移到宠物状态页，家长和孩子可以用相同的方式查看生命值历史。Questly Pro 移到系统设置顶部。":
+        "Pet rules are now on the pet page. Parents and children see the same health history layout. Questly Pro is at the top of Settings.",
+    "创建任务时可按名称选择图标。在家庭总览中可以切换奖励，点击图片即可兑换。":
+        "Choose a task icon by name. Browse rewards on the dashboard and select a reward to redeem it without leaving the page.",
+    "日期范围和显示列改为下拉筛选。数据表默认隐藏编号、头像和图标，开发与自托管工具移至运营后台。":
+        "Date and column filters open in place. Data tables hide IDs, avatars and icons by default. Self-hosting tools are now in the admin console.",
+    "任务管理按任务列出孩子的进度，全家通用任务单列。家长可代孩子提交申请，审核通过后发放积分。":
+        "Quest management shows each child’s progress by quest and lists shared quests once. Parents can submit for a child. Points are awarded after approval.",
+    "支持家长代兑换，优化奖励图标和库存编辑，下架后禁用兑换。统一宠物档案、生命值历史与孩子筛选样式。":
+        "Parents can redeem rewards for a child. Reward icons and stock are easier to edit, and hidden rewards cannot be redeemed. Pet profiles, health history and child filters have a consistent layout.",
+    "优化模式切换、通知与审核入口、历史记录、系统设置和更新日志。日期按家庭时区显示，设置中可选择时区。":
+        "Improved mode switching, notifications, review shortcuts, history, settings and release notes. Dates use the family time zone, which you can change in Settings.",
+    "优化页面局部更新、统计周期切换和分类提示，切换宠物时保留当前页面。支持按站点配置备案信息。":
+        "Improved partial page updates, date range switching and feedback messages. Switching pets keeps you on the current page. Site registration details can be configured for each deployment.",
+    "新建家庭和已有家庭默认使用新版家长端和孩子端界面。": "New and existing families now use the updated parent and child views by default.",
+    "修复家长模式、孩子模式和加减分等弹窗再次打开后无法点击关闭的问题。":
+        "Fixed a problem that prevented the mode switcher and point adjustment dialogs from closing after they were reopened.",
+    "登录页新增找回密码入口，可使用已验证邮箱接收验证码并重置密码。":
+        "Reset a forgotten password from the sign-in page using a code sent to your verified email address.",
+    "家庭身份选择、PIN 验证和创建、加入、恢复家庭页面统一使用新版登录风格。":
+        "Profile selection, PIN verification and the pages for creating, joining and restoring families now match the sign-in page.",
+    "适配鸿蒙 1.0.18 的华为账号登录按钮，调整桌面端内容宽度。":
+        "Updated the Huawei sign-in button for HarmonyOS app version 1.0.18 and adjusted the desktop layout width.",
+    "登录和注册页沿用家庭首页的绿色配色与宠物插画，统一手机和电脑端布局。":
+        "Sign-in and registration now use the dashboard’s green palette and pet illustrations on phones and computers.",
+    "密码输入框支持显示和隐藏密码，改进邮箱验证码的发送提示及中英文文案。":
+        "Show or hide passwords as you type. Updated email code messages and wording in Chinese and English.",
+    "完善家庭会员续费、订单取消及支付超时后的查单流程，购买按渠道配置开放。":
+        "Improved membership renewals, order cancellation and payment checks after a timeout. Purchases are available on enabled channels.",
+    "运营后台可按订单号查询退款并核对异常交易，整单退款成功后同步家庭权益。":
+        "Operators can look up refunds by order number and review unusual transactions. A full refund updates the family’s membership benefits.",
+    "完善短信登录验证、重新发送和更换号码流程，发送后仅展示手机号尾号。":
+        "Improved SMS verification, resending codes and changing phone numbers. Only the last digits appear after a code is sent.",
+    "改进微信身份冲突与授权取消处理，补充华为一键登录失败时的普通登录提示。渠道按配置开放。":
+        "Improved handling of WeChat account conflicts and canceled authorizations. If Huawei quick sign-in fails, instructions explain how to sign in normally. Availability depends on channel settings.",
+    "家庭 API 支持按家庭试点，运营后台可查看开放范围。":
+        "The Family API can be enabled for selected families. Operators can check which rollout mode is active.",
+    "家庭 API 补充孩子和奖励清单，改进待审核列表翻页与导出列校验。":
+        "The Family API now lists children and rewards, with improved pagination for pending requests and validation of export columns.",
+    "优化任务列表和页面切换速度，减少慢网下连续点击产生的重复请求。":
+        "Faster quest lists and page changes. Repeated taps on slow connections now trigger fewer duplicate requests.",
+    "断网后可重新核对提交结果。返回应用时自动刷新家庭页面，保留正在编辑的内容。":
+        "Check submission results after reconnecting. Family pages refresh when you return to the app and preserve edits in progress.",
+    "仅使用 PIN 的家长可通过专用邀请码关联自己的账号，保留原家庭身份和历史记录。":
+        "Parents who use only a PIN can link an account with a special invitation code and keep their profile and history.",
+    "运营后台统一为新版布局，支持查询家庭邀请、设置有效期和查看服务渠道状态。":
+        "The redesigned admin console lets operators find invitations, set expiration times and check service availability.",
+    "修正会员价格的上下架状态，区分待生效版本和已替代版本。":
+        "Membership prices now distinguish scheduled versions from superseded ones and show their availability correctly.",
+    "家庭与孩子页面分开列出孩子和家长，支持停用和恢复孩子，保留积分、宠物和历史记录。":
+        "Children and parents appear in separate lists. Deactivating and reactivating a child preserves points, pets and history.",
+    "家庭邀请和解绑可在家庭与孩子页面直接办理，家长 PIN 移至我的账号中的账号信息。":
+        "Manage invitations and leave a family from the family page. Parent PIN settings moved to My Account.",
+    "手机网页和鸿蒙端的悬浮底栏统一为 56px 高，鸿蒙端底栏下移，调整了图标、文字和选中样式。":
+        "The mobile web and HarmonyOS navigation bars are both 56 pixels tall. The HarmonyOS bar sits lower, with updated icons, labels and selection highlights.",
+    "手机网页和鸿蒙端的悬浮底栏增加向上渐隐的毛玻璃效果，末尾内容可完整滚出底栏。":
+        "The floating bottom bar fades into the page on mobile web and HarmonyOS. The last items can scroll fully above it.",
+    "手机网页的新版家长和孩子页面与鸿蒙端共用毛玻璃顶栏，滚动时背景向下渐隐。":
+        "The new parent and child views on mobile web share the frosted header used on HarmonyOS, with a subtle fade while scrolling.",
+    "鸿蒙手机新版家长和孩子页面的固定顶栏与状态栏共用毛玻璃背景，向下渐隐。":
+        "On HarmonyOS phones, parent and child views share a frosted background across the fixed header and status bar.",
+    "最后一位家长归档家庭后，可在未绑定其他家庭时，使用账号密码和原家长 PIN 恢复家庭。":
+        "The last parent to archive a family can restore it with an account password and the original PIN if they have not joined another family.",
+    "恢复后保留孩子和历史记录，其他家长需重新受邀，旧邀请码继续失效。":
+        "Restoring a family keeps children and history. Other parents need new invitations, and old codes remain invalid.",
+    "鸿蒙端会员页显示购买开放状态，已生效的家庭会员权益不受影响。":
+        "The HarmonyOS membership page shows whether purchases are available. Existing family benefits remain active.",
+    "家长总览和审核页分开展示任务待审核与奖励待交付，分别显示数量。":
+        "The dashboard and review page show separate counts for quests awaiting review and rewards awaiting delivery.",
+    "拒绝兑换前显示将退还的积分，处理后可在兑换记录中核对实际退款。":
+        "See how many points will be returned before rejecting a redemption. Check the refund in the redemption history.",
+    "有家庭分析权限的家庭中，创建者与已绑定的家长本人均可导出全家数据和当前表。":
+        "In families with analytics access, the creator and linked parents can export all family data or just the current table.",
+    "新版积分账户显示累计获得和近 7 天、近 30 天的积分净变动。":
+        "The points account shows lifetime earnings and the net change over the past 7 or 30 days.",
+    "新建孩子的初始积分单列为期初积分，不计入累计获得。历史流水保持原分类。":
+        "Starting points for new children appear as an opening balance and do not count toward lifetime earnings. Existing records keep their categories.",
+    "手动加扣分按家庭限额校验，输入时同步显示单次上限和预计余额。":
+        "Manual adjustments respect family limits and show the maximum adjustment and projected balance as you type.",
+    "数据视图可自选列，CSV 导出沿用当前列，并记录家庭数据导出的审计信息。":
+        "Choose which columns to show and export to CSV. Family data exports are logged for auditing.",
+    "加扣分和奖励兑换显示预计余额，宠物插画按当前物种显示。":
+        "Point adjustments and reward redemptions show the projected balance. Pet illustrations match the current species.",
+    "新增自托管部署包和开发文档。积分趋势遵循家庭分析权限。":
+        "Added a self-hosting package and developer documentation. Access to point trends follows family analytics permissions.",
+    "孩子可在任务申请中填写说明，系统保留提交时的任务步骤。":
+        "Children can add notes to quest submissions. A copy of the quest steps is kept when they submit.",
+    "家长可填写审核意见，孩子可在通知和申请记录中查看，并在驳回后重新提交。":
+        "Parents can add review comments. Children can read them in notifications and request history, then resubmit rejected requests.",
+    "手机网页和鸿蒙应用的固定顶栏采用透明背景，滚动内容可从顶栏后方经过。":
+        "On mobile web and HarmonyOS, content scrolls beneath a transparent, fixed header.",
+    "手机网页和鸿蒙应用滚动时固定标题、通知和身份切换顶栏。":
+        "The title, notifications and profile switcher stay in view while scrolling on mobile web and HarmonyOS.",
+    "鸿蒙应用的内容可从半透明状态栏后方滚过，并隐藏页面滚动条。":
+        "On HarmonyOS, content scrolls behind the translucent status bar and the page scrollbar is hidden.",
+    "手机网页与鸿蒙应用共用悬浮磨砂底栏，家长和孩子模式均支持。":
+        "Parents and children now share a floating frosted navigation bar on mobile web and HarmonyOS.",
+    "底栏按系统手势区悬浮，页面滚到底时仍能完整查看内容。":
+        "The bar floats above the system gesture area, leaving the end of the page accessible.",
+    "修复手机网页和鸿蒙应用中底部导航遮挡最后一张内容卡片的问题。":
+        "Fixed the bottom navigation covering the last card on mobile web and HarmonyOS.",
+    "孩子模式新增独立的我的任务页面，可查看周期和状态，在页内勾选步骤并提交申请。":
+        "Children now have a My Quests page to check schedules and status, complete steps and submit requests.",
+    "历史记录新增奖励订单与宠物事件，支持按家庭时区筛选日期并联查积分流水。":
+        "History now includes reward orders and pet events. Filter dates in the family time zone and open related point transactions.",
+    "家长端的家庭成员和系统设置支持局部切换，保留原有导航。":
+        "Parents can switch between family members and system settings without reloading navigation.",
+    "局部切换后可继续使用成员编辑、家庭设置、更新日志和关于应用弹窗。":
+        "Member editing, family settings, release notes and app information dialogs remain available after a partial page change.",
+    "历史记录中的积分流水切换筛选条件后即时更新。": "Point history updates immediately when you change filters.",
+    "数据视图支持切换五类结构化数据，以及下载当前表 CSV 和家庭数据 JSON。":
+        "Data View offers five tables. Download the current table as CSV or all family data as JSON.",
+    "奖励兑换以确认时的价格成交，退款按原扣款和库存凭证处理。":
+        "Rewards use the price at confirmation. Refunds follow the original charge and stock records.",
+    "积分流水可按类型筛选、按原因搜索和分页。": "Filter point transactions by type, search by reason and move between pages.",
+    "会员分析按家庭时区分别统计任务奖励、手动加扣、兑换与退款。":
+        "Membership analytics use the family time zone and separate quest earnings, manual adjustments, redemptions and refunds.",
+    "家庭新版布局开始试点。": "Started rolling out the new family layout to selected families.",
+    "任务名额在提交事务内校验，重复积分请求只记一次。":
+        "Quest limits are checked during submission. Duplicate point requests are recorded only once.",
+    "儿童首页可刷新审核结果，查看流水编号和宠物生命值变化。":
+        "Children can refresh review results and see transaction IDs and pet health changes on their home page.",
+    "切换菜单时正文立即淡出，加载提示显示在屏幕中央，新页面就绪后淡入。":
+        "When you switch pages, content fades out and a centered loading indicator appears until the next page fades in.",
+    "儿童首页、商城、收藏和宠物页支持局部切换。":
+        "Children can switch between Home, Shop, Collections and Pets without a full page reload.",
+    "家长审批、儿童任务提交和奖励兑换支持局部提交与状态刷新。":
+        "Parent reviews, child quest submissions and reward redemptions update in place.",
+    "家长首页、任务与奖励商城支持局部切换，保留顶部导航。":
+        "Parents can switch between Home, Quests and Rewards while keeping the header in place.",
+    "页面切换增加内容淡入淡出、浏览历史和滚动位置恢复。": "Added transitions, browser history and scroll position restoration.",
+    "网页和鸿蒙端均可使用家长导航试点。": "The new parent navigation is available for testing on the web and HarmonyOS.",
+    "运营后台采用新的侧栏导航和仪表盘布局。": "The admin console now has a sidebar and a redesigned dashboard.",
+    "运营概览显示注册用户、家庭、有效会员家庭和近 7 天活跃用户。":
+        "The dashboard shows registered users, families, active family memberships and users active in the last 7 days.",
+    "家庭清单、会员管理和近期操作记录采用表格展示。": "Family lists, memberships and recent activity now appear in tables.",
     "礼物": "Gift",
     "绘画": "Drawing",
     "阅读": "Reading",
@@ -286,6 +479,9 @@ ENGLISH = {
     "设置首页的 Questly Pro 入口可直接打开家庭会员页面。": "Open the family membership page from Questly Pro in Settings.",
     "用户名、联系方式和登录方式统一放在账号信息中。": "Manage your username, contact details, and sign-in methods under Account details.",
     "QQ群": "QQ group", "Telegram 群组": "Telegram group", "加入群组": "Join the group",
+    "上一组奖励": "Previous rewards", "下一组奖励": "Next rewards",
+    "当前可用": "Available", "还差 {0} 分": "{0} points short", "申请兑换": "Request redemption",
+    "返回": "Back", "暂停奖励轮换": "Pause reward rotation", "当前图标": "Current icon",
     "联系邮箱": "Contact email", "未配置": "Not configured", "隐私政策": "Privacy policy",
     "设置页新增应用信息、更新日志和隐私政策入口。": "Settings now includes app information, a changelog, and the privacy policy.",
     "账号页集中管理用户名、联系方式和第三方登录方式。": "Manage your username, contact details, and linked sign-ins on the account page.",

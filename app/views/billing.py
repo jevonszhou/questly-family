@@ -5,11 +5,9 @@ import io
 import json
 import re
 from datetime import datetime, time, timedelta
-from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
 from urllib.parse import quote
 
-from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for
 
 from .. import billing
 from ..db import get_db, registry
@@ -18,7 +16,6 @@ from ..models import now, oid
 from ..services.family_data import TABLES, table_count, table_rows
 from ..services.ledger import family_totals
 from ..services.pets import DEFAULT_PET_RULES
-from ..version import __version__
 from .auth import _rate_limited
 from .helpers import harmony_client
 from .partial import render_navigation_page, vary_navigation
@@ -193,28 +190,25 @@ def data_view():
     if key not in TABLES:
         abort(404)
     db = get_db()
-    indexes = _selected_columns(key)
     fields = TABLES[key][1]
+    indexes = _selected_columns(fields) or [
+        i for i, field in enumerate(fields) if "编号" not in field and field not in {"头像", "图标"}
+    ]
     page_size = 100
     count = table_count(db, key)
     pages = max(1, (count + page_size - 1) // page_size)
     page = min(pages, max(1, request.args.get("page", 1, type=int)))
     return render_navigation_page(
         "billing/data.html", tables=TABLES, selected=key, count=count, page=page, pages=pages,
-        columns=[fields[i] for i in indexes], indexes=indexes, column_args=_column_args(indexes, fields),
+        columns=[fields[i] for i in indexes], indexes=indexes, column_args={"column": indexes},
         rows=[_select_cells(row, indexes) for row in
               table_rows(db, key, g.timezone, offset=(page - 1) * page_size, limit=page_size)],
     )
 
 
-def _selected_columns(key):
-    available = range(len(TABLES[key][1]))
+def _selected_columns(fields):
     selected = set(request.args.getlist("column"))
-    return [i for i in available if str(i) in selected] or list(available)
-
-
-def _column_args(indexes, fields):
-    return {"column": indexes} if len(indexes) != len(fields) else {}
+    return [i for i in range(len(fields)) if str(i) in selected]
 
 
 def _select_cells(row, indexes):
@@ -265,7 +259,8 @@ def export_table(key):
     if key not in TABLES:
         abort(404)
     title, fields = TABLES[key]
-    indexes = _selected_columns(key)
+    # The view always supplies its visible columns. Unfiltered API exports keep the full schema.
+    indexes = _selected_columns(fields) or list(range(len(fields)))
     columns = _select_cells(fields, indexes)
     db, tz = get_db(), g.timezone
 
@@ -311,45 +306,6 @@ def export_family_data():
             yield "\n}\n", 0
 
     return _download(chunks(), "application/json", "家庭积分.json", "family-points.json", scope="family")
-
-
-@bp.get("/membership/data/self-hosting")
-def self_hosting():
-    _require_analysis()
-    return render_template("billing/self_hosting.html", version=__version__)
-
-
-@bp.get("/membership/data/api-spec")
-def api_spec():
-    _require_analysis()
-    return send_file(Path(current_app.root_path) / "api-v1.zh-CN.md",
-                     mimetype="text/markdown", as_attachment=True, download_name="Questly-API-v1.md")
-
-
-@bp.get("/membership/data/release.zip")
-def self_hosted_release():
-    _require_analysis()
-    root = Path(current_app.root_path).parent
-    package = io.BytesIO()
-    runtime_files = (
-        ".dockerignore", ".env.example", "Dockerfile", "docker-compose.yml", "requirements.txt",
-        "wsgi.py", "LICENSE", "scripts/init-replica-set.js", "app/api-v1.zh-CN.md",
-    )
-    with ZipFile(package, "w", ZIP_DEFLATED) as archive:
-        for name in runtime_files:
-            archive.write(root / name, name)
-        for directory, suffixes in (
-            ("app", {".py"}), ("app/templates", {".html"}),
-            ("app/static", {".css", ".js", ".png", ".svg", ".webmanifest"}),
-        ):
-            for path in (root / directory).rglob("*"):
-                if path.suffix in suffixes and path.is_file() and not path.is_symlink():
-                    if path.resolve().is_relative_to((root / directory).resolve()):
-                        archive.write(path, path.relative_to(root).as_posix())
-        archive.writestr("README.md", render_template("billing/self_hosting_readme.md", version=__version__))
-    package.seek(0)
-    return send_file(package, mimetype="application/zip", as_attachment=True,
-                     download_name=f"questly-web-{__version__}.zip")
 
 
 @bp.get("/membership/analysis")

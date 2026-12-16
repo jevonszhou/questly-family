@@ -6,7 +6,7 @@ from flask import g, jsonify, render_template, request, url_for
 
 from ..billing import current_analysis_allowed, family_data_allowed
 from ..db import get_db
-from ..models import list_kids, list_rewards, oid, quests_for_kid
+from ..models import annotate_rewards, list_kids, list_rewards, oid, quests_for_kid
 from ..services.points import EARNED_KINDS
 from ..services.ledger import (APPLICATION_STATES, KINDS, OTHER, PET_EVENTS,
                                records_for, related_records_for)
@@ -78,6 +78,8 @@ def preview_context():
     if not is_child:
         mobile = [item for item in mobile if item["key"] != "wallet"]
     active = next((item for item in items if item["endpoint"] == request.endpoint), None)
+    if request.endpoint == "parent.pet_rules":
+        active = next((item for item in items if item["key"] == "pet"), active)
     if request.endpoint == ledger and request.args.get("tab") == "history":
         active = next((item for item in items if item["key"] == "history"), active)
     extra = {
@@ -85,15 +87,13 @@ def preview_context():
         "parent.account": "我的账号",
         "parent.pet_rules": "宠物积分规则", "parent.news": "通知", "kid.news": "通知",
     }
-    date = local_now()
-    day = f"{date.year}年{date.month}月{date.day}日 星期{'一二三四五六日'[date.weekday()]}"
     return {
         "preview_ui": True, "preview_child": child, "preview_is_child": is_child,
         "preview_children": [] if is_child else g.preview_children,
         "all_children": show_all,
         "preview_selected": active["key"] if active else "",
-        "preview_heading": active["text"] if active else extra.get(request.endpoint, "Questly"),
-        "preview_day": day, "preview_nav": items, "preview_mobile": mobile,
+        "preview_heading": extra.get(request.endpoint, active["text"] if active else "Questly"),
+        "preview_day": local_now(), "preview_nav": items, "preview_mobile": mobile,
     }
 
 
@@ -117,7 +117,7 @@ def dashboard_preview(db, child, local, *, quests=None, rewards=None):
     return {
         "preview_pet": active_pet(db, child["_id"]),
         "preview_tasks": quests_for_kid(db, child, local) if quests is None else quests,
-        "preview_rewards": (list_rewards(db) if rewards is None else rewards)[:3],
+        "preview_rewards": annotate_rewards(db, list_rewards(db), child, local) if rewards is None else rewards,
         "preview_chart": _trend(db, child["_id"], local, period) if current_analysis_allowed() else None,
     }
 

@@ -24,44 +24,55 @@
 {% if history_view %}
   {% include 'preview/selector.html' %}
   <section class="card">
-    <div class="head">
+    <div class="head history-head">
       <h2>{{ _('历史记录') }}</h2>
-    </div>
-    <div class="filters">
-      {{ history_link('ledger', '积分流水') }}
-      {{ history_link('applications', '申请记录') }}
-      <form class="history-filter" method="get" action="{{ wallet_url }}" data-preview-get>
-        <input type="hidden" name="tab" value="history">
-        {% if all_children %}<input type="hidden" name="show" value="all">{% endif %}
-        <input type="hidden" name="records" value="{{ history_mode }}">
-        {% if history_reference %}<input type="hidden" name="ref" value="{{ history_reference }}">{% endif %}
-        <select id="history-filter" name="filter" aria-label="{{ _('筛选记录') }}" data-preview-submit>
-          <option value="">{{ _('全部') }}</option>
-          {% for code, text in history_options.items() %}
-            <option value="{{ code }}"{% if history_params.filter == code %} selected{% endif %}>{{ _(text) }}</option>
-          {% endfor %}
-        </select>
+      <div class="history-types" role="group" aria-label="{{ _('历史记录') }}">
+        {{ history_link('ledger', '积分流水') }}
+        {{ history_link('applications', '申请记录') }}
         {{ history_link('redemptions', '奖励订单') }}
         {{ history_link('pets', '宠物事件') }}
-        <div class="history-search">
-          <input name="q" maxlength="120" value="{{ history_params.q }}" type="search" placeholder="{{ _('搜索记录') }}" aria-label="{{ _('搜索记录') }}">
-          <button type="submit" class="outline small">{{ _('搜索') }}</button>
-        </div>
-        <details class="history-dates"{% if history_params.start or history_params.end or history_error %} open{% endif %}>
-          <summary>{{ _('日期范围') }}</summary>
-          <div class="filters history-date-fields">
-            <label>{{ _('开始日期') }} <input name="start" type="date" value="{{ history_params.start }}" data-preview-submit></label>
-            <label>{{ _('结束日期') }} <input name="end" type="date" value="{{ history_params.end }}" data-preview-submit></label>
-          </div>
-        </details>
-      </form>
+      </div>
     </div>
+    <form class="history-filter" method="get" action="{{ wallet_url }}" data-preview-get>
+      <input type="hidden" name="tab" value="history">
+      {% if all_children %}<input type="hidden" name="show" value="all">{% endif %}
+      <input type="hidden" name="records" value="{{ history_mode }}">
+      {% if history_reference %}<input type="hidden" name="ref" value="{{ history_reference }}">{% endif %}
+      <div class="history-search">
+        <input name="q" maxlength="120" value="{{ history_params.q }}" type="search" placeholder="{{ _('搜索记录') }}" aria-label="{{ _('搜索记录') }}">
+        <button type="submit" class="outline small">{{ _('搜索') }}</button>
+      </div>
+      <select id="history-filter" name="filter" aria-label="{{ _('筛选记录') }}" data-preview-submit>
+        <option value="">{{ _('全部') }}</option>
+        {% for code, text in history_options.items() %}
+          <option value="{{ code }}"{% if history_params.filter == code %} selected{% endif %}>{{ _(text) }}</option>
+        {% endfor %}
+      </select>
+      {% set start, end = history_params.start, history_params.end %}
+      <details class="history-dates">
+        <summary>
+          {{ icon('date', 17) }}{{ _('日期范围') }}
+          {% if (start or end) and not history_error %}
+            <span class="date-value">{{ start or '…' }}{% if start != end %} – {{ end or '…' }}{% endif %}</span>
+          {% endif %}
+          {{ icon('down', 16) }}
+        </summary>
+        <div class="history-date-fields">
+          <label>{{ _('开始日期') }}<input name="start" type="date" value="{{ start }}"></label>
+          <label>{{ _('结束日期') }}<input name="end" type="date" value="{{ end }}"></label>
+          <div class="actions">
+            <button type="button" class="outline small" data-clear-dates>{{ _('清除') }}</button>
+            <button type="submit" class="primary small">{{ _('应用') }}</button>
+          </div>
+        </div>
+      </details>
+    </form>
     {% if history_reference %}
       {% set params = dict(history_params, **member) %}
       <p>{{ _('仅显示关联记录') }} {{ card_link(url_for(endpoint, **params), endpoint, '清除关联筛选') }}</p>
     {% endif %}
     {% if history_error %}
-      <p role="alert">{{ _(history_error) }}</p>
+      <p class="red" role="alert">{{ _(history_error) }}</p>
     {% else %}
       {% for item in history_page.rows %}
         {% if history_mode == 'ledger' %}

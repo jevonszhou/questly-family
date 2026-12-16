@@ -1,5 +1,6 @@
 {% from 'partials/preview_icons.html' import icon %}
 {% from 'preview/components.html' import card_link with context %}
+{% include 'parent/_settings_membership_link.html' %}
 <section class="card">
   <div class="head"><h2>{{ _('家庭设置') }}</h2>
     {% if family_owner %}<button type="button" class="outline small" data-preview-dialog="preview-settings">{{ _('修改设置') }}</button>{% endif %}
@@ -12,11 +13,6 @@
   <div class="head"><h2>{{ _('家长口令') }}</h2>{% if family_owner %}{{ card_link(url_for('parent.account', _anchor='parent-pin'), '', '管理 PIN') }}{% endif %}</div>
   <p>{{ _('切换到家长身份时需要验证成员 PIN。') }}</p>
 </section>
-<section class="card">
-  <div class="head"><h2>{{ _('多端使用') }}</h2>{{ card_link(url_for('parent.pet_rules'), '', '管理宠物规则') }}</div>
-  <p>{{ _('可在网页和鸿蒙应用使用同一家庭的数据。') }}</p>
-</section>
-{% include 'parent/_settings_membership_link.html' %}
 {% if family_owner %}
 <dialog class="preview-dialog preview-editor" id="preview-settings" aria-label="{{ _('家庭设置') }}">
   <div class="head"><h2>{{ _('家庭设置') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>

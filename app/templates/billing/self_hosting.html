@@ -1,16 +1,18 @@
-{% extends 'base.html' %}
-{% block title %}{{ _('开发与自托管') }} · Questly{% endblock %}
-{% block content %}
 <section class="card">
   <div class="head">
-    <h2>{{ _('开发与自托管') }}</h2>
-    <a class="btn btn--ghost btn--sm" href="{{ url_for('billing.data_view') }}">{{ _('数据视图') }}</a>
+    <h2>Questly Web · {{ version }}</h2>
+    <a class="preview-link primary small" href="{{ url_for('ops.self_hosted_release') }}" download>
+      {{ icon('download', 16) }}下载当前版本
+    </a>
   </div>
-  <p>{{ _('当前服务版本') }} {{ version }}</p>
-  <p>{{ _('部署包包含网页源码与示例配置。解压后按 README 启动，使用独立的数据库。') }}</p>
-  <div class="actions">
-    <a class="btn btn--primary btn--sm" href="{{ url_for('billing.self_hosted_release') }}" download>{{ _('下载当前版本') }}</a>
-    <a class="btn btn--ghost btn--sm" href="{{ url_for('billing.api_spec') }}" download>{{ _('下载 API 文档') }}</a>
-  </div>
+  <p class="ops-caption">部署包包含当前网页源码和示例配置。解压后请按 README 的说明启动服务，使用独立数据库。</p>
 </section>
-{% endblock %}
+<section class="card">
+  <div class="head">
+    <h2>开发文档</h2>
+    <a class="preview-link outline small" href="{{ url_for('ops.api_spec') }}" download>
+      {{ icon('download', 16) }}下载 API 文档
+    </a>
+  </div>
+  <p class="ops-caption">家庭 API v1 的接入说明、接口定义和示例。</p>
+</section>

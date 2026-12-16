@@ -1,7 +1,10 @@
 {% extends 'base.html' %}
 {% block title %}宠物积分规则 · {{ family_name }}{% endblock %}
 {% block content %}
-<a class="backlink" href="{{ url_for('parent.settings') }}"><span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span> 家庭设置</a>
+<a class="backlink" href="{{ url_for('parent.kid_pet', kid_id=rules_child._id) if rules_child else url_for('parent.family') }}">
+  <span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span>
+  {{ _('宠物状态') if rules_child else _('家庭与孩子') }}
+</a>
 <section class="card card--form">
   <h1 class="card__title">宠物生命值规则</h1>
   <p class="card__note">默认 1 积分对应 1 HP。兑换奖励和退款不会改变 HP；生命值到达上下限时会自动截断并记录实际变化。</p>

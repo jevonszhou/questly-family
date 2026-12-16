@@ -35,6 +35,7 @@
 {% if section == 'membership' %}{% include 'ops/_membership.html' %}{% endif %}
 {% if section == 'refunds' %}{% include 'ops/_refunds.html' %}{% endif %}
 {% if section == 'configuration' %}{% include 'ops/_configuration.html' %}{% endif %}
+{% if section == 'development' %}{% include 'billing/self_hosting.html' %}{% endif %}
 {% if role == 'admin' and section in ('overview', 'audit') %}
 <section class="card">
   <div class="head"><h2>近期操作</h2>{% if section == 'overview' %}{{ see_all('audit') }}{% endif %}</div>

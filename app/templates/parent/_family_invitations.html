@@ -16,7 +16,13 @@
     {% if claim_name %}<b>{{ _('关联「{0}」的原家长身份').format(claim_name) }}</b>
     <p>{{ _('请家长使用自己的账号登录，在「加入家庭」输入此码，并验证原家长 PIN。') }}</p>{% endif %}
     {{ _('请现在复制邀请码，离开页面后将不再显示。') }}
-    <code>{{ code }}</code>
+    <div class="family-code__row">
+      <code>{{ code }}</code>
+      {% from 'partials/preview_icons.html' import icon %}
+      <button type="button" class="{{ 'outline small' if preview_ui else 'btn btn--ghost btn--sm' }}"
+              data-copy-invite data-copied="{{ _('已复制') }}" data-manual="{{ _('请手动复制') }}"
+              aria-label="{{ _('复制邀请码') }}">{{ icon('copy', 16) }}<span>{{ _('复制') }}</span></button>
+    </div>
   </div>
   {% endif %}
   {% for invite in pending %}

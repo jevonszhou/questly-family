@@ -46,6 +46,13 @@
     </section>
     <section class="card">
       <div class="head"><h2>{{ _('奖励兑换') }}</h2>
+        {% if preview_rewards|length > 3 %}
+          <button type="button" class="bare rotation-toggle" aria-pressed="false" aria-label="{{ _('暂停奖励轮换') }}">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M4 3h3v10H4zm5 0h3v10H9z"/><path d="M4 2l10 6-10 6z"/>
+            </svg>
+          </button>
+        {% endif %}
         {{ card_link(url_for('kid.shop') if preview_is_child else url_for('parent.rewards', kid=child._id), 'kid.shop' if preview_is_child else 'parent.rewards') }}
       </div>
       {{ reward_tiles(preview_rewards) }}
