@@ -2,7 +2,7 @@
 
 from functools import wraps
 
-from flask import flash, g, request, url_for
+from flask import current_app, flash, g, redirect, render_template, request, url_for
 
 from .partial import access_redirect
 
@@ -82,3 +82,21 @@ def check_goal_reached(db, kid_id):
     notify(db, kid, "goal_reached",
            f"You can get {reward['title']}!",
            f"You've saved up {reward['cost']} points. It's waiting in the shop.")
+
+
+def appearance():
+    """Share the browser palette across modes, including signed-out pages."""
+    from ..db import get_db
+    from ..models import THEMES, set_member_theme
+
+    if request.method == "GET":
+        return render_template("kid/theme.html", kid=g.user, themes=THEMES)
+    key = request.form.get("theme", "")
+    response = redirect(url_for(request.blueprint + ".theme"))
+    if set_member_theme(get_db(), g.user, key):
+        response.set_cookie("questly_theme", key, max_age=365 * 24 * 60 * 60,
+                            httponly=True, samesite="Lax", secure=current_app.config["SESSION_COOKIE_SECURE"])
+        flash("外观已更新。", "success")
+    else:
+        flash("请选择有效的主题。", "error")
+    return response

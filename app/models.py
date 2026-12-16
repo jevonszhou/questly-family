@@ -42,10 +42,10 @@ REPEAT_CHOICES = ["daily", "weekly", "once"]
 STOCK_PERIODS = ["daily", "weekly", "monthly"]
 STOCK_SCOPES = ["child", "family"]
 
-# Each theme sets the accent colour a child sees everywhere, plus the three
-# background blobs. `accent` is mirrored onto the child's `color` field so the
-# grown-up views keep identifying them the same way.
+# The first palette restores the original family layout colours.
 THEMES = [
+    {"key": "questly",    "label": "Questly",    "emoji": "⭐",
+     "accent": "#09996d", "blobs": ("#c6f3df", "#ffeac2", "#cfebfa")},
     {"key": "grape",      "label": "Grape",      "emoji": "\U0001f347",
      "accent": "#7c4dff", "blobs": ("#c9b6ff", "#ffc2dd", "#b9f3e4")},
     {"key": "bubblegum",  "label": "Bubblegum",  "emoji": "\U0001f36c",
@@ -65,11 +65,11 @@ THEMES = [
 ]
 
 THEMES_BY_KEY = {t["key"]: t for t in THEMES}
-DEFAULT_THEME = "grape"
+DEFAULT_THEME = "questly"
 
 
 def theme_for(user):
-    """The theme a child has chosen, falling back to the default."""
+    """A saved member preference also works on a new device."""
     return THEMES_BY_KEY.get((user or {}).get("theme"), THEMES_BY_KEY[DEFAULT_THEME])
 
 
@@ -293,61 +293,14 @@ def set_parent_password(db, parent_id, password):
     return True, None
 
 
-def add_channel(db, user_id, channel_type, config, events=None):
-    """Attach a delivery channel to someone. Returns the new channel's id."""
-    import uuid
-    channel = {
-        "id": uuid.uuid4().hex[:12],
-        "type": channel_type,
-        "config": config,
-        "events": events or [],
-        "enabled": True,
-        "created_at": now(),
-    }
-    db.users.update_one({"_id": oid(user_id)}, {"$push": {"channels": channel}})
-    return channel
-
-
-def update_channel(db, user_id, channel_id, config, events, enabled=True):
-    """Change a channel in place. Blank values keep whatever was there, so a
-    secret can stay hidden in the form and still survive an edit."""
-    existing = get_channel(db, user_id, channel_id)
-    if not existing:
-        return False
-    merged = dict(existing.get("config", {}))
-    merged.update({k: v for k, v in config.items() if v})
-    db.users.update_one(
-        {"_id": oid(user_id), "channels.id": channel_id},
-        {"$set": {"channels.$.config": merged,
-                  "channels.$.events": events or [],
-                  "channels.$.enabled": bool(enabled)}},
-    )
-    return True
-
-
-def remove_channel(db, user_id, channel_id):
-    db.users.update_one({"_id": oid(user_id)},
-                        {"$pull": {"channels": {"id": channel_id}}})
-
-
-def get_channel(db, user_id, channel_id):
-    user = db.users.find_one({"_id": oid(user_id)}, {"channels": 1})
-    for c in (user or {}).get("channels", []):
-        if c.get("id") == channel_id:
-            return c
-    return None
-
-
-def set_kid_theme(db, kid_id, theme_key):
-    """A child picks their own look. The accent is mirrored onto `color` so
-    grown-up screens keep identifying them consistently."""
+def set_member_theme(db, member, theme_key):
     theme = THEMES_BY_KEY.get(theme_key)
     if not theme:
         return False
-    db.users.update_one(
-        {"_id": oid(kid_id), "role": "kid"},
-        {"$set": {"theme": theme["key"], "color": theme["accent"]}},
-    )
+    changes = {"theme": theme_key}
+    if member["role"] == "kid":
+        changes["color"] = theme["accent"]
+    db.users.update_one({"_id": member["_id"], "role": member["role"]}, {"$set": changes})
     return True
 
 
@@ -485,10 +438,13 @@ def stock_label(reward):
 
 
 def annotate_rewards(db, rewards, kid, local_now):
-    """Attach `left` and `label` so templates don't run queries."""
+    """Compute stock and the estimated HP cost once per reward list."""
+    from .services.pets import pet_overview, redemption_hp_cost
+    pet, rules = pet_overview(db, kid["_id"])
     out = []
     for r in rewards:
         r = dict(r)
+        r["hp_cost"] = redemption_hp_cost(r["cost"], pet, rules)
         r["left"] = stock_left(db, r, kid, local_now)
         r["stock_text"] = stock_label(r)
         r["sold_out"] = r["left"] is not None and r["left"] <= 0

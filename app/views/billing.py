@@ -53,7 +53,6 @@ def membership():
     orders = registry().payment_orders.find({"account_id": g.account["_id"]}).sort("created_at", -1).limit(30)
     end = billing.entitlement_end(g.family_id) if g.is_family_parent else None
     return render_template("billing/membership.html", orders=orders, end=end,
-                           can_analyze=g.is_family_parent and billing.analysis_allowed(g.family_id, end),
                            prices=billing.effective_prices() if can_buy else [], amount=billing.amount_text)
 
 
@@ -306,12 +305,6 @@ def export_family_data():
             yield "\n}\n", 0
 
     return _download(chunks(), "application/json", "家庭积分.json", "family-points.json", scope="family")
-
-
-@bp.get("/membership/analysis")
-def analysis():
-    _require_analysis()
-    return render_template("billing/analysis.html", **analysis_data(get_db(), g.timezone))
 
 
 def analysis_data(db, timezone):

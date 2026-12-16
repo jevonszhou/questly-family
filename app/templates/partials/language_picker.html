@@ -1,10 +1,32 @@
+{% from 'partials/preview_icons.html' import icon %}
+{% set family_field = family_language|default(false) %}
+{% set selected_locale = settings.default_locale if family_field else request.cookies.get('questly_locale', '') %}
+{% set label = _('默认语言') if family_field else _('语言') %}
+{% set choices = languages.items()|list if family_field else [('', _('默认语言'))] + languages.items()|list %}
+{% if not family_field %}
 <form method="post" action="{{ url_for('public.language') }}" class="language-picker">
   {{ csrf_field() }}
   <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
-  <select name="locale" aria-label="{{ _('语言') }}" data-language-select>
-    <option value="">{% if language_icons %}🌐 {% endif %}{{ _('默认语言') }}</option>
-    {% for code, name in languages.items() %}
-      <option value="{{ code }}" {{ 'selected' if request.cookies.get('questly_locale') == code }}>{% if language_icons %}{{ {'zh_CN':'㊥', 'en':'Ⓐ'}.get(code, '🌐') }} {% endif %}{{ name }}</option>
-    {% endfor %}
-  </select>
+{% endif %}
+  <div class="locale-control">
+    <select name="{{ 'default_locale' if family_field else 'locale' }}" aria-label="{{ label }}" data-language-select>
+      {% for code, name in choices %}
+      <option value="{{ code }}"{% if selected_locale == code %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    <button type="button" class="locale-trigger" aria-haspopup="listbox" aria-expanded="false" hidden>
+      <span class="locale-current"></span>{{ icon('down', 16) }}
+    </button>
+    <div class="locale-list" role="listbox" aria-label="{{ label }}" hidden>
+      {% for code, name in choices %}
+      <div class="locale-option" role="option" tabindex="-1">
+        <span class="locale-label">{{ icon({'zh_CN':'locale-zh', 'en':'locale-en'}.get(code, 'globe')) }}<span>{{ name }}</span></span>
+        {{ icon('check', 16) }}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+{% if not family_field %}
+  <noscript><button type="submit">{{ _('保存') }}</button></noscript>
 </form>
+{% endif %}

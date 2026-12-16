@@ -1,22 +1,22 @@
 <!doctype html>
-<html lang="{{ locale|replace('_', '-') }}"{% if preview_ui %} class="preview-ui"{% endif %}{% if harmony_client %} data-questly-harmony{% endif %}>
+<html lang="{{ locale|replace('_', '-') }}"{% if site_theme.key != 'questly' %} data-theme="{{ site_theme.key }}"{% endif %}{% if preview_ui %} class="preview-ui"{% endif %}{% if harmony_client %} data-questly-harmony{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover{% if harmony_client %}, maximum-scale=1, user-scalable=no{% endif %}">
-  <meta name="theme-color" content="{{ '#f6f8fa' if auth_entry else '#159c73' if preview_ui else '#7c4dff' }}">
+  <meta name="theme-color" content="{{ site_theme.accent }}">
   <title>{% block title %}{{ family_name }}{% endblock %}</title>
   {% if not auth_entry %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='33') }}">
-  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='35') }}">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='35') }}">
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='40') }}">{% endif %}
   {% block styles %}{% endblock %}
   {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='4') }}">{% endif %}
 
   <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/preview/icon.svg' if auth_entry else 'icons/icon.svg') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
   <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
 
@@ -27,8 +27,7 @@
   <meta name="apple-mobile-web-app-title" content="Questly">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
-<body class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% endif %}"
-      {% if current_user and current_user.role == 'kid' and not preview_ui and not auth_entry %}data-theme="{{ current_user.theme or 'grape' }}"{% endif %}>
+<body class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% endif %}">
   <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
   {% if preview_ui %}
@@ -57,7 +56,7 @@
 
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="{{ url_for('static', filename='js/app.js', v='8') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='10') }}" defer></script>
   {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='13') }}" defer></script>{% endif %}
   {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='9') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}

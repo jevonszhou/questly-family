@@ -11,7 +11,7 @@
 .ops-metrics .card { position: relative; }
 .ops-metrics i {
   display: grid; place-items: center; width: 39px; height: 39px; border-radius: 12px;
-  position: absolute; right: 18px; top: 18px; background: #e1f7ed; color: #07885f;
+  position: absolute; right: 18px; top: 18px; background: var(--theme-soft, #e1f7ed); color: var(--theme-ink, #07885f);
 }
 .ops-metrics > :nth-child(2) i { background: #e7f1ff; color: #3573bd; }
 .ops-metrics > :nth-child(3) i { background: #fff2dd; color: #bf7214; }
@@ -24,10 +24,10 @@
 .ops-shell .ops-health dd { font-size: 1.4rem; display: flex; align-items: center; gap: 12px; }
 .ops-health meter { width: 46%; height: 12px; min-width: 0; }
 .ops-health meter::-webkit-meter-bar { background: var(--line); border: 0; }
-.ops-health meter::-webkit-meter-optimum-value { background: #10ae80; border-radius: 6px; }
+.ops-health meter::-webkit-meter-optimum-value { background: var(--theme-color, #10ae80); border-radius: 6px; }
 .ops-shell .table { max-width: 100%; }
 .ops-shell tbody th { position: static; background: none; max-width: 19rem; overflow-wrap: anywhere; white-space: normal; }
-.ops-shell tbody tr:hover { background: #f8fbfa; }
+.ops-shell tbody tr:hover { background: var(--theme-wash, #f8fbfa); }
 .ops-shell .ops-note { min-width: 10rem; overflow-wrap: anywhere; white-space: normal; }
 .ops-shell .ops-empty { text-align: center; color: #687b8d; padding-block: 34px; border: 0; }
 .ops-status {
@@ -35,7 +35,7 @@
   padding: 5px 10px; background: #f0f3f6; color: #596b7f; font-size: .81rem; font-weight: 500;
 }
 .ops-status:is([data-status="已打开"],[data-status="上架"],[data-status="已启用"],[data-status="可用"],[data-status="有效"],[data-status="已使用"],[data-status="已退款"]) {
-  color: #047451; background: #e3f8ef;
+  color: var(--theme-ink, #047451); background: var(--theme-soft, #e3f8ef);
 }
 .ops-status:is([data-status^="待"],[data-status="处理中"],[data-status="未就绪"]) {
   color: #97530b; background: #fff3de;

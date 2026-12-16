@@ -8,7 +8,7 @@
 .family-gate .auth-hero h1:lang(en) { font-size: 1.55rem; }
 .family-long-title .auth-hero {
   padding-right: var(--inset);
-  background: linear-gradient(110deg, #daf9ec, #f1fbed);
+  background: linear-gradient(110deg, var(--theme-soft, #daf9ec), #f1fbed);
 }
 .family-gate.family-long-title .auth-hero h1 { font-size: 1.3125rem; line-height: 1.4; }
 .family-list { margin-block: -12px; }
@@ -34,7 +34,7 @@
 .family-row > svg { flex: none; color: #8291a1; }
 .family-gate .family-row:is(:hover, :focus-visible),
 .family-list details[open] > summary { color: var(--green); }
-.family-row:focus-visible { outline: 3px solid #90e3c5; outline-offset: 2px; }
+.family-row:focus-visible { outline: 3px solid var(--theme-border, #90e3c5); outline-offset: 2px; }
 .family-list details[open] > summary > svg, .family-back svg { transform: rotate(180deg); }
 .family-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 650; font-size: 1.0625rem; }
 .family-face, .family-glyph {
@@ -63,7 +63,7 @@
   font-weight: 600;
   line-height: 1.4;
   background: var(--mint);
-  color: #097457;
+  color: var(--theme-ink, #097457);
 }
 .is-kid .family-role { background: #fff4dc; color: #945509; }
 .family-logout, .family-back { margin: 0 auto auto; }
@@ -106,7 +106,7 @@
   flex-direction: column;
   align-items: center;
   padding: 24px var(--inset) 0;
-  background: linear-gradient(#def9ee, white);
+  background: linear-gradient(var(--theme-soft, #def9ee), white);
   border-radius: 19px 19px 0 0;
   text-align: center;
   gap: 5px;
@@ -117,7 +117,7 @@
   font-size: 42px;
   margin-bottom: 6px;
   background: white;
-  box-shadow: 0 4px 16px #1261470e;
+  box-shadow: 0 4px 16px var(--theme-shadow, #1261470e);
 }
 .family-pin-header h1 { font-size: 1.5rem; text-wrap: balance; word-break: break-all; }
 .family-pin-header p { font-size: .9375rem; color: var(--ink-2); }
@@ -138,7 +138,7 @@
 .family-gate .key--go { color: white; background: var(--green); font-size: 1rem; }
 .family-gate .key:active { transform: scale(.97); }
 .family-gate .key:not(.key--go):is(:hover, :active) { background: var(--mint); }
-.family-gate .key--go:is(:hover, :active) { background: #057653; }
+.family-gate .key--go:is(:hover, :active) { background: var(--theme-ink, #057653); }
 @media (max-width: 360px) {
   .family-gate .family-row { gap: 8px; }
   .family-row .family-face { width: 42px; height: 42px; font-size: 26px; }

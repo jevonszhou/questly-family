@@ -1,29 +1,27 @@
 {% extends 'base.html' %}
 {% block title %}{{ _('选择外观') }} · {{ family_name }}{% endblock %}
-{% block body_class %}kidview{% endblock %}
-{% block chrome %}{% include 'partials/kidhead.html' %}{% endblock %}
-{% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
+{% block body_class %}{{ "kidview" if current_user.role == "kid" }}{% endblock %}
+{% block chrome %}{% if current_user.role == 'kid' %}{% include 'partials/kidhead.html' %}{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block bottomnav %}{% if current_user.role == 'kid' %}{% include 'partials/kidnav.html' %}{% endif %}{% endblock %}
 
 {% block content %}
-<div class="section__head section__head--page">
-  <h2>选择你的主题</h2>
-</div>
-
-<form method="post" action="{{ url_for('kid.choose_theme') }}">
+<form method="post" class="card appearance-form">
+  <div class="head"><h2>{{ _('选择外观') }}</h2></div>
+  <p>{{ _('所选配色将应用于此设备的所有页面，包括家长和孩子模式。') }}</p>
   {{ csrf_field() }}
   <div class="themepick">
     {% for t in themes %}
-      <label class="themecard {{ 'is-on' if t.key == current }}"
+      <label class="themecard"
              style="--t-accent:{{ t.accent }}; --t-a:{{ t.blobs[0] }}; --t-b:{{ t.blobs[1] }}; --t-c:{{ t.blobs[2] }}">
-        <input type="radio" name="theme" value="{{ t.key }}" {{ 'checked' if t.key == current }}>
+        <input type="radio" name="theme" value="{{ t.key }}" {{ 'checked' if t.key == site_theme.key }}>
         <span class="themecard__swatch">
           <span class="themecard__emoji">{{ t.emoji }}</span>
         </span>
         <span class="themecard__name">{{ t.label }}</span>
-        {% if t.key == current %}<span class="themecard__tick">&#10003;</span>{% endif %}
+        <span class="themecard__tick" aria-hidden="true">&#10003;</span>
       </label>
     {% endfor %}
   </div>
-  <button class="btn btn--primary btn--block" type="submit">使用此主题</button>
+  <button class="btn btn--primary primary" type="submit">{{ _('使用此主题') }}</button>
 </form>
 {% endblock %}

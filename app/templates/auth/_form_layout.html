@@ -4,13 +4,13 @@
 {% block body_class %}gate auth-entry{% endblock %}
 {% block chrome %}{% endblock %}
 {% block styles %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css', v='3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css', v='4') }}">
 <script src="{{ url_for('static', filename='js/auth.js', v='1') }}" defer></script>
 {% endblock %}
 {% block gate_tools %}
 <header class="auth-bar">
-  <div class="auth-brand"><img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" width="38" height="38" alt="">Questly</div>
-  {% if not hide_language %}<div class="auth-language">{{ symbol('globe', 17) }}{{ super() }}</div>{% endif %}
+  <div class="auth-brand"><img src="{{ url_for('static', filename='icons/icon.svg') }}" width="38" height="38" alt="">Questly</div>
+  {% if not hide_language %}<div class="auth-language">{{ super() }}</div>{% endif %}
 </header>
 {% endblock %}
 {% block content %}

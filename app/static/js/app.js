@@ -64,11 +64,69 @@
     });
   }
 
-  document.querySelectorAll("[data-language-select]").forEach(function (select) {
-    select.addEventListener("change", function () {
-      select.form.requestSubmit();
+  // Keep the native select for form values and as the fallback without scripting.
+  let localeId = 0;
+  function initLanguages(root) {
+    root.querySelectorAll(".locale-control").forEach(control => {
+      const select = control.querySelector("select");
+      const trigger = control.querySelector(".locale-trigger");
+      const list = control.querySelector(".locale-list");
+      const options = [...list.children];
+      if (select.hidden || !options.length) return;
+      list.id = "locale-options-" + ++localeId;
+      trigger.setAttribute("aria-controls", list.id);
+
+      function sync() {
+        const current = options[select.selectedIndex] || options[0];
+        options.forEach(option => option.setAttribute("aria-selected", String(option === current)));
+        trigger.querySelector(".locale-current").replaceChildren(current.firstElementChild.cloneNode(true));
+        trigger.setAttribute("aria-label", select.getAttribute("aria-label") + " · " + current.textContent.trim());
+      }
+      function close(restoreFocus) {
+        list.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        if (restoreFocus) trigger.focus({ preventScroll: true });
+      }
+      function open() {
+        list.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        (options[select.selectedIndex] || options[0]).focus();
+      }
+      function choose(index) {
+        close(true);
+        if (index === select.selectedIndex) return;
+        select.selectedIndex = index;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      trigger.addEventListener("click", () => list.hidden ? open() : close(true));
+      options.forEach((option, index) => option.addEventListener("click", () => choose(index)));
+      control.addEventListener("focusout", event => {
+        if (!control.contains(event.relatedTarget)) close(false);
+      });
+      control.addEventListener("keydown", event => {
+        const index = options.indexOf(event.target);
+        const key = event.key;
+        if (list.hidden && !["ArrowUp", "ArrowDown"].includes(key)) return;
+        if (!["Enter", " ", "Escape", "ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (list.hidden) return open();
+        if (key === "Escape") return close(true);
+        if (key === "Enter" || key === " ") return index >= 0 ? choose(index) : close(true);
+        const last = options.length - 1;
+        const next = key === "Home" ? 0 : key === "End" ? last : index + (key === "ArrowUp" ? -1 : 1);
+        options[Math.max(0, Math.min(last, next))].focus();
+      });
+      select.addEventListener("change", () => {
+        sync();
+        if (select.name === "locale") select.form.requestSubmit();
+      });
+      sync();
+      select.hidden = true;
+      trigger.hidden = false;
     });
-  });
+  }
+  initLanguages(document);
 
   // The header survives partial navigation. Keep the server's time zone across midnight and DST.
   const clock = document.querySelector("[data-clock-zone]");
@@ -248,7 +306,7 @@
     let entered = "";
 
     function render() {
-      value.value = entered;
+      if (value.value !== entered) value.value = entered;
       dots.forEach(function (dot, i) {
         dot.classList.toggle("is-on", i < entered.length);
       });
@@ -268,9 +326,27 @@
       });
     });
 
+    value.addEventListener("input", () => {
+      entered = value.value.replace(/[^0-9]/g, "").slice(0, dots.length);
+      render();
+    });
+    const go = document.getElementById("pin-go");
     document.addEventListener("keydown", function (e) {
-      if (e.key >= "0" && e.key <= "9") push(e.key);
-      else if (e.key === "Backspace") { entered = entered.slice(0, -1); render(); }
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target !== document.body && e.target !== document.documentElement && !pinForm.contains(e.target)) return;
+      if (e.key === "Enter" && (value.value.length >= value.minLength || e.target === value || e.target === go)) {
+        // Suppress the focused keypad button's native click, including on NumPad Enter.
+        e.preventDefault();
+        if (!e.repeat && !go.disabled && value.value.length >= value.minLength) pinForm.requestSubmit(go);
+      } else if (e.target === value) {
+        return; // Native numeric input handles mobile keyboards, editing and paste.
+      } else if (/^[0-9]$/.test(e.key)) {
+        push(e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        entered = entered.slice(0, -1);
+        render();
+      }
     });
 
     render();
@@ -308,86 +384,7 @@
       flashes.querySelectorAll(".flash").forEach(present);
     }
     initStockRows(event.target);
-  });
-
-  /* ------------------------------------------- notification channel fields
-     Show only the fields belonging to the chosen channel type. */
-  document.querySelectorAll(".addchan").forEach(function (box) {
-    const radios = box.querySelectorAll('input[name="type"]');
-    const groups = box.querySelectorAll(".chanfields");
-
-    function sync() {
-      const chosen = box.querySelector('input[name="type"]:checked');
-      const kind = chosen ? chosen.value : null;
-      groups.forEach(function (g) {
-        const on = g.dataset.when === kind;
-        g.classList.toggle("is-shown", on);
-        // Don't submit (or validate) fields for the types you didn't pick.
-        g.querySelectorAll("input").forEach(function (i) { i.disabled = !on; });
-      });
-    }
-
-    radios.forEach(function (r) { r.addEventListener("change", sync); });
-    sync();
-  });
-
-  /* -------------------------------------------------- Signal group picker
-     Group ids are long base64 strings; ask the bridge and let people click. */
-  document.querySelectorAll(".grouppick").forEach(function (box) {
-    const button = box.querySelector("[data-find-groups]");
-    const status = box.querySelector("[data-groups-status]");
-    const list = box.querySelector("[data-groups-list]");
-    const fields = box.closest(".chanfields");
-
-    function field(name) {
-      return fields.querySelector('[name="signal__' + name + '"]');
-    }
-
-    button.addEventListener("click", async function () {
-      status.textContent = "Asking the bridge\u2026";
-      list.hidden = true;
-      list.innerHTML = "";
-
-      const body = new URLSearchParams({
-        api_url: field("api_url").value.trim(),
-        number: field("number").value.trim()
-      });
-
-      let data;
-      try {
-        const res = await fetch(box.dataset.groupsUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "X-CSRF-Token": document.querySelector('[name="_csrf"]').value
-          },
-          body: body
-        });
-        data = await res.json();
-      } catch (err) {
-        status.textContent = "Couldn't ask the bridge — is the URL right?";
-        return;
-      }
-
-      if (data.error) { status.textContent = data.error; return; }
-
-      status.textContent = "Tap one to add it:";
-      data.groups.forEach(function (g) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "groupchip";
-        chip.textContent = g.name;
-        chip.addEventListener("click", function () {
-          const input = field("recipients");
-          const have = input.value.split(",").map(s => s.trim()).filter(Boolean);
-          if (!have.includes(g.id)) have.push(g.id);
-          input.value = have.join(", ");
-          chip.classList.add("is-added");
-        });
-        list.appendChild(chip);
-      });
-      list.hidden = false;
-    });
+    initLanguages(event.target);
   });
 
   function burst() {

@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover
     pass
 
 from .db import get_db, init_mongo
-from .models import COLORS, pending_count
+from .models import COLORS, THEMES_BY_KEY, pending_count, theme_for
 from .families import load_access
 from .huawei import enabled as huawei_enabled
 from .i18n import LANGUAGES, translate
@@ -285,6 +285,7 @@ def _register_context(app):
             "approvals_waiting": approvals,
             "unread_news": unread,
             "palette": COLORS,
+            "site_theme": THEMES_BY_KEY.get(request.cookies.get("questly_theme")) or theme_for(user),
             "huawei_web_enabled": huawei_enabled("WEB"),
             "family_owner": getattr(g, "is_family_parent", False),
             "sms_enabled": sms_enabled(),

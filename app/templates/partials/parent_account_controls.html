@@ -1,3 +1,4 @@
+<a class="btn btn--ghost btn--sm" href="{{ url_for('parent.theme') }}">{{ _('外观') }}</a>
 <form method="post" action="{{ url_for('auth.switch_identity') }}" class="topbar__out">
   {{ csrf_field() }}
   <button class="btn btn--ghost btn--sm" type="submit">{{ _('注销') }}</button>

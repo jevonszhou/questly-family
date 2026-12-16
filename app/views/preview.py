@@ -30,7 +30,8 @@ def selected_child():
 
 
 def all_children_selected():
-    return (g.user["role"] == "parent" and request.args.get("show") == "all"
+    # A kid id also anchors navigation to the wallet and pet. Only a picker choice narrows these lists.
+    return (g.user["role"] == "parent" and request.args.get("show") != "child"
             and (request.endpoint in {"parent.quests", "parent.approvals"}
                  or (request.endpoint == "parent.kid_detail" and request.args.get("tab") == "history")))
 
@@ -51,7 +52,7 @@ def preview_context():
     kid_param = {"kid": selected} if selected and not is_child else {}
     member_param = {} if is_child else {"kid_id": selected}
     show_all = all_children_selected()
-    family_filter = {"show": "all"} if show_all else {}
+    family_filter = {} if is_child else {"show": "all"}
     items = [link("home", "我的首页" if is_child else "家庭总览", home, partial=True, **kid_param)]
     if not is_child:
         items.append(link("family", "家庭与孩子", "parent.family", partial=True, **kid_param))
@@ -67,9 +68,7 @@ def preview_context():
             link("pet", "宠物状态", pet, partial=True, **member_param),
             link("history", "历史记录", ledger, tab="history", partial=True, **member_param, **family_filter),
         ])
-    if is_child:
-        items.append(link("settings", "选择外观", "kid.theme"))
-    else:
+    if not is_child:
         if family_data_allowed():
             items.append(link("data", "数据视图", "billing.data_view", partial=True))
         items.append(link("settings", "系统设置", "parent.settings", partial=True, **kid_param))
@@ -83,8 +82,8 @@ def preview_context():
     if request.endpoint == ledger and request.args.get("tab") == "history":
         active = next((item for item in items if item["key"] == "history"), active)
     extra = {
-        "billing.membership": "家庭会员", "billing.order": "会员订单", "billing.analysis": "家庭数据分析",
-        "parent.account": "我的账号",
+        "billing.membership": "家庭会员", "billing.order": "会员订单",
+        "parent.account": "我的账号", "parent.theme": "选择外观", "kid.theme": "选择外观",
         "parent.pet_rules": "宠物积分规则", "parent.news": "通知", "kid.news": "通知",
     }
     return {

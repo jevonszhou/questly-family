@@ -62,7 +62,7 @@
     {{ sheet_header('about-sheet-title', '关于') }}
     <div class="about-sheet__body">
       <div class="about-sheet__brand">
-        <img src="{{ url_for('static', filename='icons/preview/icon.svg' if preview_ui else 'icons/icon.svg') }}" alt="" width="88" height="88">
+        <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="88" height="88">
         <h3>{{ app_name }}</h3>
         <p>{{ _('版本') }} <strong>{{ app_version }}</strong></p>
       </div>

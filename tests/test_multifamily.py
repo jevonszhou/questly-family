@@ -446,6 +446,9 @@ class MultiFamilyTests(unittest.TestCase):
         def page(url):
             return self.web.get(url, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json
 
+        all_rows = page(path)["mainHtml"]
+        self.assertIn(f'/parent/approvals?kid={kid}&amp;show=child', all_rows)
+        path += "&show=child"
         data = page(path)
         html = data["mainHtml"]
         self.assertEqual(data["nav"]["approvals"], 5)
@@ -455,8 +458,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn(label, html)
         self.assertNotIn("查看全家", html)
         self.assertIn('aria-controls="preview-child-options"', html)
-        all_rows = page(path + "&show=all")["mainHtml"]
         self.assertIn("<b>所有</b>", all_rows)
+        self.assertEqual(all_rows.count('class="portrait portrait-all"'), 2)
         self.assertNotIn("仅看当前孩子", all_rows)
         self.assertIn("待办3", all_rows)
         self.assertIn('任务待审核<b class="badge">4', all_rows)
@@ -1000,7 +1003,11 @@ class MultiFamilyTests(unittest.TestCase):
             return response.json["mainHtml"]
 
         all_records = path + "&show=all"
-        events = html(all_records + "&records=pets")
+        events = html(path + "&records=pets")
+        self.assertIn("<b>所有</b>", events)
+        self.assertIn(f"/parent/kid/{child}?show=child&amp;tab=history", events)
+        path += "&show=child"
+        self.assertNotIn("别人的生命值", html(path + "&records=pets"))
         self.assertIn("别人的生命值", events)
         self.assertIn("我的生命值联动", events)
         self.assertIn("另一位孩子 · ", events)
@@ -1015,6 +1022,8 @@ class MultiFamilyTests(unittest.TestCase):
         first = html(path + "&records=applications&filter=approved" + date_filter)
         self.assertIn("当日任务-30", first)
         self.assertIn('class="history-types"', first)
+        self.assertIn('name="show" value="child"', first)
+        self.assertIn("show=child", re.search(r'href="([^"]*before=[^"]+)"', first)[1])
         self.assertIn('<details class="history-dates">', first)
         self.assertIn('<span class="date-value">2026-12-13</span>', first)
         self.assertIn('data-clear-dates', first)
@@ -1090,7 +1099,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("family-layout.css", html)
             self.assertIn('class="hero"', html)
-            self.assertIn("icons/preview/icon.svg", html)
+            self.assertIn("icons/icon.svg", html)
             self.assertIn('data-preview-key="wallet"', html)
             sidebar = html.split('id="preview-sidebar"', 1)[1].split("</aside>", 1)[0]
             self.assertIn("审核申请", sidebar)
@@ -1126,11 +1135,44 @@ class MultiFamilyTests(unittest.TestCase):
                     self.assertIn('aria-labelledby="settings-about-title"', settings)
                     self.assertIn('data-open-sheet="about-sheet"', settings)
                     self.assertEqual(settings.count("data-close-sheet"), 2)
-                    self.assertIn("icons/preview/icon.svg", settings)
+                    self.assertIn("icons/icon.svg", settings)
                 self.assertNotIn('id="preview-sidebar"', payload["mainHtml"])
                 self.assertNotIn("data-partial-form", payload["mainHtml"])
         self.app.config["MODERN_UI_FAMILIES"] = {str(ObjectId())}
         self.assertNotIn("modern-parent", self.get(self.web, "/parent/").get_data(as_text=True))
+
+    def test_site_appearance_and_child_shop(self):
+        from app.models import create_kid
+        self.onboard(self.web, "appearance-owner")
+        owner = self.create_family(self.web, "appearance-owner", "测试家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid_id = create_kid(db, "小甲", None, None, pin="4321", points=8)
+            db.rewards.insert_many([{"active": True, "title": "礼物", "cost": cost, "emoji": "🎁",
+                                     "stock_mode": "unlimited"} for cost in (4, 12)])
+        self.post(self.web, "/parent/theme", "/parent/theme", theme="ocean")
+        self.post(self.web, "/parent/theme", "/parent/theme", theme="invalid")
+        for path in ("/parent/", "/privacy", "/membership", "/parent/pet-rules"):
+            self.assertIn('data-theme="ocean"', self.get(self.web, path).get_data(as_text=True))
+        child = self.app.test_client()
+        self.post(child, "/login", "/login", identity="appearance-owner", password=PASSWORD)
+        self.unlock(child, kid_id, "4321")
+        self.post(child, "/me/theme", "/me/theme", theme="grape")
+        page = self.get(child, "/me/shop").get_data(as_text=True)
+        self.assertIn('data-theme="grape"', page)
+        self.assertIn('href="/me/theme"', page.split('id="preview-role"', 1)[1])
+        self.assertNotIn('href="/me/theme"', page.split('</aside>', 1)[0])
+        self.assertNotIn('class="foot"', page)
+        self.assertIn('class="preview-dialog reward-checkout"', page)
+        self.assertIn('name="quoted_cost"', page)
+        self.assertIn('/me/goal/', page)
+        self.assertNotIn('name="member_scope"', page)
+        self.assertNotIn('pet-card__face', self.get(child, "/me/pet").get_data(as_text=True))
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            self.assertEqual(db.users.find_one({"_id": kid_id})["theme"], "grape")
+            self.assertEqual(db.users.find_one({"_id": owner["user_id"]})["theme"], "ocean")
 
     def test_family_dashboard_rewards_task_icons_pet_and_columns(self):
         from app.models import create_kid
@@ -1212,7 +1254,13 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertLess(settings.index("settings-pro"), settings.index("<h2>家庭设置"))
         self.assertIn('data-clock-zone="Asia/Shanghai"', settings)
         self.assertRegex(settings, r"\d{4}年\d{2}月\d{2}日 \d{2}:\d{2} 星期[一二三四五六日]")
-        self.assertIn("🌐 默认语言", settings)
+        self.assertNotIn("🌐", settings)
+        for page in (settings, html("/privacy")):
+            self.assertIn('class="locale-trigger"', page)
+            self.assertIn('class="locale-list"', page)
+            self.assertGreaterEqual(page.count('class="locale-label"><svg'), 3)
+            self.assertNotIn("㊥", page)
+            self.assertNotIn("Ⓐ", page)
         self.assertIn(RELEASE_NOTES[0][2][0], settings)
         self.assertEqual(__version__, RELEASE_NOTES[0][0])
         self.web.set_cookie("questly_locale", "en", domain="questly.test")
@@ -1223,7 +1271,9 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn(version, article)
             self.assertEqual(article.count("<li>"), len(notes))
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
-        self.assertIn("Copy invitation codes", articles[0])
+        by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
+        self.assertIn("Parents now see all children", by_version["1.23.0"])
+        self.assertIn("Copy invitation codes", by_version["1.22.0"])
 
     def test_parent_pet_navigation_keeps_the_selected_child_and_has_full_page_fallback(self):
         self.app.config["PARTIAL_NAVIGATION"] = "all"
@@ -1286,7 +1336,15 @@ class MultiFamilyTests(unittest.TestCase):
         def page(url):
             return self.web.get(url, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json["mainHtml"]
 
-        single = page(f"/parent/quests?kid={a}")
+        for url in ("/parent/quests", f"/parent/quests?kid={a}", "/parent/approvals",
+                    f"/parent/approvals?kid={b}", f"/parent/kid/{a}?tab=history"):
+            with self.subTest(default_scope=url):
+                self.assertIn("<b>所有</b>", self.get(self.web, url).get_data(as_text=True))
+                self.assertIn("<b>所有</b>", page(url))
+        tasks = page(f"/parent/quests?kid={a}")
+        self.assertIn("乙的任务", tasks)
+        self.assertIn(f'/parent/quests?kid={a}&amp;show=child', tasks)
+        single = page(f"/parent/quests?kid={a}&show=child")
         self.assertIn("甲的任务", single)
         self.assertNotIn("乙的任务", single)
         combined = page(f"/parent/quests?kid={a}&show=all")
@@ -1295,7 +1353,12 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(combined.count(f'id="quest-shared-{quest_id}"'), 1)
         self.assertNotIn('class="task-member"', combined)
         self.assertIn("小甲 · 已完成", combined)
-        self.assertIn("所有孩子适用", combined)
+        self.assertNotIn("所有孩子适用", combined)
+        self.assertNotIn("shared-heading", combined)
+        self.assertIn("<small>所有孩子 · 仅一次</small>", combined)
+        self.assertIn(f'data-preview-dialog="proxy-shared-{quest_id}"', combined)
+        self.assertEqual(combined.count('class="portrait portrait-all"'), 2)
+        self.assertEqual(page("/parent/approvals?show=all").count('class="portrait portrait-all"'), 2)
         self.assertNotIn("管理家庭与孩子", combined)
         self.assertEqual(combined.count(f'id="preview-quest-{quest_id}"'), 1)
         self.assertIn(f'name="next" value="/parent/quests?kid={a}&amp;show=all"', combined)
@@ -1304,6 +1367,8 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn(f'href="/parent/kid/{b}?days=30"', page(path + "?days=30"))
         self.assertNotIn("<b>所有</b>", page(path))
         self.assertNotIn("<b>所有</b>", page(path + "/pet"))
+        self.assertEqual(page(path + "?tab=history").count("初始积分"), 2)
+        self.assertEqual(page(path + "?tab=history&show=child").count("初始积分"), 1)
         self.assertEqual(page(path + "?tab=history&show=all").count("初始积分"), 2)
         trend = self.web.get(path + "?days=30", base_url=HOST, headers={"X-Questly-Partial": "wallet-v1"}).json
         self.assertIn('class="card trend"', trend["trend"])
@@ -1407,6 +1472,97 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(db.redemptions.count_documents({"status": "pending"}), 2)
         self.assertIn("已兑完", dialog(self.get(self.web, path).get_data(as_text=True), gift))
 
+    def test_redemption_hp_rule_defaults_opt_out_and_child_checkout(self):
+        from app.models import create_kid
+        from app.services.pets import pet_rules_for
+        from app.services.redemptions import decide_redemption, redeem
+        self.onboard(self.web, "pet-store")
+        owner = self.create_family(self.web, "pet-store", "兑换规则")
+        self.unlock(self.web, owner["user_id"], "904321")
+        page = "/parent/pet-rules"
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            uid = create_kid(db, "小甲", None, None, pin="4321", points=40)
+            kid, actor = db.users.find_one(uid), db.users.find_one(owner["user_id"])
+            reward = {"active": True, "cost": 8, "title": "绘本", "emoji": "📚"}
+            db.rewards.insert_one(reward)
+            defaults = ["quest", "parent_award", "parent_deduct"]
+            self.assertIn("redeem", pet_rules_for(db)["apply_kinds"])
+            # Old defaults gain the new choice, an existing custom selection stays as saved.
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"pet_rules.apply_kinds": ["quest"]},
+                                                             "$unset": {"pet_rules.kinds_version": ""}})
+            self.assertEqual(pet_rules_for(db)["apply_kinds"], ["quest"])
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"pet_rules.apply_kinds": defaults}})
+        self.assertIn('value="redeem" checked', self.get(self.web, page).get_data(as_text=True))
+
+        def save(kinds, enabled="1"):
+            result = self.post(self.web, page, page, max_hp="100", ratio_numerator="2", ratio_denominator="3",
+                               apply_kinds=kinds, enabled=enabled, reason="测试联动")
+            self.assertEqual(result.status_code, 302)
+
+        save(defaults)
+        self.assertNotIn('value="redeem" checked', self.get(self.web, page).get_data(as_text=True))
+        with self.app.app_context():
+            self.assertEqual(pet_rules_for(db)["apply_kinds"], defaults)
+            unlinked, error = redeem(db, kid, reward)
+            self.assertIsNone(error)
+        save(["redeem"], enabled="")
+        with self.app.app_context():
+            second, error = redeem(db, kid, reward)
+            self.assertIsNone(error)
+            self.assertEqual(db.pet_events.count_documents({"kid_id": uid}), 0)
+        save(["redeem", "refund", "opening_balance"])
+        with self.app.app_context():
+            self.assertEqual(pet_rules_for(db)["apply_kinds"], ["redeem"])
+            db.pets.update_one({"kid_id": uid}, {"$set": {"hp": 32}})
+            for order in (unlinked, second):
+                decide_redemption(db, order["_id"], False, actor)
+            self.assertEqual(db.pets.find_one({"kid_id": uid})["hp"], 32)
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, uid, "4321")
+        self.assertIn("预计扣除 5 HP。", self.get(self.web, "/me/shop").get_data(as_text=True))
+        self.post(self.web, f"/me/shop/{reward['_id']}/buy", "/me/shop", quoted_cost="8", idempotency_key="a"*32)
+        with self.app.app_context():
+            order = db.redemptions.find_one({"status": "pending"})
+            self.assertEqual(db.pets.find_one({"kid_id": uid})["hp"], 27)
+            self.assertEqual(db.transactions.find_one(order["debit_transaction_id"])["pet_effect"]["applied_hp_delta"], -5)
+            decide_redemption(db, order["_id"], True, actor)
+            self.assertEqual(db.pets.find_one({"kid_id": uid})["hp"], 27)
+            self.assertEqual(db.pet_events.count_documents({"kid_id": uid}), 1)
+
+    def test_redemption_hp_refund_uses_original_loss_and_pet(self):
+        from app.models import create_kid
+        from app.services.pets import adopt_pet
+        from app.services.redemptions import decide_redemption, redeem
+        self.onboard(self.web, "hp-refund")
+        owner = self.create_family(self.web, "hp-refund", "原宠物")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            uid = create_kid(db, "小甲", None, None, pin="4321", points=40)
+            kid, actor = db.users.find_one(uid), db.users.find_one(owner["user_id"])
+            reward = {"active": True, "cost": 8, "title": "绘本"}
+            db.rewards.insert_one(reward)
+            pet = db.pets.find_one({"kid_id": uid})
+            db.pets.update_one({"_id": pet["_id"]}, {"$set": {"hp": 3}})
+            order, error = redeem(db, kid, reward, idempotency_key="clamped")
+            self.assertIsNone(error)
+            self.assertTrue(redeem(db, kid, reward, idempotency_key="clamped")[0]["replayed"])
+            event = db.pet_events.find_one({"transaction_id": order["debit_transaction_id"]})
+            self.assertEqual((event["source_id"], event["hp_after"], event["applied_hp_delta"]), (order["_id"], 0, -3))
+            self.assertEqual(db.pets.find_one(pet["_id"])["status"], "recover")
+            replacement, error = adopt_pet(db, kid, "小白", "rabbit", actor)
+            self.assertIsNone(error)
+            db.pets.update_one({"_id": replacement["_id"]}, {"$set": {"hp": 50}})
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"pet_rules.ratio_numerator": 8,
+                                                                      "pet_rules.enabled": False}})
+            refund = decide_redemption(db, order["_id"], False, actor)
+            self.assertIsNone(decide_redemption(db, order["_id"], False, actor))
+            self.assertEqual(db.users.find_one(uid)["points"], 40)
+            self.assertEqual(db.pets.find_one(pet["_id"])["hp"], 3)
+            self.assertEqual(db.pets.find_one(replacement["_id"])["hp"], 50)
+            self.assertEqual(db.transactions.find_one(refund["refund_transaction_id"])["pet_effect"]["applied_hp_delta"], 3)
+            self.assertEqual(db.pet_events.count_documents({"kid_id": uid}), 2)
+
     def test_parent_redeems_once_for_selected_child_and_can_refund(self):
         from app.models import create_kid
         self.app.config.update(PARTIAL_NAVIGATION="all", PARTIAL_FORMS=True, KID_PARTIAL_NAVIGATION="all")
@@ -1427,6 +1583,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn('/parent/approvals?show=all', header)
         self.assertNotIn("/parent/news", html.split('id="preview-role"')[1])
         self.assertIn("兑换后预计剩余 12 积分", html)
+        self.assertIn("预计扣除 8 HP。", html)
         dialog = html.split(f'id="preview-redeem-{reward}"')[1].split("</dialog>")[0]
         action = f"/parent/kid/{b}/rewards/{reward}/redeem"
         self.assertIn(f'action="{action}"', dialog)
@@ -1464,6 +1621,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(db.transactions.find_one(order["debit_transaction_id"])["actor_id"], owner["user_id"])
             self.assertEqual(db.users.find_one(a)["points"], 40)
             self.assertEqual(db.users.find_one(b)["points"], 12)
+            self.assertEqual(db.pets.find_one({"kid_id": b})["hp"], 92)
+            self.assertEqual(db.pet_events.count_documents({"kid_id": b}), 1)
             self.assertEqual(db.rewards.find_one(reward)["stock"], 0)
             self.assertEqual(db.notifications.count_documents({"event": "approval_waiting"}), 1)
         news = self.web.get("/parent/news", base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json
@@ -1473,6 +1632,7 @@ class MultiFamilyTests(unittest.TestCase):
                   decision="reject", quoted_refund="8")
         with self.app.app_context():
             self.assertEqual(db.users.find_one(b)["points"], 20)
+            self.assertEqual(db.pets.find_one({"kid_id": b})["hp"], 100)
             self.assertEqual(db.rewards.find_one(reward)["stock"], 1)
 
         self.post(self.web, "/switch", "/parent/")
@@ -1833,7 +1993,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertLess(html.index('id="family-invitations"'), html.index('class="card family-parents"'))
         self.assertIn('action="/family/leave"', html)
         self.assertNotIn('name="current_pin"', html)
-        self.assertIn('href="/parent/account#parent-pin"', self.get(self.web, "/parent/settings").get_data(as_text=True))
+        self.assertNotIn('href="/parent/account#parent-pin"', self.get(self.web, "/parent/settings").get_data(as_text=True))
         profile = self.get(self.web, account).get_data(as_text=True).split('id="account-info"')[1].split("</section>")[0]
         self.assertIn('id="parent-pin"', profile)
         self.assertIn('name="current_pin"', profile)
@@ -2193,7 +2353,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(root.memberships.count_documents({"account_id": account_id}), 1)
             self.assertEqual(root.families.count_documents({}), 1)
 
-    def test_account_profile_channels_and_password_use_the_system_account(self):
+    def test_account_profile_and_password_use_the_system_account(self):
         self.onboard(self.web, "profile-owner")
         owner = self.create_family(self.web, "profile-owner", "家庭")
         self.unlock(self.web, owner["user_id"], "904321")
@@ -2206,14 +2366,11 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn("登录方式", account_info)
         self.assertNotIn("修改密码", account_info)
         self.assertEqual(self.get(self.web, "/account/identity").location, page)
-        self.assertIn("添加通知渠道", html)
+        self.assertNotIn("通知渠道", html)
         self.assertIn("修改密码", html)
-        for channel_type in ("ntfy", "signal", "gotify", "telegram", "discord", "pushover", "webhook"):
-            self.assertIn(f'name="type" value="{channel_type}"', html)
-        with patch("app.views.parent.signal_groups", return_value=([{"id": "group.test", "name": "测试"}], None)):
-            groups = self.post(self.web, "/parent/signal/groups", page,
-                               api_url="https://signal.example.test", number="+8613900139000")
-        self.assertEqual(groups.json["groups"][0]["id"], "group.test")
+        self.assertIn('id="parent-pin"', account_info)
+        for path in ("/parent/signal/groups", f"/parent/channels/{owner['user_id']}"):
+            self.assertEqual(self.post(self.web, path, page).status_code, 404)
         from app.models import PARENT_AVATARS
         result = self.post(self.web, "/parent/account/profile", page, name="新的称呼",
                            avatar=PARENT_AVATARS[0], username="forged-name",
@@ -2226,20 +2383,6 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(account["phone"], "8613900139000")
             member = family_db(owner["family_id"]).users.find_one({"_id": owner["user_id"]})
             self.assertEqual(member["name"], "新的称呼")
-
-        channels = f"/parent/channels/{owner['user_id']}"
-        with patch("app.views.parent.deliver", return_value=(True, "HTTP 200")) as send:
-            self.post(self.web, channels, page, type="discord", discord__webhook_url="http://localhost/private")
-            send.assert_not_called()
-            self.post(self.web, channels, page, type="ntfy", ntfy__topic="questly-test-profile")
-            send.assert_called_once()
-        with self.app.app_context():
-            member = family_db(owner["family_id"]).users.find_one({"_id": owner["user_id"]})
-            channel_id = member["channels"][0]["id"]
-        self.post(self.web, f"{channels}/{channel_id}/edit", page, ntfy__topic="updated-test-topic", enabled="1")
-        self.assertIn("updated-test-topic", self.get(self.web, page).get_data(as_text=True))
-        self.post(self.web, f"{channels}/{channel_id}/delete", page)
-        self.assertNotIn("updated-test-topic", self.get(self.web, page).get_data(as_text=True))
 
         other = self.app.test_client()
         self.assertEqual(self.post(other, "/login", "/login", identity="profile-owner",

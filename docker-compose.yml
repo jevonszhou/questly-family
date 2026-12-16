@@ -67,7 +67,6 @@ services:
       WECHAT_PAY_PUBLIC_KEY_ID: "${WECHAT_PAY_PUBLIC_KEY_ID:-}"
       WECHAT_PAY_PUBLIC_KEY_FILE: "${WECHAT_PAY_PUBLIC_KEY_FILE:-}"
       WECHAT_PAY_API_V3_KEY: "${WECHAT_PAY_API_V3_KEY:-}"
-      NOTIFY_ALLOWED_PRIVATE_ORIGINS: "${NOTIFY_ALLOWED_PRIVATE_ORIGINS:-}"
       TZ: "${TZ:-Asia/Shanghai}"
     depends_on:
       mongo-init:

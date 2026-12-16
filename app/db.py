@@ -4,6 +4,8 @@ from bson import ObjectId
 from flask import current_app, g
 from pymongo import ASCENDING, DESCENDING, MongoClient
 
+from .services.pets import DEFAULT_PET_RULES
+
 
 MAX_MANUAL_DELTA = 1000
 DEFAULT_POINTS_RULES = {
@@ -121,18 +123,7 @@ def ensure_indexes(db):
             "default_locale": "zh_CN",
             "timezone": "Asia/Shanghai",
             "points_rules": DEFAULT_POINTS_RULES.copy(),
-            "pet_rules": {
-                "enabled": True, "max_hp": 100,
-                "ratio_numerator": 1, "ratio_denominator": 1,
-                "apply_kinds": ["quest", "parent_award", "parent_deduct"],
-                "thresholds": [
-                    {"min": 80, "max": 100, "status": "healthy", "label_zh": "健康"},
-                    {"min": 50, "max": 79, "status": "good", "label_zh": "良好"},
-                    {"min": 20, "max": 49, "status": "care", "label_zh": "需要照顾"},
-                    {"min": 1, "max": 19, "status": "weak", "label_zh": "虚弱"},
-                    {"min": 0, "max": 0, "status": "recover", "label_zh": "需要恢复"},
-                ],
-            },
+            "pet_rules": DEFAULT_PET_RULES,
         }},
         upsert=True,
     )

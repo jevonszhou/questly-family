@@ -463,7 +463,7 @@ class UpgradeTests(unittest.TestCase):
                                                        "online": True, "active": True, "effective_at": now()}).inserted_id
         self.assertEqual(self.unlock(payer, members[owner], "8899").location, "/parent/")
         self.assertEqual(self.unlock(other, members[other_id], "4321").location, "/parent/")
-        self.assertEqual(self.get(other, "/membership/analysis").status_code, 403)
+        self.assertEqual(self.get(other, "/membership/analysis").status_code, 404)
         family_page = self.get(other, "/parent/family").get_data(as_text=True)
         self.assertIn('id="family-invitations"', family_page)
         self.assertIn('action="/family/leave"', family_page)
@@ -500,13 +500,12 @@ class UpgradeTests(unittest.TestCase):
                 {"kid_id": child, "kind": kind, "delta": delta, "created_at": stamp}
                 for kind, delta in (("quest", 10), ("redeem", -4), ("refund", 4))
             ])
-        analysis = self.get(other, "/membership/analysis").get_data(as_text=True)
-        self.assertIn("家庭时区", analysis)
-        with patch.dict(self.app.config, MODERN_UI_FAMILIES=set()):
-            classic = self.get(other, "/membership/analysis").get_data(as_text=True)
-        for label, value in (("获得积分", "10"), ("兑换退款", "4"), ("积分净变动", "+10")):
-            self.assertIn(f"<td>{label}</td><td>{value}</td>", analysis)
-            self.assertIn(f"{label} {value}", classic)
+            from app.views.billing import analysis_data
+            from datetime import timezone
+            totals = analysis_data(db, timezone.utc)["totals"]
+            self.assertEqual((totals["earned"], totals["refunded"], totals["net"]), (10, 4, 10))
+        self.assertNotIn("/membership/analysis", payment)
+        self.assertEqual(self.get(other, "/membership/analysis").status_code, 404)
         self.assertEqual(self.post(other, order_path + "/refund", "/parent/settings", reason="不允许代退款").status_code, 404)
         self.assertEqual(self.post(payer, order_path + "/refund", order_path, reason="整单退款").location, order_path)
         self.assertIn("待处理", self.get(payer, order_path).get_data(as_text=True))

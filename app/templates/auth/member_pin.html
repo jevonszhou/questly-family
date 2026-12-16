@@ -20,10 +20,13 @@
   {% elif member.pin_hash %}
     <form class="pinpad" method="post" id="pinform" aria-label="{{ _('请输入你的 PIN') }}">
       {{ csrf_field() }}
-      <input type="hidden" name="pin" id="pin-value">
-      <div class="pinpad__dots" id="pin-dots" aria-hidden="true">
-        {% for digit in range(member.pin_length or 6) %}<span></span>{% endfor %}
-      </div>
+      <label class="pin-entry">
+        <input type="password" inputmode="numeric" autocomplete="off" enterkeyhint="go" name="pin" id="pin-value"
+               aria-label="{{ _('请输入你的 PIN') }}" required minlength="{{ member.pin_length or 4 }}" maxlength="{{ member.pin_length or 6 }}">
+        <span class="pinpad__dots" id="pin-dots" aria-hidden="true">
+          {% for digit in range(member.pin_length or 6) %}<span></span>{% endfor %}
+        </span>
+      </label>
       <div class="pinpad__keys">
         {% for n in '123456789' %}
           <button type="button" class="key" data-key="{{ n }}">{{ n }}</button>

@@ -40,7 +40,7 @@
             {{ csrf_field() }}{{ idempotency_field() }}
             <input type="hidden" name="quoted_cost" value="{{ r.cost }}">
             <button class="btn btn--buy" type="submit"
-                    data-confirm="{{ _('确定花费 {0} 积分兑换「{1}」吗？').format(r.cost, r.title) }} {{ _('兑换后预计剩余 {0} 积分').format(kid.points - r.cost) }}。{{ _('申请后扣除积分，家长拒绝时退回。') }}">兑换</button>
+                    data-confirm="{{ _('确定花费 {0} 积分兑换「{1}」吗？').format(r.cost, r.title) }} {{ _('兑换后预计剩余 {0} 积分').format(kid.points - r.cost) }}。{% if r.hp_cost %}{{ _('预计扣除 {0} HP。').format(r.hp_cost) }}{% endif %}{{ _('申请后扣除积分，家长拒绝时退回。') }}">兑换</button>
           </form>
         {% else %}
           <span class="stamp stamp--lock">还差 {{ r.cost - kid.points }} 积分</span>

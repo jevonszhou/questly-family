@@ -11,24 +11,22 @@
   {% include 'preview/hero.html' %}
   {% if not preview_is_child %}{{ points_dialog(child) }}{{ points_dialog(child, true) }}{% endif %}
 {% endif %}
-<section class="card pet-card">
+<section class="card pet-adoption">
   {% if pet %}
-    <div class="pet-card__face">{{ {'cat':'🐱','dog':'🐶','rabbit':'🐰','dinosaur':'🦖'}.get(pet.species, '🐾') }}</div>
-    <h1>{{ pet.name }}</h1>
-    <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.customize_companion') }}" class="formgrid pet-customize">
+    <div class="head"><h2>{{ _('宠物外观') }}</h2></div>
+    <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.customize_companion') }}" class="formgrid pet-customize pet-editor">
       {{ csrf_field() }}
-      <label class="field"><span>宠物名字</span>
+      <label class="field"><span>{{ _('宠物名字') }}</span>
         <input name="name" value="{{ pet.name }}" maxlength="40" required>
       </label>
-      <label class="field"><span>宠物种类</span>
+      <label class="field"><span>{{ _('宠物种类') }}</span>
         <select name="species">
-          <option value="cat" {{ 'selected' if pet.species == 'cat' }}>猫咪</option>
-          <option value="dog" {{ 'selected' if pet.species == 'dog' }}>小狗</option>
-          <option value="rabbit" {{ 'selected' if pet.species == 'rabbit' }}>兔子</option>
-          <option value="dinosaur" {{ 'selected' if pet.species == 'dinosaur' }}>恐龙</option>
+          {% for species, emoji, label in [('cat','🐱','猫咪'),('dog','🐶','小狗'),('rabbit','🐰','兔子'),('dinosaur','🦖','恐龙')] %}
+          <option value="{{ species }}" {{ 'selected' if pet.species == species }}>{{ emoji }} {{ _(label) }}</option>
+          {% endfor %}
         </select>
       </label>
-      <button class="primary" type="submit">保存外观</button>
+      <button class="primary" type="submit">{{ _('保存外观') }}</button>
     </form>
   {% else %}
     <div class="empty"><div class="empty__emoji">🐾</div><h1>还没有宠物</h1>

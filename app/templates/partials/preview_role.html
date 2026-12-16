@@ -4,6 +4,9 @@
   {% if not preview_is_child %}
     <a class="pick" href="{{ url_for('parent.account') }}">{{ icon('user') }}{{ _('我的账号') }}</a>
   {% endif %}
-  {% with language_icons=true %}{% include 'partials/language_picker.html' %}{% endwith %}
+  <a class="pick" href="{{ url_for('kid.theme' if preview_is_child else 'parent.theme') }}">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2.7 0 1.8-2.3 1.4-3.4-.6-1.7.5-2.6 2.1-2.6H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9Z"/><circle cx="7.5" cy="12" r=".75"/><circle cx="10.5" cy="7.8" r=".75"/><circle cx="16" cy="9" r=".75"/></svg>{{ _('选择外观') }}
+  </a>
+  {% include 'partials/language_picker.html' %}
   <form method="post" action="{{ url_for('auth.logout') }}">{{ csrf_field() }}<button type="submit" class="pick logout">{{ icon('logout') }}{{ _('退出系统') }}</button></form>
 </div>

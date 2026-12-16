@@ -9,10 +9,6 @@
   <p>{{ _('默认语言') }}　{{ languages.get(settings.default_locale, settings.default_locale) }}</p>
   <p>{{ _('时区') }}　{{ settings.timezone }}</p>
 </section>
-<section class="card">
-  <div class="head"><h2>{{ _('家长口令') }}</h2>{% if family_owner %}{{ card_link(url_for('parent.account', _anchor='parent-pin'), '', '管理 PIN') }}{% endif %}</div>
-  <p>{{ _('切换到家长身份时需要验证成员 PIN。') }}</p>
-</section>
 {% if family_owner %}
 <dialog class="preview-dialog preview-editor" id="preview-settings" aria-label="{{ _('家庭设置') }}">
   <div class="head"><h2>{{ _('家庭设置') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>

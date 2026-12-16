@@ -3,10 +3,10 @@
   --ink: #1d2d3e;
   --ink-2: #526376;
   --ink-3: #617183;
-  --bg: #f6f8fa;
+  --bg: var(--theme-bg, #f6f8fa);
   --line: #dce3e9;
-  --green: #07835e;
-  --mint: #e5f8f0;
+  --green: var(--theme-ink, #07835e);
+  --mint: var(--theme-soft, #e5f8f0);
   --shadow: 0 8px 26px #203b4a08, 0 2px 5px #203b4a04;
   --font-body: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-display: var(--font-body);
@@ -39,20 +39,8 @@
   letter-spacing: -1px;
   gap: 8px;
 }
-.auth-brand img { transform: rotate(-7deg); }
+.auth-brand img { border-radius: 10px; }
 .auth-language { position: relative; color: var(--ink-2); }
-.auth-language svg { position: absolute; left: 13px; pointer-events: none; }
-.auth-entry .language-picker { background: white; }
-.auth-entry .language-picker select {
-  appearance: none;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='%23526376' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 11px center no-repeat;
-  border: 1px solid #e1e6eb;
-  border-radius: 99px;
-  padding: 8px 32px 8px 37px;
-  min-height: 38px;
-  font-size: .875rem;
-  font-weight: 500;
-}
 .auth-entry .card {
   padding: 0;
   gap: 0;
@@ -69,13 +57,13 @@
   min-height: 125px;
   aspect-ratio: 3 / 1;
   width: 100%;
-  background: linear-gradient(90deg, #dcfaeb85 38%, transparent 63%),
-              #d9f8eb url("../icons/preview/meadow.png") 78% center / cover no-repeat;
+  background: linear-gradient(90deg, var(--theme-veil, #dcfaeb85) 38%, transparent 63%),
+              var(--theme-hero, #d9f8eb) url("../icons/preview/meadow.png") 78% center / cover no-repeat;
   border-radius: 19px 19px 0 0;
-  color: #143d34;
+  color: var(--theme-deep, #143d34);
 }
 .auth-hero h1 { font-size: clamp(1.55rem, 6.5vw, 1.95rem); letter-spacing: -.025em; }
-.auth-hero p { font-size: .9375rem; color: #396256; }
+.auth-hero p { font-size: .9375rem; color: var(--theme-ink, #396256); }
 .auth-fields { padding: 24px var(--inset) 22px; }
 .auth-form, .auth-field, .auth-providers { display: grid; grid-template-columns: minmax(0, 1fr); }
 .auth-form { gap: 17px; }
@@ -111,14 +99,14 @@
 .auth-control input:last-child { padding-right: 12px; }
 .auth-control input::placeholder { color: #697787; font-size: .925rem; opacity: 1; }
 .auth-control input::-ms-reveal { display: none; }
-.auth-control:hover, .auth-language select:hover { border-color: #92d6bd; }
+.auth-control:hover, .auth-language select:hover { border-color: var(--theme-border, #92d6bd); }
 .auth-control:focus-within {
-  border-color: #0ba779;
-  box-shadow: 0 0 0 3px #0ba7791c;
+  border-color: var(--theme-color, #0ba779);
+  box-shadow: 0 0 0 3px var(--theme-shadow, #0ba7791c);
   color: var(--green);
 }
 .auth-entry :is(button, select, a):focus-visible, .auth-entry .field input:focus {
-  outline: 3px solid #90e3c5;
+  outline: 3px solid var(--theme-border, #90e3c5);
   outline-offset: 2px;
 }
 .auth-control button { border: 0; background: none; cursor: pointer; }
@@ -133,9 +121,9 @@
   height: 100%;
   white-space: nowrap;
   border-radius: 0 8px 8px 0;
-  background: #e6f8f1;
+  background: var(--theme-soft, #e6f8f1);
 }
-.auth-code:enabled:hover { background: #d6f4e7; }
+.auth-code:enabled:hover { background: var(--theme-soft, #d6f4e7); }
 .auth-entry .btn {
   width: 100%;
   min-height: 46px;
@@ -149,11 +137,11 @@
   margin-top: 4px;
   min-height: 48px;
   background: var(--green);
-  box-shadow: 0 3px 7px #1e986623;
+  box-shadow: 0 3px 7px var(--theme-shadow, #1e986623);
 }
-.auth-entry .btn--primary:hover { background: #057653; filter: none; }
+.auth-entry .btn--primary:hover { background: var(--theme-ink, #057653); filter: none; }
 .auth-entry .btn--ghost { background: white; color: var(--ink); box-shadow: none; }
-.auth-entry .btn--ghost:hover { background: #f3faf7; border-color: #a7dac9; filter: none; }
+.auth-entry .btn--ghost:hover { background: var(--theme-wash, #f3faf7); border-color: var(--theme-border, #a7dac9); filter: none; }
 .auth-entry .btn:active { transform: scale(.985); }
 .auth-entry button:disabled { opacity: .56; cursor: default; }
 .auth-divider {

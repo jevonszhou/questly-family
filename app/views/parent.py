@@ -1,4 +1,4 @@
-from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
+from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, url_for, current_app)
 from functools import lru_cache
 from hmac import compare_digest
@@ -19,10 +19,9 @@ from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
                       history_for, list_kids, list_parents, list_quests,
                       annotate_rewards, list_rewards, now, oid, pending_claims, pending_redemptions,
                       quests_for_children, recent_activity, redemptions_for, set_kid_pin, stock_label, stock_mode,
-                      verify_member_pin, add_channel, get_channel, remove_channel, update_channel)
-from ..notify import (CHANNELS, channel_summary, compose, deliver, events_for, fanout,
-                      mark_all_read, notify, notify_many, recent, signal_groups, valid_parent_channel)
-from .helpers import as_int, check_goal_reached, local_now, parent_required, safe_next
+                      verify_member_pin)
+from ..notify import compose, mark_all_read, notify, notify_many, recent
+from .helpers import appearance, as_int, check_goal_reached, local_now, parent_required, safe_next
 from .partial import (form_result, form_unavailable, member_scope,
                       preview_layout, render_navigation_page, vary_navigation)
 from .preview import all_children_selected, dashboard_preview, period_response, records_preview, selected_child
@@ -33,8 +32,8 @@ from .kid import notify_claim_waiting, notify_redemption_waiting
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
 from ..version import RELEASE_NOTES, __version__
-from ..services.pets import (DEFAULT_PET_RULES, active_pet, adjust_pet_hp,
-                             adopt_pet, pet_history, pet_overview,
+from ..services.pets import (PET_POINT_KINDS, active_pet, adjust_pet_hp,
+                             adopt_pet, pet_history, pet_overview, pet_rules_for,
                              update_pet_rules)
 
 bp = Blueprint("parent", __name__, url_prefix="/parent")
@@ -114,9 +113,6 @@ def award():
             flash("找不到这个孩子。", "error")
     else:
         if amount > 0 and not entry.get("replayed"):
-            fanout(db, kid, "points_awarded", f"⭐ 获得 {amount} 积分",
-                   compose(reason, f"来自：{g.user['name']}",
-                           f"当前余额：{kid.get('points', 0)}"))
             check_goal_reached(db, kid["_id"])
         verb = "奖励" if amount > 0 else "扣除"
         flash(f"已为 {kid['name']}{verb} {abs(amount)} 积分。", "success")
@@ -194,9 +190,7 @@ def kid_pet(kid_id):
 @parent_required
 def pet_rules():
     db = get_db()
-    settings = db.family_settings.find_one({"_id": "family"}) or {}
-    rules = dict(DEFAULT_PET_RULES)
-    rules.update(settings.get("pet_rules", {}))
+    rules = pet_rules_for(db)
     if request.method == "POST":
         try:
             maximum = int(request.form.get("max_hp", "100"))
@@ -222,15 +216,15 @@ def pet_rules():
             "enabled": bool(request.form.get("enabled")),
             "max_hp": maximum, "ratio_numerator": numerator,
             "ratio_denominator": denominator,
-            "apply_kinds": [kind for kind in request.form.getlist("apply_kinds")
-                            if kind in {"quest", "parent_award", "parent_deduct"}],
+            "apply_kinds": [kind for kind in PET_POINT_KINDS if kind in request.form.getlist("apply_kinds")],
             "thresholds": thresholds,
         }
         ok, error = update_pet_rules(db, g.user, updated_rules,
                                      request.form.get("reason", ""))
         flash(error or "宠物规则已保存。", "error" if error else "success")
         return redirect(url_for("parent.pet_rules", kid=oid(request.args.get("kid"))))
-    return render_template("parent/pet_rules.html", rules=rules, rules_child=selected_child())
+    return render_template("parent/pet_rules.html", rules=rules, rules_child=selected_child(),
+                           point_kinds=PET_POINT_KINDS)
 
 
 @lru_cache(maxsize=1)
@@ -341,14 +335,9 @@ def decide_redemption_route(redemption_id):
     if not red:
         flash("此申请已处理。", "warn")
     elif approve:
-        fanout(get_db(), red["kid_id"], "purchase_approved",
-               f"{red['reward_emoji']} {red['reward_title']} 已交付",
-               f"{g.user['name']} 已确认交付。兑换花费 {red['cost']} 积分。")
         flash(f"已将「{red['reward_title']}」交付给 {red['kid_name']}。", "success")
     else:
         db = get_db()
-        fanout(db, red["kid_id"], "purchase_rejected",
-               f"{red['reward_title']} 未获批准", f"{red['refund_amount']} 积分已退回。")
         check_goal_reached(db, red["kid_id"])
         flash(f"已拒绝「{red['reward_title']}」，已向{red['kid_name']}退还 {red['refund_amount']} 积分。", "success")
     return form_result(destination, accepted=bool(red))
@@ -376,9 +365,6 @@ def decide_claim_route(claim_id):
         flash("此申请已处理。", "warn")
     elif approve:
         db = get_db()
-        fanout(db, claim["kid_id"], "quest_approved",
-               f"{claim['quest_emoji']} {claim['quest_title']} 已通过",
-               f"获得 {claim['points']} 积分。审批人：{g.user['name']}。")
         check_goal_reached(db, claim["kid_id"])
         flash(f"{claim['kid_name']} 完成「{claim['quest_title']}」，获得 {claim['points']} 积分。", "success")
     else:
@@ -981,7 +967,6 @@ def account():
     return render_template("parent/account.html",
                            me=g.user, managed_parents=managed_parents,
                            avatars=PARENT_AVATARS,
-                           channels=CHANNELS, events=events_for("parent"), summary=channel_summary,
                            account=system_account,
                            **(identity_context() if system_account else {}))
 
@@ -1069,81 +1054,7 @@ def change_password():
     return redirect(url_for("parent.account"))
 
 
-def _channel_events():
-    allowed = events_for("parent")
-    return [event for event in request.form.getlist("events") if event in allowed]
-
-
-def _channel_config(kind, saved=None):
-    config = dict(saved or {})
-    for key, _, _, _, _, _ in CHANNELS[kind]["fields"]:
-        value = request.form.get(f"{kind}__{key}", "").strip()
-        if value:
-            config[key] = value
-    return config
-
-
-def _test_channel(channel):
-    if _rate_limited(get_db(), "test-channel", str(g.user["_id"]), limit=10):
-        flash("测试次数过多，请稍后再试。", "warn")
-        return
-    if not valid_parent_channel(channel.get("type"), channel.get("config", {})):
-        flash("请检查通知渠道设置。", "error")
-        return
-    ok, _ = deliver(channel, "Questly 测试通知", "此渠道已接通。")
-    flash("测试通知已发送。" if ok else "测试通知发送失败，请检查渠道配置。", "success" if ok else "error")
-
-
-@bp.post("/signal/groups")
+@bp.route("/theme", methods=["GET", "POST"])
 @parent_required
-def lookup_signal_groups():
-    if _rate_limited(get_db(), "signal-groups", str(g.user["_id"]), limit=10):
-        return jsonify(groups=[], error="查询次数过多，请稍后再试。"), 429
-    groups, error = signal_groups(request.form.get("api_url", "").strip(), request.form.get("number", "").strip())
-    return jsonify(groups=groups, error=error)
-
-
-@bp.post("/channels/<owner_id>")
-@parent_required
-def add_channel_route(owner_id):
-    if oid(owner_id) != g.user["_id"]:
-        abort(403)
-    kind = request.form.get("type")
-    if kind not in CHANNELS:
-        abort(400)
-    config = _channel_config(kind)
-    if not valid_parent_channel(kind, config):
-        flash("请检查通知渠道设置。", "error")
-    else:
-        channel = add_channel(get_db(), g.user["_id"], kind, config, _channel_events())
-        flash("通知渠道已保存。", "success")
-        _test_channel(channel)
-    return redirect(url_for("parent.account"))
-
-
-@bp.post("/channels/<owner_id>/<channel_id>/<action>")
-@parent_required
-def change_channel(owner_id, channel_id, action):
-    if oid(owner_id) != g.user["_id"]:
-        abort(403)
-    db = get_db()
-    channel = get_channel(db, g.user["_id"], channel_id)
-    if not channel:
-        abort(404)
-    kind = channel.get("type")
-    if action == "delete":
-        remove_channel(db, g.user["_id"], channel_id)
-        flash("通知渠道已移除。", "success")
-    elif action == "test":
-        _test_channel(channel)
-    elif action == "edit" and kind in CHANNELS:
-        config = _channel_config(kind, channel.get("config"))
-        if valid_parent_channel(kind, config):
-            update_channel(db, g.user["_id"], channel_id, config, _channel_events(),
-                           enabled=request.form.get("enabled") == "1")
-            flash("通知渠道已保存。", "success")
-        else:
-            flash("请检查通知渠道设置。", "error")
-    else:
-        abort(404)
-    return redirect(url_for("parent.account"))
+def theme():
+    return appearance()

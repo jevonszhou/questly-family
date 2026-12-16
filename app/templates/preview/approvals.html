@@ -13,7 +13,7 @@
 {% endfor %}
 <section class="card">
   <div class="head"><h2>{{ _('最近处理') }}</h2>
-    {% if preview_child %}{{ card_link(url_for('parent.kid_detail', kid_id=preview_child._id, tab='history', records='applications', show='all' if all_children else none), 'parent.kid_detail') }}{% endif %}
+    {% if preview_child %}{{ card_link(url_for('parent.kid_detail', kid_id=preview_child._id, tab='history', records='applications', show='all'), 'parent.kid_detail') }}{% endif %}
   </div>
   {% for item, is_reward in recent_reviews %}
     {{ approval_row(item, is_reward) }}

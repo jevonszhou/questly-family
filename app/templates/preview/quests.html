@@ -65,10 +65,8 @@
 <section class="card">
   <div class="head"><h2>{{ _('本期任务') }}</h2><button class="primary small" type="button" data-preview-dialog="preview-quest-new">{{ icon('plus', 17) }}{{ _('新建任务') }}</button></div>
   {% for targets in assigned_tasks %}{{ current_task(targets, loop.index0) }}{% endfor %}
-  {% if shared_tasks %}
-    <h3 class="shared-heading">{{ _('所有孩子适用') }}</h3>
-    {% for targets in shared_tasks %}{{ current_task(targets, loop.index0, true) }}{% endfor %}
-  {% elif not assigned_tasks %}{{ empty('暂无任务') }}{% endif %}
+  {% for targets in shared_tasks %}{{ current_task(targets, loop.index0, true) }}{% endfor %}
+  {% if not assigned_tasks and not shared_tasks %}{{ empty('暂无任务') }}{% endif %}
 </section>
 <section class="card">
   <div class="head"><h2>{{ _('全部任务') }}</h2></div>

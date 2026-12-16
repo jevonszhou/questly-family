@@ -5,16 +5,15 @@ from flask import (Blueprint, flash, g, redirect, render_template, request,
 
 from ..db import get_db
 from ..i18n import translate
-from ..models import (THEMES, annotate_rewards, claim_quest, get_quest,
+from ..models import (annotate_rewards, claim_quest, get_quest,
                       period_key, toggle_subtask,
                       get_reward, goal_for, history_for, list_rewards,
-                      quests_for_kid, redeem, redemptions_for, set_kid_goal,
-                      set_kid_theme, theme_for)
+                      quests_for_kid, redeem, redemptions_for, set_kid_goal)
 from ..models import get_user, list_parents
-from ..notify import compose, fanout, mark_all_read, notify_many, recent
+from ..notify import compose, mark_all_read, notify_many, recent
 from ..services.pets import active_pet, customize_pet, pet_history, pet_overview
 from ..services.points import EARNED_KINDS
-from .helpers import kid_required, local_now, safe_next
+from .helpers import appearance, kid_required, local_now, safe_next
 from .partial import form_result, form_unavailable, preview_layout, render_navigation_page, vary_navigation
 from .preview import dashboard_preview, period_response, records_preview
 
@@ -192,18 +191,13 @@ def set_goal(reward_id):
 @bp.get("/theme")
 @kid_required
 def theme():
-    return render_template("kid/theme.html", kid=g.user, themes=THEMES,
-                           current=theme_for(g.user)["key"])
+    return appearance()
 
 
 @bp.post("/theme")
 @kid_required
 def choose_theme():
-    if set_kid_theme(get_db(), g.user["_id"], request.form.get("theme", "")):
-        session["celebrate"] = "Nice pick! Your colours are updated."
-    else:
-        flash("请选择有效的主题。", "error")
-    return redirect(url_for("kid.theme"))
+    return appearance()
 
 
 @bp.post("/quests/<quest_id>/step/<subtask_id>")

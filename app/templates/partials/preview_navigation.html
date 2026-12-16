@@ -10,22 +10,24 @@
 <button type="button" class="shade" data-preview-menu aria-label="{{ _('关闭') }}"></button>
 <aside id="preview-sidebar">
   <a class="brand" href="{{ preview_nav[0].url }}"{% if pilot_scope %} data-partial-link="{{ preview_nav[0].endpoint }}"{% endif %}>
-    <img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" alt="" width="41" height="41">Questly
+    <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="41" height="41">Questly
   </a>
   <nav class="preview-nav" aria-label="{{ _('家庭导航') }}">
     {% for item in preview_nav if item.key != 'family' %}
       {% if item.key == 'data' %}<hr>{% endif %}
       {{ item_link(item) }}
     {% endfor %}
+    {% if not preview_is_child %}
     <div class="foot">
       {% set family_link = preview_nav | selectattr('key', 'equalto', 'family') | first %}
       <a class="family{% if preview_selected == 'family' %} chosen is-active{% endif %}"
-         href="{{ family_link.url if family_link else url_for('kid.home') }}"
+         href="{{ family_link.url }}"
          {% if family_link %}data-preview-key="family"{% if pilot_scope %} data-partial-link="{{ family_link.endpoint }}"{% endif %}{% endif %}
          {% if preview_selected == 'family' %}aria-current="page"{% endif %}>
         <span class="house" aria-hidden="true">🏡</span><span>{{ family_name }}</span>{{ icon('down', 16) }}
       </a>
     </div>
+    {% endif %}
   </nav>
 </aside>
 <nav class="bottom preview-bottom" aria-label="{{ _('家庭导航') }}">

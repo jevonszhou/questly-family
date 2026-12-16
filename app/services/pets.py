@@ -7,12 +7,16 @@ from bson.errors import InvalidId
 from pymongo import ReturnDocument
 
 
+PET_POINT_KINDS = {
+    "quest": "任务奖励", "parent_award": "家长奖励",
+    "parent_deduct": "家长扣分", "redeem": "兑换奖励",
+}
 DEFAULT_PET_RULES = {
     "enabled": True,
     "max_hp": 100,
     "ratio_numerator": 1,
     "ratio_denominator": 1,
-    "apply_kinds": ["quest", "parent_award", "parent_deduct"],
+    "apply_kinds": list(PET_POINT_KINDS), "kinds_version": 2,
     "thresholds": [
         {"min": 80, "max": 100, "status": "healthy", "label_zh": "健康"},
         {"min": 50, "max": 79, "status": "good", "label_zh": "良好"},
@@ -34,30 +38,58 @@ def _status(hp, thresholds):
     return "需要恢复" if hp <= 0 else "健康"
 
 
-def _rules(db, session=None):
-    settings = db.family_settings.find_one({"_id": "family"}, session=session) or {}
-    rules = dict(DEFAULT_PET_RULES)
-    rules.update(settings.get("pet_rules") or {})
+def pet_rules_for(db, session=None):
+    settings = db.family_settings.find_one({"_id": "family"}, {"pet_rules": 1}, session=session) or {}
+    saved = settings.get("pet_rules") or {}
+    rules = {**DEFAULT_PET_RULES, **saved}
+    # Upgrade only the former default selection. An explicit opt-out must survive later reads.
+    if "kinds_version" not in saved and set(rules["apply_kinds"]) == {"quest", "parent_award", "parent_deduct"}:
+        rules["apply_kinds"] = list(PET_POINT_KINDS)
     return rules
+
+
+def _scaled_hp(delta, rules):
+    """Truncate toward zero once per transaction, including for negative values."""
+    product = delta * int(rules["ratio_numerator"])
+    return (abs(product) // max(1, int(rules["ratio_denominator"]))) * (1 if product >= 0 else -1)
+
+
+def redemption_hp_cost(cost, pet, rules):
+    if not pet or not rules["enabled"] or "redeem" not in rules["apply_kinds"]:
+        return 0
+    return min(max(0, int(pet["hp"])), int(rules["max_hp"]), _scaled_hp(cost, rules))
 
 
 def apply_points_effect(db, kid, transaction, session):
     """Apply configured HP changes in the points transaction."""
-    rules = _rules(db, session)
+    rules = pet_rules_for(db, session)
     delta = int(transaction["delta"])
     kind = transaction.get("kind")
-    pet = db.pets.find_one({"kid_id": kid["_id"], "is_active": True}, session=session)
-    if kind == "opening_balance" or not pet or not rules.get("enabled") or kind not in rules.get("apply_kinds", []):
-        transaction["pet_effect"] = {"applied": False, "requested_hp_delta": 0,
-                                     "applied_hp_delta": 0}
+    transaction["pet_effect"] = {"applied": False, "requested_hp_delta": 0, "applied_hp_delta": 0}
+    if kind == "refund":
+        # Reverse only the loss recorded for this order, even after a rule or pet change.
+        if not transaction.get("reversal_of") or not transaction.get("source_id") or delta <= 0:
+            return transaction
+        debit = db.pet_events.find_one({
+            "transaction_id": transaction["reversal_of"], "kid_id": kid["_id"],
+            "source_type": "redemption", "source_id": transaction["source_id"],
+            "points_delta": -delta, "applied_hp_delta": {"$lt": 0},
+        }, session=session)
+        if not debit:
+            return transaction
+        pet = db.pets.find_one({"_id": debit["pet_id"], "kid_id": kid["_id"]}, session=session)
+        requested = -debit["applied_hp_delta"]
+    else:
+        if kind not in PET_POINT_KINDS or not rules["enabled"] or kind not in rules["apply_kinds"]:
+            return transaction
+        pet = active_pet(db, kid["_id"], session=session)
+        requested = _scaled_hp(delta, rules)
+    if not pet:
         return transaction
 
-    denominator = max(1, int(rules.get("ratio_denominator", 1)))
-    numerator = int(rules.get("ratio_numerator", 1))
-    # Integer conversion truncates toward zero, including for negative values.
-    product = delta * numerator
-    requested = (abs(product) // denominator) * (1 if product >= 0 else -1)
     maximum = max(1, int(rules.get("max_hp", pet.get("max_hp", 100))))
+    if not pet.get("is_active"):
+        maximum = max(1, int(pet.get("max_hp", maximum)))
     before = max(0, min(maximum, int(pet.get("hp", maximum))))
     after = min(maximum, max(0, before + requested))
     applied = after - before
@@ -77,7 +109,7 @@ def apply_points_effect(db, kid, transaction, session):
         session=session,
     )
     if changed.matched_count != 1:
-        raise RuntimeError("Active pet disappeared while applying its HP change.")
+        raise RuntimeError("Pet disappeared while applying its HP change.")
     transaction["pet_effect"] = {
         "applied": True, "requested_hp_delta": requested,
         "applied_hp_delta": applied, "hp_before": before, "hp_after": after,
@@ -100,7 +132,7 @@ def apply_points_effect(db, kid, transaction, session):
 def pet_overview(db, kid_id):
     """Use the same effective rules for the status and the history description."""
     pet = active_pet(db, kid_id)
-    rules = _rules(db) if pet else DEFAULT_PET_RULES
+    rules = pet_rules_for(db) if pet else DEFAULT_PET_RULES
     if pet:
         pet["status"] = status_for(pet.get("hp", 0), rules)
     return pet, rules
@@ -161,7 +193,7 @@ def adopt_pet(db, kid, name, species, actor):
         return None, "请选择有效的宠物种类。"
     if not str(name or "").strip():
         return None, "请填写宠物名字。"
-    rules = _rules(db)
+    rules = pet_rules_for(db)
     maximum = max(1, int(rules.get("max_hp", 100)))
     stamp = _now()
     actor = actor or {}
@@ -216,7 +248,7 @@ def adjust_pet_hp(db, kid, delta, reason, actor):
     delta = int(delta)
     if not delta or not str(reason or "").strip():
         return None, "请输入非零生命值变化和原因。"
-    rules = _rules(db)
+    rules = pet_rules_for(db)
     pet = active_pet(db, kid["_id"])
     if not pet:
         return None, "这个孩子还没有启用的宠物。"
@@ -273,6 +305,7 @@ def update_pet_rules(db, actor, rules, reason):
         if low != previous + 1 or high < low:
             return False, "健康阈值不能重叠或留空。"
         previous = high
+    rules = dict(rules, kinds_version=DEFAULT_PET_RULES["kinds_version"])
     before_settings = db.family_settings.find_one({"_id": "family"}) or {}
     before = before_settings.get("pet_rules", DEFAULT_PET_RULES)
     stamp = _now()

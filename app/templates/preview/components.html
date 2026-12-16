@@ -125,9 +125,9 @@
   {% endif %}
 {%- endmacro %}
 
-{% macro reward_checkout(r, scope='', home=false) -%}
+{% macro reward_checkout(r, scope='', home=false, shop=false, is_goal=false) -%}
   {% set unavailable = '请先添加孩子' if not preview_child else '已下架' if not r.active else '已兑完' if r.sold_out else '' %}
-  <dialog class="preview-dialog reward-checkout" id="preview-redeem-{{ r._id }}" aria-label="{{ _('奖励兑换') }}">
+  <dialog class="preview-dialog reward-checkout" id="preview-{{ 'buy' if shop else 'redeem' }}-{{ r._id }}" aria-label="{{ _('奖励兑换') }}">
     <div class="head"><h2>{{ _('奖励兑换') }}</h2><button type="button" class="bare" data-preview-close aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></div>
     <div class="row">
       <span class="pic">{{ r.emoji }}</span>
@@ -140,8 +140,15 @@
     {% endif %}
     {% if unavailable %}<p role="status">{{ _(unavailable) }}</p>
     {% elif preview_child.points < r.cost %}<p role="status">{{ _('还差 {0} 分').format(r.cost - preview_child.points) }}</p>
+      {% if shop and preview_is_child %}
+        <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else r._id) }}">
+          {{ csrf_field() }}<input type="hidden" name="next" value="{{ url_for('kid.shop') }}">
+          <button class="outline small" type="submit">{{ _('取消存积分目标') if is_goal else _('设为存积分目标') }}</button>
+        </form>
+      {% endif %}
     {% else %}
       <p class="green">{{ _('兑换后预计剩余 {0} 积分').format(preview_child.points - r.cost) }}</p>
+      {% if r.hp_cost %}<p>{{ _('预计扣除 {0} HP。').format(r.hp_cost) }}</p>{% endif %}
       <p>{{ _('申请后扣除积分，家长拒绝时退回。') if preview_is_child else _('确认后扣除积分，奖励待交付。拒绝交付时退回积分。') }}</p>
       {% set action = url_for('kid.buy', reward_id=r._id) if preview_is_child else url_for('parent.redeem_reward', kid_id=preview_child._id, reward_id=r._id) %}
       <form method="post" action="{{ action }}"{% if partial_forms %} data-partial-form{% endif %}>
@@ -271,8 +278,9 @@
       {% set state = {'healthy':'活力满满','good':'精神不错','care':'需要照顾','weak':'身体抱恙','recover':'需要恢复'} %}
       <div class="head"><h2>{{ pet.name }} · {{ _(state.get(pet.status, '活力满满')) }}</h2></div>
       <p>{{ _('生命值 {0} / {1}。').format(pet.hp, pet.max_hp) }}
-        {% if rules.enabled and rules.apply_kinds %}
-          {{ _('参与联动的积分每变化 {0} 分，生命值相应增减 {1} 点。兑换奖励不会扣除宠物生命值。').format(rules.ratio_denominator, rules.ratio_numerator) }}
+        {% if rules.enabled and rules.apply_kinds and rules.ratio_numerator %}
+          {{ _('参与联动的积分每变化 {0} 分，生命值相应增减 {1} 点。').format(rules.ratio_denominator, rules.ratio_numerator) }}
+          {{ _('兑换奖励会扣除生命值，退款时返还实际扣除的生命值。') if 'redeem' in rules.apply_kinds else _('兑换奖励不会扣除宠物生命值。') }}
         {% else %}
           {{ _('当前积分变动不会影响宠物生命值。') }}
         {% endif %}

@@ -27,7 +27,7 @@ class LanguageTests(unittest.TestCase):
         login = client.get("/login").get_data(as_text=True)
         register = client.get("/register").get_data(as_text=True)
         for page in (login, register):
-            self.assertIn("icons/preview/icon.svg", page)
+            self.assertIn("icons/icon.svg", page)
             self.assertIn("css/auth.css", page)
             self.assertIn("js/auth.js", page)
             self.assertIn("data-language-select", page)

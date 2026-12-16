@@ -5,7 +5,7 @@
 {% set endpoint = 'kid.stuff' if preview_is_child else 'parent.kid_detail' %}
 {% set member = {} if preview_is_child else {'kid_id': kid._id} %}
 {% set wallet_url = url_for(endpoint, **member) %}
-{% if all_children %}{% set member = dict(member, show='all') %}{% endif %}
+{% if history_view and not preview_is_child %}{% set member = dict(member, show='all' if all_children else 'child') %}{% endif %}
 {% macro history_link(mode, text) -%}
   <a class="preview-link {{ 'ok' if history_mode == mode else 'outline small' }}"
      href="{{ url_for(endpoint, tab='history', records=mode, **member) }}"{% if history_mode == mode %} aria-current="page"{% endif %}{% if pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(text) }}</a>
@@ -35,7 +35,7 @@
     </div>
     <form class="history-filter" method="get" action="{{ wallet_url }}" data-preview-get>
       <input type="hidden" name="tab" value="history">
-      {% if all_children %}<input type="hidden" name="show" value="all">{% endif %}
+      {% if not preview_is_child %}<input type="hidden" name="show" value="{{ member.show }}">{% endif %}
       <input type="hidden" name="records" value="{{ history_mode }}">
       {% if history_reference %}<input type="hidden" name="ref" value="{{ history_reference }}">{% endif %}
       <div class="history-search">
@@ -43,7 +43,7 @@
         <button type="submit" class="outline small">{{ _('搜索') }}</button>
       </div>
       <select id="history-filter" name="filter" aria-label="{{ _('筛选记录') }}" data-preview-submit>
-        <option value="">{{ _('全部') }}</option>
+        <option value="">{{ _('所有') }}</option>
         {% for code, text in history_options.items() %}
           <option value="{{ code }}"{% if history_params.filter == code %} selected{% endif %}>{{ _(text) }}</option>
         {% endfor %}

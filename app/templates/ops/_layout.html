@@ -2,7 +2,7 @@
 {% from 'partials/preview_icons.html' import header_clock, icon, mobile_icon %}
 {% block title %}{{ heading }} · Questly 运营后台{% endblock %}
 {% block body_class %}ops-shell{% if not menu %} ops-login{% endif %}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ops.css', v='2') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ops.css', v='3') }}">{% endblock %}
 {% set role_label = {'admin':'管理员','billing':'财务','support':'客服'}.get(role) %}
 {% macro menu_link(item, mobile=false) %}
   <a href="{{ item.url }}" class="preview-link{% if section == item.key %} chosen is-active{% endif %}"
@@ -15,7 +15,7 @@
 {% if menu %}
 <button type="button" class="shade" data-preview-menu aria-label="关闭菜单"></button>
 <aside id="ops-sidebar">
-  <a class="brand" href="{{ url_for('ops.home') }}"><img src="{{ url_for('static', filename='icons/preview/icon.svg') }}" width="41" height="41" alt="">Questly</a>
+  <a class="brand" href="{{ url_for('ops.home') }}"><img src="{{ url_for('static', filename='icons/icon.svg') }}" width="41" height="41" alt="">Questly</a>
   <nav class="preview-nav" aria-label="运营后台">
     {% for item in menu %}
       {% if item.key == 'audit' %}<hr>{% endif %}

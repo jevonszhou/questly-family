@@ -12,9 +12,9 @@
   <div class="plot" aria-label="{{ _('每日获得的积分') }}">
     {% for label in chart.labels %}<div class="line" style="bottom:{{ loop.index0 * 25 }}%"><span>{{ label }}</span></div>{% endfor %}
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <defs><linearGradient id="preview-area" x2="0" y2="1"><stop stop-color="#33cea0" stop-opacity=".32"/><stop offset="1" stop-color="#33cea0" stop-opacity=".02"/></linearGradient></defs>
+      <defs><linearGradient id="preview-area" x2="0" y2="1"><stop stop-color="var(--theme-color, #33cea0)" stop-opacity=".32"/><stop offset="1" stop-color="var(--theme-color, #33cea0)" stop-opacity=".02"/></linearGradient></defs>
       <path fill="url(#preview-area)" d="{{ chart.path }} V100 H0 Z"/>
-      <path fill="none" stroke="#18b988" stroke-width="3" vector-effect="non-scaling-stroke" d="{{ chart.path }}"/>
+      <path fill="none" stroke="var(--theme-color, #18b988)" stroke-width="3" vector-effect="non-scaling-stroke" d="{{ chart.path }}"/>
     </svg>
     {% for point in chart.points %}
       <button class="dot" type="button" aria-label="{{ point.day }} {{ _('获得积分') }} {{ point.credit }} {{ _('消耗积分') }} {{ point.debit }}" style="left:{{ point.x }}%;top:{{ point.y }}%"><span>{{ point.day|datetime }}　+{{ point.credit }}　−{{ point.debit }}</span></button>

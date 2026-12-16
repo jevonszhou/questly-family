@@ -85,16 +85,17 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost
                 upsert=True, session=session,
             )
 
+        order_id = ObjectId()
         updated, transaction = apply_points_in_session(
             db, session, kid_id, -cost, f"兑换奖励：{current_reward['title']}",
             actor, "redeem",
             idempotency_key=f"redeem:{key}", source_type="redemption",
-            source_id=None, stamp=stamp)
+            source_id=order_id, stamp=stamp)
         if not updated:
             # Raising aborts stock reservations as well as any partial writes.
             raise _RejectedRedemption("积分不足，暂时还不能兑换。")
         doc = {
-            "kid_id": kid_id, "kid_name": kid.get("name", "孩子"),
+            "_id": order_id, "kid_id": kid_id, "kid_name": kid.get("name", "孩子"),
             "requested_by_id": actor["_id"], "requested_by": actor.get("name"),
             "kid_avatar": kid.get("avatar"), "reward_id": reward_id,
             "reward_title": current_reward["title"],
@@ -106,10 +107,7 @@ def redeem(db, kid, reward, local_now=None, idempotency_key=None, *, quoted_cost
             "created_at": stamp, "decided_at": None, "decided_by": None,
             "decided_by_id": None,
         }
-        doc["_id"] = db.redemptions.insert_one(doc, session=session).inserted_id
-        transaction["source_id"] = doc["_id"]
-        db.transactions.update_one({"_id": transaction["_id"]},
-                                   {"$set": {"source_id": doc["_id"]}}, session=session)
+        db.redemptions.insert_one(doc, session=session)
         return doc, None
 
     try:

@@ -1,23 +1,36 @@
-<section class="card card--form" id="family-membership">
-  <h2 class="card__title">{{ _('家庭会员') }}</h2>
-  {% if end %}<p>当前家庭会员有效至 {{ end|datetime }}。</p>{% endif %}
-  {% if can_analyze %}<p><a href="{{ url_for('billing.analysis') }}">{{ _('查看家庭数据分析') }}</a></p>{% endif %}
-  {% for price in prices %}
-  <h3>{{ price.name }}</h3>
-  <p>{{ price.days }} 天 · {{ amount(price.amount) }} · 家庭家长共享</p>
-  <p class="card__note">支持申请整单退款，退款进度可在订单页查询。</p>
-  <form method="post" action="{{ url_for('billing.order_create') }}">
-    {{ csrf_field() }}{{ idempotency_field() }}
-    <input type="hidden" name="price_id" value="{{ price._id }}">
-    <button class="btn btn--primary">{{ _('微信支付续费') if end else _('微信支付购买') }}</button>
-  </form>
-  {% else %}
-    <p>{{ _('鸿蒙端暂未开放会员购买。已生效的家庭会员权益不受影响。') if harmony_client else _('当前没有可购买的会员方案。') }}</p>
-  {% endfor %}
-  <h3>{{ _('我的订单') }}</h3>
+<section class="card membership-panel" id="family-membership">
+  <div class="profile-summary">
+    <img src="{{ url_for('static', filename='icons/icon.svg') }}" width="48" height="48" alt="">
+    <div><h2>Questly Pro</h2>
+      <p>{{ _('家庭会员') }}{% if end %} · {{ _('有效至') }} {{ end|datetime }}{% endif %}</p>
+    </div>
+  </div>
+  <div class="plan-options">
+    {% for price in prices %}
+    <article>
+      <h3>{{ price.name }}</h3>
+      <strong>{{ amount(price.amount) }}</strong>
+      <p>{{ _('{0} 天 · 家庭家长共享').format(price.days) }}</p>
+      <form method="post" action="{{ url_for('billing.order_create') }}">
+        {{ csrf_field() }}{{ idempotency_field() }}
+        <input type="hidden" name="price_id" value="{{ price._id }}">
+        <button class="btn btn--primary">{{ _('微信支付续费') if end else _('微信支付购买') }}</button>
+      </form>
+    </article>
+    {% else %}
+      <p>{{ _('鸿蒙端暂未开放会员购买。已生效的家庭会员权益不受影响。') if harmony_client else _('当前没有可购买的会员方案。') }}</p>
+    {% endfor %}
+  </div>
+  {% if prices %}<p>{{ _('支持申请整单退款，退款进度可在订单页查询。') }}</p>{% endif %}
+</section>
+<section class="card membership-panel">
+  <div class="head"><h2>{{ _('我的订单') }}</h2></div>
   {% for order in orders %}
-  <p><a href="{{ url_for('billing.order_detail', order_id=order._id) }}">{{ order.name }} · {{ amount(order.amount) }} ·
-    {{ '已退款' if order.refunded_at else '取消确认中' if order.status == 'pending' and order.cancel_requested_at else {'pending':'待支付', 'paid':'已支付', 'closed':'已关闭'}[order.status] }}
-    · {{ order.created_at|datetime }}</a></p>
-  {% else %}<p>{{ _('暂无订单。') }}</p>{% endfor %}
+    {% set state = '已退款' if order.refunded_at else '取消确认中' if order.status == 'pending' and order.cancel_requested_at else {'pending':'待支付', 'paid':'已支付', 'closed':'已关闭'}[order.status] %}
+    <a class="order-row" href="{{ url_for('billing.order_detail', order_id=order._id) }}">
+      <span><b>{{ order.name }}</b><small>{{ order.created_at|datetime }}</small></span>
+      <strong>{{ amount(order.amount) }}</strong><span class="order-state">{{ _(state) }}</span>
+      <span aria-hidden="true">›</span>
+    </a>
+  {% else %}<p class="order-empty">{{ _('暂无订单。') }}</p>{% endfor %}
 </section>
