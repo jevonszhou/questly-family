@@ -7,7 +7,7 @@
 {% macro menu_link(item, mobile=false) %}
   <a href="{{ item.url }}" class="preview-link{% if section == item.key %} chosen is-active{% endif %}"
      {% if section == item.key %}aria-current="page"{% endif %}>
-    {{ mobile_icon(item.icon, harmony_client) if mobile else icon(item.icon, 21) }}
+    {{ mobile_icon(item.icon) if mobile else icon(item.icon, 21) }}
     {{ {'overview':'概览','accounts':'账号','families':'家庭','membership':'会员','invitations':'邀请','refunds':'退款'}[item.key] if mobile else item.text }}
   </a>
 {% endmacro %}
@@ -27,7 +27,7 @@
 <nav class="bottom preview-bottom" aria-label="快捷导航">
   {% for item in menu[:4] %}{{ menu_link(item, true) }}{% endfor %}
   <button type="button" data-preview-menu aria-controls="ops-sidebar" aria-expanded="false"
-          {% if section not in menu[:4]|map(attribute='key')|list %}class="is-active"{% endif %}>{{ mobile_icon('menu', harmony_client) }} 更多</button>
+          {% if section not in menu[:4]|map(attribute='key')|list %}class="is-active"{% endif %}>{{ mobile_icon('menu') }} 更多</button>
 </nav>
 {% endif %}
 {% endblock %}

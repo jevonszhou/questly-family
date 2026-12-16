@@ -64,13 +64,19 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "首页奖励改为横向轮播。手机上可左右滑动，电脑上可拖动或悬停后点击箭头切换。轻点奖励即可打开兑换窗口。":
+        "Rewards on the home page now slide horizontally. Swipe on a phone, or drag or hover and click the arrows on a computer. Tap a reward to open the redemption dialog.",
+    "手机网页和鸿蒙应用统一了底栏图标和配色。选中项使用实心图标，其他项使用线框图标。":
+        "The bottom bar uses the same icons and colors on the mobile web and in the HarmonyOS app. The selected tab has a solid icon and other tabs have outlines.",
+    "鸿蒙客户端 1.0.21 下拉刷新时，底部导航栏保持固定。可在「关于应用」查看系统版本和客户端版本。":
+        "In HarmonyOS app 1.0.21, the bottom navigation bar stays in place when you pull to refresh. About shows both the system and app versions.",
     "切回前台时，页面会结束中断的切换动画。网页加载提示改为居中显示。":
         "Returning to the app clears interrupted page transitions. Loading feedback now appears in the center of the screen.",
     "鸿蒙客户端 1.0.20 支持在页面顶部下拉刷新，并在网页进程异常退出后尝试恢复。关于应用分别显示网页和客户端版本。":
         "HarmonyOS 1.0.20 supports pull to refresh and tries to recover if the web renderer exits. About now shows web and app versions separately.",
     "孩子的历史记录将分类和筛选放在左侧，搜索放在右侧。":
         "In child history, record types and filters are on the left and search is on the right.",
-    "网页版本": "Web version",
+    "系统版本": "System version",
     "鸿蒙客户端版本": "HarmonyOS app version",
     "未上报": "Not reported",
     "家长打开任务管理、审核申请和历史记录时，默认查看所有孩子，也可以单独筛选一个孩子。":
@@ -545,7 +551,7 @@ ENGLISH = {
     "QQ群": "QQ group", "Telegram 群组": "Telegram group", "加入群组": "Join the group",
     "上一组奖励": "Previous rewards", "下一组奖励": "Next rewards",
     "当前可用": "Available", "还差 {0} 分": "{0} points short", "申请兑换": "Request redemption",
-    "返回": "Back", "暂停奖励轮换": "Pause reward rotation", "当前图标": "Current icon",
+    "返回": "Back", "当前图标": "Current icon",
     "联系邮箱": "Contact email", "未配置": "Not configured", "隐私政策": "Privacy policy",
     "设置页新增应用信息、更新日志和隐私政策入口。": "Settings now includes app information, a changelog, and the privacy policy.",
     "账号页集中管理用户名、联系方式和第三方登录方式。": "Manage your username, contact details, and linked sign-ins on the account page.",

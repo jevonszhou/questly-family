@@ -1103,7 +1103,12 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css", html)
+            self.assertIn("family-layout.css?v=45", html)
+            self.assertIn("family-preview.js?v=15", html)
+            dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
+            self.assertEqual(dock.count('class="dock-outline"'), 5)
+            self.assertEqual(dock.count('class="dock-solid"'), 5)
+            self.assertEqual(dock.count('aria-current="page"'), 1)
             self.assertIn('class="hero"', html)
             self.assertIn("icons/icon.svg", html)
             self.assertIn('data-preview-key="wallet"', html)
@@ -1201,6 +1206,8 @@ class MultiFamilyTests(unittest.TestCase):
         home = page("/parent/")
         self.assertIn('data-reward-step="-1"', home)
         self.assertIn('data-reward-step="1"', home)
+        self.assertNotIn("rotation-toggle", home)
+        self.assertIn('class="reward-viewport"', home)
         self.assertIn("rotating-rewards", home)
         rotation = home.split('class="rewards rotating-rewards"')[1].split("</section>")[0]
         self.assertEqual(rotation.count("<div hidden>"), 2)
@@ -1268,6 +1275,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertNotIn("㊥", page)
             self.assertNotIn("Ⓐ", page)
         self.assertIn(RELEASE_NOTES[0][2][0], settings)
+        self.assertIn(f"系统版本 <strong>{__version__}</strong>", settings)
         self.assertEqual(__version__, RELEASE_NOTES[0][0])
         self.web.set_cookie("questly_locale", "en", domain="questly.test")
         english = html("/parent/settings")
@@ -1278,14 +1286,16 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(article.count("<li>"), len(notes))
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
+        self.assertIn("Rewards on the home page", by_version["1.23.2"])
         self.assertIn("Returning to the app", by_version["1.23.1"])
         self.assertIn("Parents now see all children", by_version["1.23.0"])
         self.assertNotIn("HarmonyOS app version <strong>", english)
-        for agent, reported in [("QuestlyHarmony/1.0.20 QuestlyHuaweiEmbed", "1.0.20"),
+        for agent, reported in [("QuestlyHarmony/1.0.21 QuestlyHuaweiEmbed", "1.0.21"),
+                                ("QuestlyHarmony/1.0.20 QuestlyHuaweiEmbed", "1.0.20"),
                                 ("QuestlyHarmony QuestlyHuaweiEmbed", "Not reported"),
                                 ("QuestlyHarmony/invalid", "Not reported")]:
             native = self.web.get("/parent/settings", base_url=HOST, headers={"User-Agent": agent}).get_data(as_text=True)
-            self.assertIn(f"Web version <strong>{__version__}</strong>", native)
+            self.assertIn(f"System version <strong>{__version__}</strong>", native)
             self.assertIn(f"HarmonyOS app version <strong>{reported}</strong>", native)
         self.assertIn("Copy invitation codes", by_version["1.22.0"])
 

@@ -172,16 +172,18 @@
       {% if rotating %}
         <button type="button" class="reward-step" data-reward-step="-1" aria-label="{{ _('上一组奖励') }}">{{ icon('next', 18) }}</button>
       {% endif %}
-      <div class="rewards{% if rotating %} rotating-rewards{% endif %}">
-        {% for reward in rewards %}
-          <div{% if loop.index > 3 %} hidden{% endif %}>
-            <button class="prize" type="button" data-preview-dialog="preview-redeem-{{ reward._id }}" aria-haspopup="dialog"
-                    aria-label="{{ _('申请兑换') if preview_is_child else _('兑换') }} · {{ reward.title }} · {{ reward.cost }} {{ _('积分') }}">
-              {{ art(reward.emoji, ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5]) }}
-              <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
-            </button>
-          </div>
-        {% endfor %}
+      <div class="reward-viewport">
+        <div class="rewards{% if rotating %} rotating-rewards{% endif %}">
+          {% for reward in rewards %}
+            <div{% if loop.index > 3 %} hidden{% endif %}>
+              <button class="prize" type="button" data-preview-dialog="preview-redeem-{{ reward._id }}" aria-haspopup="dialog"
+                      aria-label="{{ _('申请兑换') if preview_is_child else _('兑换') }} · {{ reward.title }} · {{ reward.cost }} {{ _('积分') }}">
+                {{ art(reward.emoji, ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5]) }}
+                <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
+              </button>
+            </div>
+          {% endfor %}
+        </div>
       </div>
       {% if rotating %}
         <button type="button" class="reward-step" data-reward-step="1" aria-label="{{ _('下一组奖励') }}">{{ icon('next', 18) }}</button>

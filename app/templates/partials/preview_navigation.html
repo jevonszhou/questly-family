@@ -3,7 +3,7 @@
   <a href="{{ item.url }}" class="preview-link{% if preview_selected == item.key %} {{ 'green' if mobile else 'chosen' }} is-active{% endif %}"
      data-preview-key="{{ item.key }}"{% if preview_selected == item.key %} aria-current="page"{% endif %}
      {% if item.partial and pilot_scope %}data-partial-link="{{ item.endpoint }}"{% endif %}>
-    {{ mobile_icon(item.key, harmony_client) if mobile else icon(item.key, 21) }} {{ _(item.text) }}
+    {{ mobile_icon(item.key) if mobile else icon(item.key, 21) }} {{ _(item.text) }}
     {% if not mobile and item.key == 'pending' %}<b class="badge" data-navigation-approvals {% if not approvals_waiting %}hidden{% endif %}>{{ approvals_waiting }}</b>{% endif %}
   </a>
 {%- endmacro %}
@@ -32,5 +32,5 @@
 </aside>
 <nav class="bottom preview-bottom" aria-label="{{ _('家庭导航') }}">
   {% for item in preview_mobile %}{{ item_link(item, true) }}{% endfor %}
-  <button type="button" data-preview-menu aria-controls="preview-sidebar" aria-expanded="false">{{ mobile_icon('menu', harmony_client) }} {{ _('更多') }}</button>
+  <button type="button" data-preview-menu aria-controls="preview-sidebar" aria-expanded="false">{{ mobile_icon('menu') }} {{ _('更多') }}</button>
 </nav>

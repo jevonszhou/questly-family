@@ -568,27 +568,26 @@ body.preview-ui .blobs { display: none; }
     line-height: 1.2;
     text-align: center;
   }
-  .preview-ui .preview-bottom > :is(.is-active, button[aria-expanded="true"]) {
-    color: var(--theme-ink, #08734f);
+  /* Only the selected item uses the filled glyph. Keep the label and hit area fixed. */
+  .preview-ui .preview-bottom > :is(.preview-link, button) {
+    color: #566575;
+    background: transparent;
   }
+  body.preview-ui:not(.open) .preview-bottom > .is-active,
+  .preview-ui .preview-bottom > button[aria-expanded="true"],
+  .preview-ui .preview-bottom:not(:has(> a.is-active)) > button {
+    color: var(--theme-ink, #08734f);
+    background: var(--theme-wash, #f1faf6);
+    --dock-outline: none;
+    --dock-solid: inline;
+    --dock-scale: 1.2;
+  }
+  .preview-bottom .dock-icon { transform: scale(var(--dock-scale, 1)); }
+  .preview-bottom .dock-outline { display: var(--dock-outline, inline); }
+  .preview-bottom .dock-solid { display: var(--dock-solid, none); }
   /* ArkWeb already includes the gesture area in the bottom inset. */
   html.preview-ui[data-questly-harmony] {
     --preview-bottom-offset: max(8px, var(--preview-safe-bottom));
-  }
-  html.preview-ui[data-questly-harmony] .preview-bottom {
-    left: calc(24px + env(safe-area-inset-left, 0px));
-    right: calc(24px + env(safe-area-inset-right, 0px));
-    padding-inline: 12px;
-    gap: 0;
-  }
-  html.preview-ui[data-questly-harmony] .preview-bottom > :is(a, button) {
-    gap: 2px;
-    font-size: .625rem;
-    color: var(--ink);
-    background: transparent;
-  }
-  html.preview-ui[data-questly-harmony] .preview-bottom > :is(.is-active, button[aria-expanded="true"]) {
-    color: var(--theme-ink, #08734f);
   }
   @supports ((backdrop-filter: blur(11px)) or (-webkit-backdrop-filter: blur(11px))) and
             ((mask-image: linear-gradient(black, transparent)) or (-webkit-mask-image: linear-gradient(black, transparent))) {
@@ -1016,22 +1015,38 @@ body.preview-ui .blobs { display: none; }
 .preview-ui .task-editor .btn--primary { flex: 1; }
 .preview-ui .reward-carousel { position: relative; margin: 19px 0 8px; }
 .preview-ui .reward-carousel .rewards { margin: 0; }
-.preview-ui .reward-carousel .rotating-rewards { margin-inline: 12px; }
 .preview-ui .reward-carousel .prize { justify-content: flex-start; }
 .preview-ui .reward-step {
   position: absolute; top: calc(var(--prize-height) / 2 - 18px); z-index: 1;
-  width: 36px; height: 36px; border-radius: 50%; border: 1px solid #dce7e9;
-  background: #fff; color: #456374; box-shadow: 0 2px 8px #1b453619;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(255, 255, 255, .3); color: #456374; box-shadow: 0 2px 8px #1b453619;
 }
-.preview-ui .reward-step:first-child { left: -8px; }
+.preview-ui .reward-step:first-child { left: var(--reward-step-offset, -8px); }
 .preview-ui .reward-step:first-child svg { transform: rotate(180deg); }
-.preview-ui .reward-step:last-child { right: -8px; }
+.preview-ui .reward-step:last-child { right: var(--reward-step-offset, -8px); }
+.preview-ui .reward-viewport { overflow: hidden; overflow: clip; overflow-clip-margin: 4px; }
+.preview-ui .reward-viewport:has(.rotating-rewards) { touch-action: pan-y pinch-zoom; user-select: none; }
+.preview-ui .rotating-rewards { position: relative; }
+.preview-ui .reward-neighbor { position: absolute; top: 0; width: 100%; pointer-events: none; }
+/* Touch uses swipes. Keep the arrows accessible to keyboard users on all devices. */
+@media (hover: none), (pointer: coarse) {
+  .preview-ui .reward-carousel:not(:has(:focus-visible)) .reward-step {
+    opacity: 0; pointer-events: none;
+  }
+}
+@media (hover: hover) {
+  .preview-ui .reward-carousel:not(:hover):not(:has(:focus-visible)) .reward-step {
+    --reward-step-offset: -20px; opacity: 0; pointer-events: none;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .preview-ui .reward-step {
+    transition: opacity .2s ease, left .2s ease, right .2s ease, background .16s, color .16s, transform .16s;
+  }
+}
 .preview-ui .reward-step:is(:hover, :focus-visible) { background: var(--theme-soft, #e7f9f3); color: var(--theme-ink, #087b5c); border-color: var(--theme-border, #aae6cf); }
 .preview-ui .reward-step:active { background: var(--theme-soft, #d3f6e9); }
-.preview-ui .rotation-toggle { min-width: 32px; height: 32px; margin: 0 auto 0 6px; border-radius: 50%; color: #637987; }
-.preview-ui .rotation-toggle:hover { color: var(--theme-ink, #087b5c); background: var(--theme-soft, #e7f9f3); }
-.rotation-toggle[aria-pressed="false"] path:last-child,
-.rotation-toggle[aria-pressed="true"] path:first-child, .rotating-rewards > [hidden] { display: none; }
+.rotating-rewards > [hidden] { display: none; }
 .preview-ui .reward-tile .prize:disabled { cursor: not-allowed; }
 .preview-ui .pet-adoption { margin-top: 18px; }
 .preview-ui :is(.pet-adoption, .pet-rules) .head { flex-wrap: wrap; gap: 8px; }
@@ -1172,7 +1187,7 @@ body.preview-ui .blobs { display: none; }
   display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px;
   border: none; padding: 0; margin: 0; min-width: 0;
 }
-@media (min-width: 440px) and (max-width: 960px) {
+@media (min-width: 360px) and (max-width: 720px) {
   .rules-form .rule-choices { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 .rule-choices legend { font-size: .91rem; font-weight: 600; padding: 6px 0 10px; }
@@ -1184,7 +1199,7 @@ body.preview-ui .blobs { display: none; }
 .rule-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); flex-shrink: 0; }
 .rules-form .btn { grid-column: 1 / -1; justify-self: end; }
 .preview-ui .pet-editor > button { min-height: 44px; }
-@media (max-width: 680px) {
+@media (max-width: 640px) {
   .rules-form, .rule-choices, .preview-ui .account-panel .profile-fields { grid-template-columns: 1fr; gap: 12px; }
   .rules-form .btn, .profile-fields .btn { width: 100%; }
   .preview-ui .profile-summary { padding: 14px; gap: 12px; }

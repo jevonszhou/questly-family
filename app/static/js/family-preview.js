@@ -177,54 +177,144 @@
     if (event.key === "Escape" && body.classList.contains("open")) setMenu(false);
   });
 
-  let rotation, rewardFade;
+  let stopRewardRotation;
 
-  function changeRewards(grid, direction) {
-    const rotate = () => {
-      // Wrap incomplete groups to keep all three positions filled.
-      for (let i = 0; i < 3; i++) {
+  function startRewardRotation() {
+    stopRewardRotation?.();
+    const grid = body.querySelector(".rotating-rewards");
+    if (!grid || document.hidden) return;
+
+    const viewport = grid.parentElement;
+    const carousel = viewport.parentElement;
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const pageSize = 3;
+    let timer, animation, drag, neighbor;
+    let distance = 0, offset = 0;
+    let dragged = false;
+
+    // A temporary, inert page also handles wrapping when there are only 4 or 5 prizes.
+    function prepare(direction) {
+      if (neighbor?.direction === direction) return;
+      neighbor?.remove();
+      distance = grid.getBoundingClientRect().width + parseFloat(getComputedStyle(grid).columnGap);
+      const tiles = grid.children;
+      neighbor = document.createElement("div");
+      neighbor.className = "rewards reward-neighbor";
+      neighbor.direction = direction;
+      neighbor.inert = true;
+      neighbor.setAttribute("aria-hidden", "true");
+      neighbor.style.left = direction * distance + "px";
+      for (let i = 0; i < pageSize; i++) {
+        const index = (tiles.length + direction * pageSize + i) % tiles.length;
+        const tile = tiles[index].cloneNode(true);
+        tile.hidden = false;
+        neighbor.append(tile);
+      }
+      grid.append(neighbor);
+    }
+
+    function settle(direction) {
+      animation?.cancel();
+      animation = null;
+      neighbor?.remove();
+      neighbor = null;
+      grid.style.transform = "";
+      offset = 0;
+      if (!direction) return;
+      for (let i = 0; i < pageSize; i++) {
         if (direction < 0) grid.prepend(grid.lastElementChild);
         else grid.append(grid.firstElementChild);
       }
-      Array.from(grid.children).forEach((tile, index) => { tile.hidden = index >= 3; });
-    };
-    if (!grid.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      rotate();
-      return;
+      Array.from(grid.children).forEach((tile, index) => { tile.hidden = index >= pageSize; });
     }
-    const fade = grid.animate({ opacity: [1, 0] }, { duration: 140, easing: "ease-in" });
-    rewardFade = fade;
-    fade.onfinish = () => {
-      if (rewardFade !== fade || !grid.isConnected || body.querySelector("dialog[open]")) return;
-      rotate();
-      rewardFade = grid.animate({ opacity: [0, 1] }, { duration: 180, easing: "ease-out" });
-    };
-  }
 
-  function startRewardRotation() {
-    clearInterval(rotation);
-    rewardFade?.cancel();
-    rewardFade = null;
-    const grid = body.querySelector(".rotating-rewards");
-    if (!grid || document.hidden) return;
-    const toggle = grid.closest(".card").querySelector(".rotation-toggle");
-    rotation = setInterval(() => {
-      if (toggle.getAttribute("aria-pressed") === "true" || grid.matches(":focus-within") ||
-          (matchMedia("(hover: hover)").matches && grid.parentElement.matches(":hover")) ||
-          body.querySelector("dialog[open]")) return;
-      changeRewards(grid, 1);
-    }, 5000);
+    const translate = x => "translateX(" + x + "px)";
+    function slide(direction) {
+      if (animation) return;
+      if (reducedMotion.matches || !grid.animate) {
+        settle(direction);
+        return;
+      }
+      if (direction) prepare(direction);
+      animation = grid.animate([
+        { transform: translate(offset) },
+        { transform: translate(-direction * distance) },
+      ], { duration: direction ? 320 : 180, easing: "cubic-bezier(.22,.7,.25,1)" });
+      animation.onfinish = () => settle(direction);
+    }
+
+    function schedule() {
+      clearInterval(timer);
+      timer = setInterval(() => {
+        if (drag || animation || carousel.querySelector(":focus-visible") ||
+            (matchMedia("(hover: hover)").matches && carousel.matches(":hover")) ||
+            body.querySelector("dialog[open]")) return;
+        slide(1);
+      }, 5000);
+    }
+
+    carousel.addEventListener("click", event => {
+      const step = event.target.closest("[data-reward-step]");
+      if (!step || drag) return;
+      schedule();
+      slide(Number(step.dataset.rewardStep));
+    }, options);
+    viewport.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      dragged = !!animation;
+      if (animation) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    }, options);
+    viewport.addEventListener("pointermove", event => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      if (!dragged) {
+        const dy = event.clientY - drag.y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        if (Math.abs(dy) >= Math.abs(dx)) {
+          drag = null;
+          return;
+        }
+        dragged = true;
+        viewport.setPointerCapture(event.pointerId);
+      }
+      prepare(dx < 0 ? 1 : -1);
+      offset = Math.max(-distance, Math.min(dx, distance));
+      grid.style.transform = translate(offset);
+    }, options);
+
+    function endDrag(event) {
+      if (event.type === "lostpointercapture" && event.target !== viewport) return;
+      if (drag?.id !== event.pointerId) return;
+      drag = null;
+      if (!dragged) return;
+      const committed = event.type === "pointerup" && Math.abs(offset) >= Math.min(distance * .18, 64);
+      slide(committed ? -Math.sign(offset) : 0);
+      schedule();
+    }
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      window.addEventListener(name, endDrag, options);
+    }
+    // A browser may synthesize a click after the swipe, including a short snap-back.
+    viewport.addEventListener("click", event => {
+      if (event.detail && (dragged || animation)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, { ...options, capture: true });
+
+    schedule();
+    stopRewardRotation = () => {
+      clearInterval(timer);
+      listeners.abort();
+      settle(0);
+      stopRewardRotation = null;
+    };
   }
   startRewardRotation();
   document.addEventListener("visibilitychange", startRewardRotation);
-  body.addEventListener("click", event => {
-    const toggle = event.target.closest(".rotation-toggle");
-    const step = event.target.closest("[data-reward-step]");
-    if (!toggle && !step) return;
-    if (toggle) toggle.setAttribute("aria-pressed", toggle.getAttribute("aria-pressed") !== "true");
-    startRewardRotation();
-    if (step) changeRewards(step.closest(".reward-carousel").querySelector(".rotating-rewards"), Number(step.dataset.rewardStep));
-  });
 
   function closeFilter(filter) {
     filter.open = false;
