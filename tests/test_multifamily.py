@@ -1021,7 +1021,8 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn("昨日任务", html(link))
         first = html(path + "&records=applications&filter=approved" + date_filter)
         self.assertIn("当日任务-30", first)
-        self.assertIn('class="history-types"', first)
+        self.assertLess(first.index('class="history-types"'), first.index('<form class="history-filter"'))
+        self.assertLess(first.index('class="history-search"'), first.index('id="history-filter"'))
         self.assertIn('name="show" value="child"', first)
         self.assertIn("show=child", re.search(r'href="([^"]*before=[^"]+)"', first)[1])
         self.assertIn('<details class="history-dates">', first)
@@ -1045,7 +1046,12 @@ class MultiFamilyTests(unittest.TestCase):
         self.unlock(self.web, child, "4321")
         child_page = html(f"/me/stuff?tab=history&records=pets&kid_id={other}&ref={transaction}")
         self.assertIn("我的生命值联动", child_page)
-        self.assertIn('<details class="history-dates">', child_page)
+        toolbar = child_page.split('<form class="history-filter', 1)[1].split('</form>', 1)[0]
+        self.assertEqual(child_page.count('class="history-types"'), 1)
+        self.assertEqual(child_page.count('class="history-search"'), 1)
+        self.assertLess(toolbar.index('class="history-types"'), toolbar.index('id="history-filter"'))
+        self.assertLess(toolbar.index('id="history-filter"'), toolbar.index('<details class="history-dates">'))
+        self.assertLess(toolbar.index('<details class="history-dates">'), toolbar.index('class="history-search"'))
         self.assertNotIn('class="date-value"', child_page)
         self.assertIn("95 → 100", child_page)
         self.assertNotIn("别人的生命值", child_page)
@@ -1272,7 +1278,15 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(article.count("<li>"), len(notes))
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
+        self.assertIn("Returning to the app", by_version["1.23.1"])
         self.assertIn("Parents now see all children", by_version["1.23.0"])
+        self.assertNotIn("HarmonyOS app version <strong>", english)
+        for agent, reported in [("QuestlyHarmony/1.0.20 QuestlyHuaweiEmbed", "1.0.20"),
+                                ("QuestlyHarmony QuestlyHuaweiEmbed", "Not reported"),
+                                ("QuestlyHarmony/invalid", "Not reported")]:
+            native = self.web.get("/parent/settings", base_url=HOST, headers={"User-Agent": agent}).get_data(as_text=True)
+            self.assertIn(f"Web version <strong>{__version__}</strong>", native)
+            self.assertIn(f"HarmonyOS app version <strong>{reported}</strong>", native)
         self.assertIn("Copy invitation codes", by_version["1.22.0"])
 
     def test_parent_pet_navigation_keeps_the_selected_child_and_has_full_page_fallback(self):

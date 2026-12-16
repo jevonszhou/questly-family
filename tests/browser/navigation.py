@@ -244,6 +244,22 @@ def compatibility(p, timing, role, harmony):
     wait_page(p, "tasks")
     p.go_forward()
     wait_page(p, "gift")
+    # Suspend the outgoing animation as the app enters the background.
+    p.evaluate("""() => {
+        const main = document.querySelector("main");
+        const animate = main.animate.bind(main);
+        main.animate = (...args) => {
+            const effect = animate(...args);
+            effect.pause();
+            return effect;
+        };
+        document.querySelector('nav [data-preview-key="tasks"]').click();
+    }""")
+    resume(p)
+    wait_page(p, "tasks")
+    assert p.evaluate("!document.querySelector('main').inert")
+    choose(p, "gift")
+    wait_page(p, "gift")
     p.evaluate("document.querySelector('main').animate = undefined")
     choose(p, "tasks")
     p.evaluate("delete document.querySelector('main').animate")
@@ -406,7 +422,7 @@ def static_cache(browser, origin):
     p.evaluate("navigator.serviceWorker.register('/service-worker.js')")
     p.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=5000)
-    asset = "/static/js/partial-navigation.js?v=9"
+    asset = "/static/js/partial-navigation.js?v=10"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
     p.evaluate("fetch('/login').then(r=>r.text())")

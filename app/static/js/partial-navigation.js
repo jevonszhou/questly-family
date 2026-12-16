@@ -219,9 +219,22 @@
     else location.assign(url.href);
   }
 
+  const notices = status.closest(".notice-stack");
   function setStatus(message, failed = false) {
     const panel = status.parentElement;
-    panel.hidden = !message;
+    const loading = !!message && !failed;
+    let native = false;
+    try {
+      // The 1.0.20 bridge only controls a non-interactive native spinner.
+      if (window.QuestlyLoader?.setLoading) {
+        window.QuestlyLoader.setLoading(loading);
+        native = true;
+      }
+    } catch { /* The embedded view may have detached. Use the web indicator. */ }
+    // Avoid the fixed toast stack's transform and overflow clipping the centered loader.
+    if (loading && !native) document.body.append(panel);
+    else if (notices && panel.parentElement !== notices) notices.prepend(panel);
+    panel.hidden = !message || (loading && native);
     panel.classList.toggle("flash--error", failed);
     panel.classList.toggle("flash--info", !failed);
     status.textContent = message;
@@ -323,6 +336,30 @@
     }
   }
 
+  function stopTransition() {
+    animation?.cancel();
+    animation = null;
+  }
+
+  function fade(from, to, duration, easing) {
+    if (document.hidden || !duration) return;
+    try {
+      const effect = main.animate([{ opacity: from }, { opacity: to }], {
+        duration, easing, fill: to === 0 ? "forwards" : "none"
+      });
+      animation = effect;
+      // A suspended renderer can strand Animation.finished. Never depend on it alone.
+      return new Promise(resolve => {
+        const timer = setTimeout(() => {
+          effect.cancel();
+          resolve();
+        }, duration + 250);
+        const done = () => { clearTimeout(timer); resolve(); };
+        effect.finished.then(done, done);
+      });
+    } catch { /* Continue without motion if the document is detaching. */ }
+  }
+
   async function navigate(url, restoredEntry, refresh = false, background = false) {
     cancelWalletRequest();
     // Multiple taps on one destination share its request. A different destination still wins.
@@ -333,21 +370,16 @@
       ? parseFloat(getComputedStyle(main).getPropertyValue("--questly-page-transition")) || 220 : 0;
     const opacity = duration && animation ? Number(getComputedStyle(main).opacity) : 1;
     pending?.controller.abort();
-    animation?.cancel();
+    stopTransition();
     if (!restoredEntry || !pending) rememberPosition();
     const controller = new AbortController();
-    pending = { controller, href: url.href, entry: restoredEntry, background };
+    pending = { controller, href: url.href, entry: restoredEntry, background, deadline: Date.now() + 12000 };
     const timeout = setTimeout(() => controller.abort(), 12000);
     failedUrl = null;
     setStatus(background || local ? "" : status.dataset.loading);
     main.setAttribute("aria-busy", "true");
     main.inert = !refresh && !local;
-    if (duration) {
-      animation = main.animate([{ opacity }, { opacity: 0 }], {
-        duration: duration * 0.4 * opacity, fill: "forwards", easing: "ease-out"
-      });
-    }
-    const leaving = duration ? animation.finished.catch(() => {}) : null;
+    const leaving = fade(opacity, 0, duration * 0.4 * opacity, "ease-out");
 
     try {
       const response = await fetch(url, {
@@ -375,25 +407,21 @@
         fullNavigation(url, restoredEntry || refresh);
         return;
       }
-      clearTimeout(timeout);
       if (leaving) await leaving;
-      if (pending?.controller !== controller || controller.signal.aborted) return;
+      if (pending?.controller !== controller) return;
+      if (controller.signal.aborted) throw new Error("Navigation timed out");
       if (background && !canRefresh()) return;
       main.inert = false;
-      animation?.cancel();
+      stopTransition();
       commit(payload, url, restoredEntry, refresh, background, local);
-      if (duration) {
-        animation = main.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: duration * 0.6, easing: "ease-out"
-        });
-      }
+      fade(0, 1, duration * 0.6, "ease-out");
     } catch {
       if (pending?.controller !== controller) return;
       if (restoredEntry) {
         fullNavigation(url, restoredEntry);
         return;
       }
-      animation?.cancel();
+      stopTransition();
       if (local) {
         for (const field of main.querySelectorAll("form[data-preview-get] [data-preview-submit]")) {
           if (field.tagName === "SELECT") {
@@ -445,15 +473,25 @@
   main.addEventListener("input", event => {
     if (!event.target.matches("[data-preview-submit]")) edited = true;
   });
+  function resume() {
+    stopTransition();
+    if (pending && Date.now() >= pending.deadline) pending.controller.abort();
+    if (!pending) main.inert = false;
+    if (!away || document.hidden) return;
+    away = false;
+    if (canRefresh() && !pending && !failedUrl && routeFor(current.pathname)) {
+      navigate(current, null, true, true);
+    }
+  }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       away = true;
-    } else if (away) {
-      away = false;
-      if (canRefresh() && !pending && !failedUrl && routeFor(current.pathname)) {
-        navigate(current, null, true, true);
-      }
-    }
+      stopTransition();
+    } else resume();
+  });
+  window.addEventListener("questly:resume", resume);
+  window.addEventListener("questly:before-refresh", event => {
+    if (pending || submitting || walletRequest || (edited && !needsRefresh)) event.preventDefault();
   });
 
   window.addEventListener("popstate", event => {

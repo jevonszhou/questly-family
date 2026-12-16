@@ -2,9 +2,25 @@
 .questly-revalidating body * { visibility: inherit !important; }
 
 .partial-navigation-status[hidden] { display: none; }
-.partial-navigation-status.flash--info { animation-delay: .15s; animation-fill-mode: backwards; pointer-events: none; }
-.partial-navigation-status.flash--info .flash__icon svg:last-child,
+.partial-navigation-status.flash--info {
+  position: fixed; z-index: 121; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; gap: 9px;
+  font: 500 .9rem/1.5 system-ui, sans-serif; color: var(--ink, #1d3041); background: white;
+  border: 1px solid #e4ebee; border-radius: 14px; box-shadow: 0 4px 20px #183c5017;
+  pointer-events: none; animation: loading-appear .12s .15s backwards;
+}
+.partial-navigation-status.flash--info .flash__icon {
+  width: 18px; height: 18px; flex: none; background: none;
+  border: 2px solid var(--theme-soft, #d9f6ec); border-top-color: var(--theme-color, #079a70);
+  animation: loading-spin .75s linear infinite;
+}
+.partial-navigation-status.flash--info svg,
 .partial-navigation-status.flash--error .flash__icon svg:first-child { display: none; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@keyframes loading-appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .partial-navigation-status.flash--info, .partial-navigation-status.flash--info .flash__icon { animation: none; }
+}
 .partial-navigation-status button {
   background: var(--tint); color: var(--tone); border: 0; border-radius: 10px;
   font: inherit; padding: 6px 10px; cursor: pointer;

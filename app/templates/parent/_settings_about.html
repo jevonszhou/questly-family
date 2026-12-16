@@ -64,7 +64,8 @@
       <div class="about-sheet__brand">
         <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="88" height="88">
         <h3>{{ app_name }}</h3>
-        <p>{{ _('版本') }} <strong>{{ app_version }}</strong></p>
+        <p>{{ _('网页版本') }} <strong>{{ app_version }}</strong>{% if harmony_client %}<br>
+          {{ _('鸿蒙客户端版本') }} <strong>{{ harmony_version or _('未上报') }}</strong>{% endif %}</p>
       </div>
       <dl class="about-sheet__contacts">
         <div>

@@ -666,6 +666,37 @@ body.preview-ui .blobs { display: none; }
   html:lang(en) .history-types { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* Child history puts the record tabs, filters and search in one toolbar. */
+.history-filter--child {
+  display: flex; flex-wrap: wrap; container: child-history / inline-size;
+}
+.history-filter--child .history-search { flex: 1 1 12rem; min-width: 0; margin-inline-start: auto; }
+.history-filter--child .history-dates { position: relative; }
+.history-filter--child .history-date-fields { width: min(27rem, 100cqi); }
+@container child-history (49rem <= width < 64rem) {
+  html:lang(en) .history-types .preview-link { padding-inline: 7px; font-size: .82rem; }
+  html:lang(en) .history-filter--child select { max-width: 8rem; }
+  html:lang(en) .history-dates summary { padding-inline: 8px; gap: 5px; }
+  html:lang(en) .history-search { flex-basis: 11rem; }
+}
+@container child-history (49rem <= width < 66rem) {
+  .history-filter--child:has(.date-value) .history-types { flex-basis: 100%; }
+  .history-dates:has(.date-value) { position: static; }
+  .history-dates:has(.date-value) .history-date-fields { inset-inline: 0 auto; }
+}
+@container child-history (width < 49rem) {
+  .history-types { flex-basis: 100%; }
+  .history-dates .date-value { display: none; }
+}
+@container child-history (32rem <= width < 49rem) {
+  .history-filter--child .history-dates { position: static; }
+  .history-date-fields { inset-inline: 0 auto; }
+}
+@container child-history (width < 32rem) {
+  .history-filter--child select { flex: 1; max-width: none; }
+  .history-filter--child .history-search { flex-basis: 100%; max-width: none; }
+}
+
 .data-table-filter { min-width: 0; margin: 0; }
 .data-table-filter select { max-width: 100%; }
 

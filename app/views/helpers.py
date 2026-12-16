@@ -1,5 +1,6 @@
 """Route guards shared by the blueprints."""
 
+import re
 from functools import wraps
 
 from flask import current_app, flash, g, redirect, render_template, request, url_for
@@ -10,6 +11,12 @@ from .partial import access_redirect
 def harmony_client():
     """Select the embedded client UI. Account and feature checks remain independent."""
     return "QuestlyHarmony" in request.user_agent.string
+
+
+def harmony_version():
+    """Display only. Legacy builds send the client marker without a version."""
+    match = re.search(r"\bQuestlyHarmony/([0-9]{1,4}(?:\.[0-9]{1,4}){2})(?:\s|$)", request.user_agent.string)
+    return match[1] if match else None
 
 
 def parent_required(view):

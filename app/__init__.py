@@ -241,7 +241,7 @@ def _register_security(app):
 
 
 def _register_context(app):
-    from .views.helpers import harmony_client
+    from .views.helpers import harmony_client, harmony_version
     from .views.identities import sms_enabled, wechat_enabled
     from .views.partial import preview_layout
     from .views.preview import preview_context
@@ -291,6 +291,7 @@ def _register_context(app):
             "sms_enabled": sms_enabled(),
             "wechat_web_enabled": wechat_enabled(),
             "harmony_client": harmony_client(),
+            "harmony_version": harmony_version(),
         }
 
 

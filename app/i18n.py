@@ -64,6 +64,15 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "切回前台时，页面会结束中断的切换动画。网页加载提示改为居中显示。":
+        "Returning to the app clears interrupted page transitions. Loading feedback now appears in the center of the screen.",
+    "鸿蒙客户端 1.0.20 支持在页面顶部下拉刷新，并在网页进程异常退出后尝试恢复。关于应用分别显示网页和客户端版本。":
+        "HarmonyOS 1.0.20 supports pull to refresh and tries to recover if the web renderer exits. About now shows web and app versions separately.",
+    "孩子的历史记录将分类和筛选放在左侧，搜索放在右侧。":
+        "In child history, record types and filters are on the left and search is on the right.",
+    "网页版本": "Web version",
+    "鸿蒙客户端版本": "HarmonyOS app version",
+    "未上报": "Not reported",
     "家长打开任务管理、审核申请和历史记录时，默认查看所有孩子，也可以单独筛选一个孩子。":
         "Parents now see all children by default in Quests, Approvals and History. Choose a child to filter the list.",
     "家长和孩子都可以从右上角的模式菜单切换全站外观。语言菜单和奖励兑换窗口的样式也已统一。":
