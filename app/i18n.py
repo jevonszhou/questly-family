@@ -76,7 +76,6 @@ ENGLISH = {
         "Adopt a virtual pet and give it a name. Parents can choose which point changes affect its health.",
     "在网页和鸿蒙应用中使用同一份家庭数据，自选外观主题，随时切换简体中文和英语。":
         "Access the same family data on the web and in the HarmonyOS app. Pick a theme and switch between Simplified Chinese and English.",
-    "系统版本": "System version",
     "鸿蒙客户端版本": "HarmonyOS app version",
     "未上报": "Not reported",
     "礼物": "Gift",

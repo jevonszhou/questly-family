@@ -1110,7 +1110,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=50", html)
+            self.assertIn("family-layout.css?v=51", html)
             self.assertIn("family-preview.js?v=15", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
@@ -1282,7 +1282,9 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertNotIn("㊥", page)
             self.assertNotIn("Ⓐ", page)
         self.assertIn(RELEASE_NOTES[0][2][0], settings)
-        self.assertIn(f"系统版本 <strong>{VERSION_LABEL}</strong>", settings)
+        about_title = f"<h3><span>Questly</span> <strong>{VERSION_LABEL}</strong></h3>"
+        self.assertIn(about_title, settings)
+        self.assertNotIn("系统版本", settings)
         self.assertEqual(VERSION_LABEL, RELEASE_NOTES[0][0])
         self.assertNotIn("1.23.4", settings)
         self.assertNotIn("1.7.6", settings)
@@ -1300,13 +1302,16 @@ class MultiFamilyTests(unittest.TestCase):
         beta = by_version["1.0.0 Beta"]
         for phrase in ("first public beta", "weekly quests", "7 or 30 days", "rewards", "virtual pet", "HarmonyOS"):
             self.assertIn(phrase, beta)
+        self.assertIn(about_title, english)
+        self.assertNotIn("System version", english)
         self.assertNotIn("HarmonyOS app version <strong>", english)
         for agent, reported in [("QuestlyHarmony/1.0.21 QuestlyHuaweiEmbed", "1.0.21"),
                                 ("QuestlyHarmony/1.0.20 QuestlyHuaweiEmbed", "1.0.20"),
                                 ("QuestlyHarmony QuestlyHuaweiEmbed", "Not reported"),
                                 ("QuestlyHarmony/invalid", "Not reported")]:
             native = self.web.get("/parent/settings", base_url=HOST, headers={"User-Agent": agent}).get_data(as_text=True)
-            self.assertIn(f"System version <strong>{VERSION_LABEL}</strong>", native)
+            self.assertIn(about_title, native)
+            self.assertNotIn("System version", native)
             self.assertIn(f"HarmonyOS app version <strong>{reported}</strong>", native)
 
     def test_parent_pet_navigation_keeps_the_selected_child_and_has_full_page_fallback(self):
