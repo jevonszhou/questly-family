@@ -17,7 +17,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app import huawei
-from app.version import RELEASE_NOTES, __version__
+from app.version import RELEASE_NOTES, VERSION_LABEL, __version__
 from app.db import family_db, registry
 from app.families import pin_fields, token_key
 from app.models import now, period_key
@@ -863,9 +863,11 @@ class MultiFamilyTests(unittest.TestCase):
                 self.assertTrue(docs.cache_control.no_store)
             package = self.get(client, release)
             self.assertTrue(package.cache_control.no_store)
+            self.assertIn(f"questly-web-{__version__}.zip", package.headers["Content-Disposition"])
             with ZipFile(io.BytesIO(package.data)) as archive:
                 self.assertIsNone(archive.testzip())
                 self.assertIn("docker-compose.yml", archive.namelist())
+                self.assertIn(f"Questly Web {VERSION_LABEL}", archive.read("README.md").decode())
                 self.assertIn("app/views/api_v1/__init__.py", archive.namelist())
                 self.assertIn(b"FAMILY_API_V1=off", archive.read(".env.example"))
                 self.assertNotIn(".env", archive.namelist())
@@ -1280,8 +1282,10 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertNotIn("㊥", page)
             self.assertNotIn("Ⓐ", page)
         self.assertIn(RELEASE_NOTES[0][2][0], settings)
-        self.assertIn(f"系统版本 <strong>{__version__}</strong>", settings)
-        self.assertEqual(__version__, RELEASE_NOTES[0][0])
+        self.assertIn(f"系统版本 <strong>{VERSION_LABEL}</strong>", settings)
+        self.assertEqual(VERSION_LABEL, RELEASE_NOTES[0][0])
+        self.assertNotIn("1.23.4", settings)
+        self.assertNotIn("1.7.6", settings)
         self.web.set_cookie("questly_locale", "en", domain="questly.test")
         english = html("/parent/settings")
         articles = re.findall(r'<article class="release-notes".*?</article>', english, re.S)
@@ -1291,23 +1295,19 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(article.count("<li>"), len(notes))
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
-        self.assertIn("points trends", by_version["1.23.4"])
-        self.assertIn("four history tabs", by_version["1.23.4"])
-        self.assertIn("below the status bar", by_version["1.23.3"])
-        self.assertIn("Headers stay in place", by_version["1.23.3"])
-        self.assertIn("mobile navigation bar", by_version["1.23.3"])
-        self.assertIn("Rewards on the home page", by_version["1.23.2"])
-        self.assertIn("Returning to the app", by_version["1.23.1"])
-        self.assertIn("Parents now see all children", by_version["1.23.0"])
+        self.assertNotIn("1.23.4", by_version)
+        self.assertNotIn("1.7.6", by_version)
+        beta = by_version["1.0.0 Beta"]
+        for phrase in ("first public beta", "weekly quests", "7 or 30 days", "rewards", "virtual pet", "HarmonyOS"):
+            self.assertIn(phrase, beta)
         self.assertNotIn("HarmonyOS app version <strong>", english)
         for agent, reported in [("QuestlyHarmony/1.0.21 QuestlyHuaweiEmbed", "1.0.21"),
                                 ("QuestlyHarmony/1.0.20 QuestlyHuaweiEmbed", "1.0.20"),
                                 ("QuestlyHarmony QuestlyHuaweiEmbed", "Not reported"),
                                 ("QuestlyHarmony/invalid", "Not reported")]:
             native = self.web.get("/parent/settings", base_url=HOST, headers={"User-Agent": agent}).get_data(as_text=True)
-            self.assertIn(f"System version <strong>{__version__}</strong>", native)
+            self.assertIn(f"System version <strong>{VERSION_LABEL}</strong>", native)
             self.assertIn(f"HarmonyOS app version <strong>{reported}</strong>", native)
-        self.assertIn("Copy invitation codes", by_version["1.22.0"])
 
     def test_parent_pet_navigation_keeps_the_selected_child_and_has_full_page_fallback(self):
         self.app.config["PARTIAL_NAVIGATION"] = "all"

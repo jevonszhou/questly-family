@@ -22,7 +22,7 @@ from ..db import family_db, registry
 from ..families import MAX_INVITE_HOURS, OPEN_FAMILY, invitation_hours, token_key
 from ..identities import delivery_enabled
 from ..models import now, oid
-from ..version import __version__
+from ..version import VERSION_LABEL, __version__
 from .identities import wechat_configured
 from .partial import MAIN_SCHEMA, PARTIAL_HEADER
 from .auth import _rate_limited, account_username, normalize_phone
@@ -269,7 +269,7 @@ def home():
     if section in ("overview", "audit") and role == "admin":
         data["audit_logs"] = root.ops_audit_logs.find({}).sort("created_at", -1).limit(5 if section == "overview" else 30)
     if section == "development":
-        data["version"] = __version__
+        data["version"] = VERSION_LABEL
     if section == "configuration":
         policies = {row["_id"]: row for row in root.feature_policies.find({"_id": {"$in": list(FEATURES)}})}
         flags = {name: policies.get(name, {}).get("enabled", True) for name in FEATURES}
@@ -336,7 +336,7 @@ def self_hosted_release():
                 if path.suffix in suffixes and path.is_file() and not path.is_symlink():
                     if path.resolve().is_relative_to((root / directory).resolve()):
                         archive.write(path, path.relative_to(root).as_posix())
-        archive.writestr("README.md", render_template("billing/self_hosting_readme.md", version=__version__))
+        archive.writestr("README.md", render_template("billing/self_hosting_readme.md", version=VERSION_LABEL))
     package.seek(0)
     response = send_file(package, mimetype="application/zip", as_attachment=True,
                          download_name=f"questly-web-{__version__}.zip")

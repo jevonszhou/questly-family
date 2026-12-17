@@ -31,7 +31,7 @@ from ..services.redemptions import RefundUnavailable, display_redemptions, redee
 from .kid import notify_claim_waiting, notify_redemption_waiting
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
-from ..version import RELEASE_NOTES, __version__
+from ..version import RELEASE_NOTES, VERSION_LABEL
 from ..services.pets import (PET_POINT_KINDS, active_pet, adjust_pet_hp,
                              adopt_pet, pet_history, pet_overview, pet_rules_for,
                              update_pet_rules)
@@ -277,7 +277,7 @@ def settings():
     doc.setdefault("default_locale", "zh_CN")
     doc.setdefault("timezone", "Asia/Shanghai")
     return render_navigation_page(
-        "parent/settings.html", settings=doc, timezones=_timezone_options(), app_version=__version__, releases=RELEASE_NOTES,
+        "parent/settings.html", settings=doc, timezones=_timezone_options(), app_version=VERSION_LABEL, releases=RELEASE_NOTES,
     )
 
 

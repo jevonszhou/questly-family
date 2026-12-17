@@ -39,6 +39,7 @@
   <div class="about-sheet__frame">
     {{ sheet_header('release-sheet-title', '更新日志') }}
     <div class="about-sheet__body">
+      {% if releases|length > 1 %}
       <div class="release-timeline" role="group" aria-label="{{ _('应用版本') }}">
         {% for version, released_on, notes in releases %}
         <button class="release-timeline__item" type="button" aria-controls="release-{{ loop.index }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
@@ -46,6 +47,7 @@
         </button>
         {% endfor %}
       </div>
+      {% endif %}
       {% for version, released_on, notes in releases %}
       <article class="release-notes" id="release-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
         <h3>{{ app_name }} {{ version }}</h3>

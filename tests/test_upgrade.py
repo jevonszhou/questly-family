@@ -22,6 +22,7 @@ from app.families import create_family, issue_invitation, join_family, leave_fam
 from app.huawei import AUTHORIZE, TOKEN, TOKEN_INFO, HuaweiIdentity
 from app.identities import _proof
 from app.models import now
+from app.version import RELEASE_NOTES
 
 
 @unittest.skipUnless(legacy.URI, "Set QUESTLY_TEST_MONGO_URI to a disposable MongoDB replica set")
@@ -473,7 +474,9 @@ class UpgradeTests(unittest.TestCase):
         self.app.config.update(SUPPORT_QQ_GROUP="123456", SUPPORT_TELEGRAM_URL="https://t.me/questly_test",
                                SUPPORT_EMAIL="support@example.test")
         settings_page = self.get(payer, "/parent/settings").get_data(as_text=True)
-        for content in ('href="/membership"', "Questly Pro", "关于应用", "更新日志", 'datetime="2026-12-09" title="2026年12月9日"', "123456",
+        released = RELEASE_NOTES[0][1]
+        date_markup = f'datetime="{released.isoformat()}" title="{released.year}年{released.month}月{released.day}日"'
+        for content in ('href="/membership"', "Questly Pro", "关于应用", "更新日志", date_markup, "123456",
                         'href="https://t.me/questly_test"', 'href="mailto:support@example.test"', 'href="/privacy"'):
             self.assertIn(content, settings_page)
         self.assertNotIn('action="/membership/orders"', settings_page)
