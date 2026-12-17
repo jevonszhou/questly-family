@@ -1110,8 +1110,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=51", html)
-            self.assertIn("family-preview.js?v=15", html)
+            self.assertIn("family-layout.css?v=52", html)
+            self.assertIn("family-preview.js?v=16", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
@@ -1702,6 +1702,20 @@ class MultiFamilyTests(unittest.TestCase):
         with self.app.app_context():
             reward = db.rewards.find_one(reward_id)
             self.assertEqual((reward["cost"], reward["stock"], reward["stock_generation"]), (12, 3, 2))
+        self.assertIn(f'aria-controls="reward-menu-{reward_id}"', page)
+        self.post(self.web, submit, rewards_url, action="toggle")
+        self.assertIn("库存或奖励资料已更新", self.get(self.web, rewards_url).get_data(as_text=True))
+        self.post(self.web, submit, rewards_url, action="toggle", stock_revision="1")
+        hidden = self.get(self.web, rewards_url).get_data(as_text=True)
+        self.assertIn("已下架「礼物」。", hidden)
+        self.assertIn(f'form="reward-toggle-{reward_id}-2"', hidden)
+        self.post(self.web, submit, rewards_url, action="toggle", stock_revision="2", undo="1")
+        self.assertIn("已上架「礼物」。", self.get(self.web, rewards_url).get_data(as_text=True))
+        self.post(self.web, submit, rewards_url, action="toggle", stock_revision="2", undo="1")
+        self.assertIn("库存或奖励资料已更新", self.get(self.web, rewards_url).get_data(as_text=True))
+        with self.app.app_context():
+            reward = db.rewards.find_one(reward_id)
+            self.assertEqual((reward["active"], reward["stock"], reward["stock_revision"]), (True, 3, 3))
 
     def test_manual_award_uses_signed_form_scope_and_deduplicates_submissions(self):
         self.onboard(self.web, "award-scope")
@@ -2344,12 +2358,12 @@ class MultiFamilyTests(unittest.TestCase):
 
     def test_classic_child_navigation_and_partial_forms(self):
         self.app.config["MODERN_UI_FAMILIES"] = set()
-        self._check_child_navigation_and_partial_forms("等待家长审批")
+        self._check_child_navigation_and_partial_forms("等待家长审批", modern=False)
 
     def test_child_navigation_and_partial_forms(self):
         self._check_child_navigation_and_partial_forms("待交付")
 
-    def _check_child_navigation_and_partial_forms(self, pending_label):
+    def _check_child_navigation_and_partial_forms(self, pending_label, *, modern=True):
         self.app.config.update(PARTIAL_NAVIGATION="all", KID_PARTIAL_NAVIGATION="harmony", PARTIAL_FORMS=True)
         self.onboard(self.web, "partial-form-owner")
         owner = self.create_family(self.web, "partial-form-owner", "局部提交测试")
@@ -2391,6 +2405,13 @@ class MultiFamilyTests(unittest.TestCase):
         expired = self.web.post(buy, base_url=HOST, headers={"X-Questly-Partial": "form-v1"})
         self.assertEqual(expired.status_code, 400)
         self.assertIn("页面已过期", expired.get_data(as_text=True))
+
+        def request_card(path):
+            html = self.get(self.web, path).get_data(as_text=True)
+            return html.split('class="card requests"')[1].split("</section>")[0]
+
+        if modern:
+            self.assertIn("records=applications", request_card("/me/"))
         for _ in range(2):
             self.assertEqual(submit(done, "/me/", scope, idempotency_key="claim-once").status_code, 200)
             result = submit(buy, "/me/shop", scope, idempotency_key="buy-once")
@@ -2405,9 +2426,25 @@ class MultiFamilyTests(unittest.TestCase):
         shop = self.web.get("/me/shop", base_url=HOST, headers=headers).json
         self.assertEqual(shop["nav"]["points"], 17)
         self.assertIn(pending_label, shop["mainHtml"])
+        if modern:
+            mixed = request_card("/me/")
+            self.assertIn("records=applications", mixed)
+            self.assertIn("records=redemptions", mixed)
+            self.assertIn("任务申请 1", mixed)
+            self.assertIn("奖励订单 1", mixed)
 
         self.post(self.web, "/switch", "/me/")
         self.unlock(self.web, owner["user_id"], "904321")
+        if modern:
+            from app.models import create_kid
+            with self.app.app_context():
+                other = create_kid(db, "小乙", None, None, pin="4321")
+            other_home = request_card(f"/parent/?kid={other}")
+            self.assertIn("小乙 暂无待审核申请", other_home)
+            self.assertIn("全家还有 2 条，去审核", other_home)
+            self.assertIn("/parent/approvals?show=all", other_home)
+            self.assertNotIn("全部处理完了", other_home)
+            self.assertIn("查看全家（2）", request_card(f"/parent/?kid={child['_id']}"))
         approvals = self.web.get("/parent/approvals", base_url=HOST, headers=headers).json
         self.assertEqual(approvals["nav"]["approvals"], 2)
         actions = [
@@ -2420,6 +2457,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(submit(action, "/parent/approvals", approvals["scope"], **data).status_code, 200)
             self.assertEqual(submit(action, "/parent/approvals", approvals["scope"], **data).status_code, 422)
         self.assertEqual(self.web.get("/parent/approvals", base_url=HOST, headers=headers).json["nav"]["approvals"], 0)
+        if modern:
+            self.assertIn("全部处理完了！", request_card(f"/parent/?kid={other}"))
         with self.app.app_context():
             self.assertEqual(db.users.find_one({"_id": child["_id"]})["points"], 29)
             self.assertEqual(db.rewards.find_one({"_id": reward["_id"]})["stock"], 1)

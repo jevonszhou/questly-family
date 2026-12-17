@@ -132,7 +132,7 @@
       toggleDropdown(picker);
       return;
     }
-    if (event.target.closest(".preview-dropdown a")) closeDropdown(true);
+    if (event.target.closest(".preview-dropdown a, .reward-menu button")) closeDropdown(true);
     const menu = event.target.closest("[data-preview-menu]");
     if (menu) setMenu(!body.classList.contains("open"));
     if (event.target.closest("aside a[href]")) setMenu(false);

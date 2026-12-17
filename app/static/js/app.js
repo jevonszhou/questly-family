@@ -233,7 +233,9 @@
 
   function present(flash) {
     if (flash.hasAttribute("data-celebrate")) burst();
-    const long = flash.matches(".flash--error, .flash--warn");
+    const undo = flash.querySelector(".reward-undo");
+    if (undo && !undo.form) undo.remove();
+    const long = flash.matches(".flash--error, .flash--warn") || !!undo;
     let timer;
     function schedule() {
       clearTimeout(timer);
@@ -378,6 +380,9 @@
   }
   initStockRows(document);
   document.addEventListener("questly:content", function (event) {
+    stack?.querySelectorAll(".reward-undo").forEach(button => {
+      if (!button.form) dismiss(button.closest(".flash"));
+    });
     const flashes = event.target.querySelector(":scope > .flashes");
     if (flashes && stack) {
       stack.appendChild(flashes);

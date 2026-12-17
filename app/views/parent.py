@@ -7,7 +7,7 @@ from re import fullmatch
 
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
-from ..i18n import LANGUAGES
+from ..i18n import LANGUAGES, translate
 
 from ..db import get_db, registry
 from ..families import end_account, invitation_hours, issue_invitation, needs_account_setup, pin_fields, valid_pin
@@ -500,12 +500,27 @@ def update_reward(reward_id):
         return form_result(destination, accepted=False)
 
     action = request.form.get("action")
+    revision = reward.get("stock_revision")
+    submitted = request.form.get("stock_revision")
+    if (action == "toggle" or submitted is not None) and submitted != str(revision or 0):
+        flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
+        return form_result(destination, accepted=False)
     if action == "toggle":
-        db.rewards.update_one({"_id": reward["_id"]},
-                              {"$set": {"active": not reward.get("active", True)},
-                               "$inc": {"stock_revision": 1}})
-        flash(f"'{reward['title']}' is now "
-              f"{'hidden from' if reward.get('active') else 'back in'} the shop.", "info")
+        active = not reward.get("active", True)
+        result = db.rewards.update_one(
+            {"_id": reward["_id"], "stock_revision": revision},
+            {"$set": {"active": active}, "$inc": {"stock_revision": 1}},
+        )
+        if not result.matched_count:
+            flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
+            return form_result(destination, accepted=False)
+        message = translate("已上架「{0}」。" if active else "已下架「{0}」。").format(reward["title"])
+        if preview_layout() and not request.form.get("undo"):
+            # Only the form for this exact reward revision may reverse the change.
+            flash({"text": message, "undo_form": f"reward-toggle-{reward['_id']}-{(revision or 0) + 1}"},
+                  "reward-visibility")
+        else:
+            flash(message, "info")
     elif action == "delete":
         db.rewards.delete_one({"_id": reward["_id"]})
         # Don't leave anyone saving up for something that no longer exists.
@@ -520,11 +535,6 @@ def update_reward(reward_id):
             "cost": as_int(request.form.get("cost"), default=reward["cost"], low=1, high=100000),
         }
         changes.update(_stock_fields(request.form, reward))
-        revision = reward.get("stock_revision")
-        submitted = request.form.get("stock_revision")
-        if submitted is not None and submitted != str(revision or 0):
-            flash("库存或奖励资料已更新，请刷新后再编辑。", "warn")
-            return form_result(destination, accepted=False)
         generation = reward.get("stock_generation", 0)
         changes["stock_generation"] = generation + (_stock_identity(reward) != _stock_identity(changes))
         result = db.rewards.update_one(

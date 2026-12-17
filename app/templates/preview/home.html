@@ -8,16 +8,32 @@
   {% include 'preview/hero.html' %}
   <div class="grid">
     <section class="card requests">
+      {% set task_count = [claims|length, 2 if redemptions else 3]|min %}
+      {% set personal = claims|length + redemptions|length %}
+      {% set family_url = url_for('parent.approvals', show='all') %}
       <div class="head">
-        <h2>{{ _('我的申请') if preview_is_child else _('待审核申请') }}{% if not preview_is_child and (claims or redemptions) %}<b class="badge">{{ claims|length + redemptions|length }}</b>{% endif %}</h2>
-        {{ card_link(url_for('kid.stuff', tab='history') if preview_is_child else url_for('parent.approvals', kid=child._id), 'kid.stuff' if preview_is_child else 'parent.approvals') }}
+        {% if preview_is_child %}
+          <h2>{{ _('我的申请') }}</h2>
+          {% if claims and redemptions %}
+            <div class="request-links">
+              {{ card_link(url_for('kid.stuff', tab='history', records='applications'), 'kid.stuff', _('任务申请 {0}').format(claim_count)) }}
+              {{ card_link(url_for('kid.stuff', tab='history', records='redemptions'), 'kid.stuff', _('奖励订单 {0}').format(order_count)) }}
+            </div>
+          {% else %}
+            {{ card_link(url_for('kid.stuff', tab='history', records='redemptions' if redemptions else 'applications'), 'kid.stuff') }}
+          {% endif %}
+        {% else %}
+          <h2>{% if personal %}{{ child.name }} · {% endif %}{{ _('待审核申请') }}{% if personal %}<b class="badge">{{ personal }}</b>{% endif %}</h2>
+          {% if personal or not approvals_waiting %}
+            {{ card_link(family_url, 'parent.approvals', _('查看全家（{0}）').format(approvals_waiting) if approvals_waiting else _('查看全部')) }}
+          {% endif %}
+        {% endif %}
       </div>
       {% if preview_is_child %}
-        {% for item in claims[:3] %}{{ approval_row(item) }}{% endfor %}
-        {% for item in redemptions[:[3 - claims|length, 0]|max] %}{{ approval_row(item, true) }}{% endfor %}
+        {% for item in claims[:task_count] %}{{ approval_row(item) }}{% endfor %}
+        {% for item in redemptions[:3 - task_count] %}{{ approval_row(item, true) }}{% endfor %}
         {% if not claims and not redemptions %}{{ empty('还没有申请，去完成任务吧！') }}{% endif %}
       {% else %}
-        {% set task_count = [claims|length, 2 if redemptions else 3]|min %}
         {% if claims %}
           <h3 class="review-label">{{ _('任务待审核') }} · {{ claims|length }}</h3>
           {% for item in claims[:task_count] %}{{ approval_row(item) }}{% endfor %}
@@ -26,7 +42,14 @@
           <h3 class="review-label">{{ _('奖励待交付') }} · {{ redemptions|length }}</h3>
           {% for item in redemptions[:3 - task_count] %}{{ approval_row(item, true) }}{% endfor %}
         {% endif %}
-        {% if not claims and not redemptions %}{{ empty('全部处理完了！') }}{% endif %}
+        {% if not personal %}
+          {% if approvals_waiting %}
+            <div class="empty family-pending">
+              <span>{{ _('{0} 暂无待审核申请').format(child.name) }}</span>
+              {{ card_link(family_url, 'parent.approvals', _('全家还有 {0} 条，去审核').format(approvals_waiting)) }}
+            </div>
+          {% else %}{{ empty('全部处理完了！') }}{% endif %}
+        {% endif %}
       {% endif %}
     </section>
     {% include 'preview/trend.html' %}

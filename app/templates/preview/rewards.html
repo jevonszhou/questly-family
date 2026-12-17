@@ -17,8 +17,19 @@
         <div class="tools reward-actions">
           <button type="button" class="ok redeem-button"{% if not r.active %} disabled{% endif %} data-preview-dialog="preview-redeem-{{ r._id }}"
                   aria-label="{{ _('兑换') }} · {{ r.title }}" aria-haspopup="dialog">{{ _('兑换') }}</button>
-          <button type="button" class="link" data-preview-dialog="preview-reward-{{ r._id }}">{{ _('编辑') }}</button>
-          <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('parent.update_reward', reward_id=r._id) }}">{{ csrf_field() }}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}"><button type="submit" name="action" value="toggle" class="link">{{ _('下架') if r.active else _('上架') }}</button></form>
+          <button type="button" class="bare reward-more" data-preview-dropdown aria-controls="reward-menu-{{ r._id }}"
+                  aria-expanded="false" aria-label="{{ _('更多') }} · {{ r.title }}">{{ _('更多') }}{{ icon('down', 14) }}</button>
+          <div class="preview-dropdown reward-menu" id="reward-menu-{{ r._id }}" hidden>
+            <button type="button" class="pick" data-preview-dialog="preview-reward-{{ r._id }}">{{ _('编辑') }}</button>
+            <form method="post" id="reward-toggle-{{ r._id }}-{{ r.stock_revision|default(0) }}"
+                  {% if partial_forms %}data-partial-form{% endif %} action="{{ url_for('parent.update_reward', reward_id=r._id) }}">
+              {{ csrf_field() }}
+              <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+              <input type="hidden" name="stock_revision" value="{{ r.stock_revision|default(0) }}">
+              <input type="hidden" name="action" value="toggle">
+              <button type="submit" class="pick">{{ _('下架') if r.active else _('上架') }}</button>
+            </form>
+          </div>
         </div>
         {{ reward_checkout(r, redemption_scope) }}
         <dialog class="preview-dialog preview-editor reward-editor" id="preview-reward-{{ r._id }}" aria-label="{{ _('编辑奖励') }}">

@@ -1,10 +1,13 @@
 {% from 'partials/preview_icons.html' import icon %}
-{% macro notice(category, message, celebration=false) -%}
+{% macro notice(category, message, celebration=false, undo_form='') -%}
   {% set tone = {'warning': 'warn', 'danger': 'error'}.get(category, category) %}
   {% if tone not in ('info', 'success', 'warn', 'error') %}{% set tone = 'info' %}{% endif %}
   <div class="flash flash--{{ tone }}" role="{{ 'alert' if tone in ('warn', 'error') else 'status' }}"{% if celebration %} data-celebrate{% endif %}>
     <span class="flash__icon">{{ icon(tone, 21) }}</span>
     <span class="flash__text">{{ message }}</span>
+    {% if undo_form %}
+      <button type="submit" class="reward-undo" form="{{ undo_form }}" name="undo" value="1">{{ _('撤销操作') }}</button>
+    {% endif %}
     <button type="button" class="flash__x" data-dismiss aria-label="{{ _('关闭') }}">{{ icon('close', 18) }}</button>
   </div>
 {%- endmacro %}
@@ -22,7 +25,11 @@
   {% set messages = get_flashed_messages(with_categories=true) %}
   {% if messages or celebrate %}
     <div class="flashes">
-      {% for category, message in messages %}{{ notice(category, _(message)) }}{% endfor %}
+      {% for category, message in messages %}
+        {% if category == 'reward-visibility' %}
+          {{ notice('info', message.text, undo_form=message.undo_form if preview_ui and request.endpoint == 'parent.rewards' else '') }}
+        {% else %}{{ notice(category, _(message)) }}{% endif %}
+      {% endfor %}
       {% if celebrate %}{{ notice('success', celebrate, true) }}{% endif %}
     </div>
   {% endif %}

@@ -38,11 +38,20 @@ def home():
         "kid_id": kid["_id"], "kind": {"$in": EARNED_KINDS}, "delta": {"$gt": 0},
     }).sort("created_at", -1).limit(8))
     if preview_layout():
+        scope = {"kid_id": kid["_id"]}
+        claims = list(db.quest_claims.find(scope).sort("created_at", -1).limit(3))
+        orders = redemptions_for(db, kid["_id"], limit=3)
+        claim_count, order_count = len(claims), len(orders)
+        # Only mixed histories display totals. A full preview may be truncated.
+        if claims and orders:
+            if claim_count == 3:
+                claim_count = db.quest_claims.count_documents(scope)
+            if order_count == 3:
+                order_count = db.redemptions.count_documents(scope)
         return render_navigation_page(
             "preview/home.html", **dashboard_preview(db, kid, now, quests=quests, rewards=rewards),
             goal=goal, goal_chosen=chosen, goal_reached=bool(goal and balance >= goal["cost"]),
-            claims=list(db.quest_claims.find({"kid_id": kid["_id"]}).sort("created_at", -1).limit(3)),
-            redemptions=redemptions_for(db, kid["_id"], limit=3),
+            claims=claims, redemptions=orders, claim_count=claim_count, order_count=order_count,
             history=earnings,
         )
 

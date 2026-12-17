@@ -804,13 +804,28 @@ body.preview-ui .blobs { display: none; }
 .preview-ui .reward-checkout .orange { display: inline-flex; align-items: center; gap: 5px; }
 .preview-ui .reward-checkout .coin { width: 20px; height: 20px; }
 .preview-ui .reward-checkout [role=status] { color: #ac5316; }
+.preview-ui .requests .head, .preview-ui .request-links { flex-wrap: wrap; }
+.preview-ui .request-links { display: flex; gap: 4px 12px; }
+.preview-ui .requests .link { min-height: 44px; color: var(--theme-ink, #087557); }
+.preview-ui .family-pending { align-content: center; gap: 6px; overflow-wrap: anywhere; }
+.preview-ui .family-pending .link, .preview-ui .request-links .link {
+  background: var(--theme-wash, #f1faf6); padding: 6px 10px; border-radius: 10px; font-weight: 600;
+}
+.preview-ui .reward-actions :is(.redeem-button, .reward-more) { min-width: 44px; min-height: 44px; }
 .preview-ui .reward-actions .redeem-button { font-weight: 600; }
+.preview-ui .reward-actions .reward-more { gap: 2px; color: #536678; font-size: .9rem; }
+.preview-ui .reward-more:is(:hover, [aria-expanded="true"]) { color: var(--theme-ink, #087557); background: var(--theme-wash, #f1faf6); }
+.preview-ui .preview-dropdown.reward-menu { width: min(166px, calc(100vw - 24px)); }
+.preview-ui .notice-stack .reward-undo {
+  flex: none; min-width: 44px; min-height: 44px; padding: 0 6px; color: var(--tone); font-weight: 650;
+}
+.preview-ui .notice-stack .reward-undo:hover { background: var(--tint); }
 @media (max-width: 480px) {
   .modern-parent .preview-header .right:has([data-preview-approval-dot]) { gap: 2px; }
   .modern-parent .preview-header .mode { gap: 4px; padding-inline: 9px; white-space: nowrap; }
   .modern-parent .preview-header .preview-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .preview-ui .reward-actions { column-gap: 6px; margin-top: 7px; }
-  .preview-ui .reward-actions .link { min-height: 34px; padding-inline: 0; }
+  .preview-ui .reward-actions .reward-more { font-size: .81rem; }
 }
 @media (max-width: 360px) {
   .modern-parent .preview-header .bell { min-width: 34px; }
