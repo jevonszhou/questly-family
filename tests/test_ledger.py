@@ -7,7 +7,7 @@ from bson import ObjectId
 from pymongo import MongoClient
 
 from app.services.ledger import family_totals, records_for
-from app.views.preview import _period_net, _trend
+from app.views.preview import _trend
 
 
 URI = os.environ.get("QUESTLY_TEST_MONGO_URI")
@@ -43,8 +43,9 @@ class LedgerTests(unittest.TestCase):
         for period, net, earned in ((7, -10, 2), (30, 33, 5)):
             chart = _trend(self.db, self.child, local, period)
             self.assertEqual((chart["net"], chart["credit"], chart["debit"]), (net, earned, 22))
-            self.assertEqual(_period_net(self.db, self.child, local, period), net)
-            self.assertEqual(_period_net(self.db, ObjectId(), local, period), 0)
+            empty = _trend(self.db, ObjectId(), local, period)
+            self.assertEqual((empty["net"], empty["credit"], empty["debit"]), (0, 0, 0))
+            self.assertEqual(len(empty["points"]), period)
 
     def test_ledger_cursor_is_child_scoped_and_search_is_literal(self):
         ids = [self.entry("quest", 5, self.start, reason="Read .*") for _ in range(5)]

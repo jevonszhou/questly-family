@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from flask import g, jsonify, render_template, request, url_for
 
-from ..billing import current_analysis_allowed, family_data_allowed
+from ..billing import family_data_allowed
 from ..db import get_db
 from ..models import annotate_rewards, list_kids, list_rewards, oid, quests_for_kid
 from ..services.points import EARNED_KINDS
@@ -102,13 +102,12 @@ def period_response(db, child, local, *, wallet=False):
             or not preview_layout() or (g.user["role"] != "kid" and not navigation_enabled())):
         return None
     days = 30 if request.args.get("days") == "30" else 7
-    chart = _trend(db, child["_id"], local, days) if current_analysis_allowed() else None
+    chart = _trend(db, child["_id"], local, days)
     data = {"preview_chart": chart}
     if wallet:
         data["wallet_days"] = days
-    net = chart["net"] if chart else _period_net(db, child["_id"], local, days)
     return jsonify(schema="wallet-v1", scope=member_scope(), kid=str(child["_id"]),
-                   days=days, net=net, trend=render_template("preview/trend.html", **data))
+                   days=days, net=chart["net"], trend=render_template("preview/trend.html", **data))
 
 
 def dashboard_preview(db, child, local, *, quests=None, rewards=None):
@@ -117,7 +116,7 @@ def dashboard_preview(db, child, local, *, quests=None, rewards=None):
         "preview_pet": active_pet(db, child["_id"]),
         "preview_tasks": quests_for_kid(db, child, local) if quests is None else quests,
         "preview_rewards": annotate_rewards(db, list_rewards(db), child, local) if rewards is None else rewards,
-        "preview_chart": _trend(db, child["_id"], local, period) if current_analysis_allowed() else None,
+        "preview_chart": _trend(db, child["_id"], local, period),
     }
 
 
@@ -127,15 +126,6 @@ def _period_filter(child_id, local, period):
     since = datetime.combine(first, time.min, local.tzinfo)
     until = datetime.combine(today + timedelta(days=1), time.min, local.tzinfo)
     return {"kid_id": child_id, "created_at": {"$gte": since, "$lt": until}}
-
-
-def _period_net(db, child_id, local, period):
-    # A child can see their own net change even without the family analysis chart.
-    result = db.transactions.aggregate([
-        {"$match": _period_filter(child_id, local, period)},
-        {"$group": {"_id": None, "net": {"$sum": "$delta"}}},
-    ])
-    return next(result, {"net": 0})["net"]
 
 
 def _trend(db, child_id, local, period):
@@ -173,7 +163,6 @@ def _trend(db, child_id, local, period):
                 credit=sum(row[0] for row in totals.values()), debit=sum(row[1] for row in totals.values()), period=period)
 
 
-
 def records_preview(db, child, local):
     if not preview_layout():
         return {}
@@ -181,10 +170,10 @@ def records_preview(db, child, local):
     kid_id = child["_id"]
     data = {"ledger_kinds": KINDS}
     if request.args.get("tab") != "history":
-        chart = _trend(db, kid_id, local, period) if current_analysis_allowed() else None
+        chart = _trend(db, kid_id, local, period)
         data.update(
             preview_pet=active_pet(db, kid_id), preview_chart=chart, wallet_days=period,
-            wallet_net=chart["net"] if chart else _period_net(db, kid_id, local, period),
+            wallet_net=chart["net"],
         )
     else:
         if all_children_selected():

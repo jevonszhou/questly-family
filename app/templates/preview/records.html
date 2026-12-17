@@ -1,5 +1,5 @@
 {% from 'partials/preview_icons.html' import icon %}
-{% from 'preview/components.html' import period_picker, points_dialog, empty, card_link, approval_row with context %}
+{% from 'preview/components.html' import points_dialog, empty, card_link, approval_row with context %}
 {% set child = kid %}
 {% set history_view = request.args.get('tab') == 'history' %}
 {% set endpoint = 'kid.stuff' if preview_is_child else 'parent.kid_detail' %}
@@ -9,20 +9,6 @@
 {% macro history_link(mode, text) -%}
   <a class="preview-link {{ 'ok' if history_mode == mode else 'outline small' }}"
      href="{{ url_for(endpoint, tab='history', records=mode, **member) }}"{% if history_mode == mode %} aria-current="page"{% endif %}{% if pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(text) }}</a>
-{%- endmacro %}
-{% macro history_types() -%}
-  <div class="history-types" role="group" aria-label="{{ _('历史记录') }}">
-    {{ history_link('ledger', '积分流水') }}
-    {{ history_link('applications', '申请记录') }}
-    {{ history_link('redemptions', '奖励订单') }}
-    {{ history_link('pets', '宠物事件') }}
-  </div>
-{%- endmacro %}
-{% macro history_search() -%}
-  <div class="history-search">
-    <input name="q" maxlength="120" value="{{ history_params.q }}" type="search" placeholder="{{ _('搜索记录') }}" aria-label="{{ _('搜索记录') }}">
-    <button type="submit" class="outline small">{{ _('搜索') }}</button>
-  </div>
 {%- endmacro %}
 {% macro ledger_row(t) -%}
 <div class="row">
@@ -40,14 +26,18 @@
   <section class="card">
     <div class="head history-head">
       <h2>{{ _('历史记录') }}</h2>
-      {% if not preview_is_child %}{{ history_types() }}{% endif %}
     </div>
-    <form class="history-filter{% if preview_is_child %} history-filter--child{% endif %}" method="get" action="{{ wallet_url }}" data-preview-get>
+    <form class="history-filter" method="get" action="{{ wallet_url }}" data-preview-get>
       <input type="hidden" name="tab" value="history">
       {% if not preview_is_child %}<input type="hidden" name="show" value="{{ member.show }}">{% endif %}
       <input type="hidden" name="records" value="{{ history_mode }}">
       {% if history_reference %}<input type="hidden" name="ref" value="{{ history_reference }}">{% endif %}
-      {{ history_types() if preview_is_child else history_search() }}
+      <div class="history-types" role="group" aria-label="{{ _('历史记录') }}">
+        {{ history_link('ledger', '积分流水') }}
+        {{ history_link('applications', '申请记录') }}
+        {{ history_link('redemptions', '奖励订单') }}
+        {{ history_link('pets', '宠物事件') }}
+      </div>
       <select id="history-filter" name="filter" aria-label="{{ _('筛选记录') }}" data-preview-submit>
         <option value="">{{ _('所有') }}</option>
         {% for code, text in history_options.items() %}
@@ -72,7 +62,10 @@
           </div>
         </div>
       </details>
-      {% if preview_is_child %}{{ history_search() }}{% endif %}
+      <div class="history-search">
+        <input name="q" maxlength="120" value="{{ history_params.q }}" type="search" placeholder="{{ _('搜索记录') }}" aria-label="{{ _('搜索记录') }}">
+        <button type="submit" class="outline small">{{ _('搜索') }}</button>
+      </div>
     </form>
     {% if history_reference %}
       {% set params = dict(history_params, **member) %}
@@ -112,8 +105,10 @@
   {% include 'preview/hero.html' %}
   <section class="card wallet-summary" aria-label="{{ _('积分账户') }}">
     <div><span>{{ _('累计获得') }}</span><strong class="orange" data-wallet-earned>{{ "{:,}".format(kid.lifetime_points or 0) }}</strong></div>
-    <div aria-live="polite"><span>{{ _('本期净变动') }}</span><strong class="{{ 'red' if wallet_net > 0 else 'green' }}" data-wallet-net>{{ wallet_net|signed }}</strong></div>
-    {{ period_picker(wallet_days) }}
+    <div aria-live="polite">
+      <span>{{ _('本期净变动') }} · <span data-wallet-range>{{ _('近 30 天') if wallet_days == 30 else _('近 7 天') }}</span></span>
+      <strong class="{{ 'red' if wallet_net > 0 else 'green' }}" data-wallet-net>{{ wallet_net|signed }}</strong>
+    </div>
     <p>{{ _('累计获得只计任务奖励和家长加分。净变动包括期初积分、退款及本期其他收支。') }}</p>
   </section>
   <div class="grid">

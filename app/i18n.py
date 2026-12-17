@@ -64,6 +64,12 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "家长和孩子都可以在首页和积分账户查看积分趋势。选择近 7 天或近 30 天，即可查看每日获得的积分和本期收支。":
+        "Parents and children can now see points trends on the home page and in the points account. Choose the last 7 or 30 days to see daily earnings and the total points earned and spent.",
+    "在积分账户切换统计周期时，本期净变动同步更新。家长切换孩子时会保留所选周期。":
+        "The net change in the points account updates when you change the date range. Parents keep the selected range when switching children.",
+    "家长模式的历史记录将四个分类移到筛选栏左侧，类型和日期筛选紧随其后，搜索框移到右侧。":
+        "In parent mode, the four history tabs now appear on the left, followed by the type and date filters. The search box is on the right.",
     "登录、注册和找回密码页面为手机状态栏留出空间，应用标志和语言菜单不再与系统图标重叠。":
         "On phones, the logo and language menu now sit below the status bar on the sign-in, registration and password reset screens.",
     "选择身份、输入 PIN 和查看隐私政策时，页头从开始滚动就保持固定，并采用与家庭总览一致的半透明磨砂效果。":
@@ -580,6 +586,9 @@ ENGLISH = {
     "申请说明": "Submission note", "申请说明（选填）": "Submission note (optional)",
     "审核意见": "Review feedback", "审核意见（选填）": "Review feedback (optional)",
     "已完成步骤": "Completed steps",
+    "积分趋势": "Points trend", "统计周期": "Time period",
+    "获得积分": "Earned", "消耗积分": "Spent", "每日获得的积分": "Points earned per day",
+    "近 7 天": "Last 7 days", "近 30 天": "Last 30 days", "今天": "Today",
     "今日任务进度": "Today's quest progress",
     "查看任务": "View quests",
     "已完成 {0} 次 · 待审核 {1} 次": "{0} completed · {1} awaiting review",

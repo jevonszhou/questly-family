@@ -1,4 +1,4 @@
-const CACHE_NAME = "questly-static-v59";
+const CACHE_NAME = "questly-static-v63";
 const STATIC_ASSETS = [
   "/static/css/style.css?v=37",
   "/static/js/app.js?v=10",

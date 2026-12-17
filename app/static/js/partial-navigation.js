@@ -276,7 +276,6 @@
     const controller = new AbortController();
     walletRequest = { form, controller };
     const timer = setTimeout(() => controller.abort(), 12000);
-    const summary = form.closest(".wallet-summary, [data-trend-panel]");
     form.setAttribute("aria-busy", "true");
     try {
       const response = await fetch(url, {
@@ -296,7 +295,9 @@
       if (!trend || String(payload.days) !== days || !Number.isInteger(payload.net)) {
         throw new Error("Invalid wallet period");
       }
-      const net = summary.querySelector("[data-wallet-net]");
+      const net = main.querySelector("[data-wallet-net]");
+      const range = main.querySelector("[data-wallet-range]");
+      if (range) range.textContent = form.elements.days.selectedOptions[0].textContent;
       const panel = main.querySelector("[data-trend-panel]");
       if (net) {
         net.textContent = payload.net > 0 ? "+" + payload.net : String(payload.net);

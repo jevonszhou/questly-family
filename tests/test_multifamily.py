@@ -270,8 +270,10 @@ class MultiFamilyTests(unittest.TestCase):
             db.family_settings.update_one({"_id": "family"}, {"$set": {"points_rules.max_manual_delta": 2}})
         kid_dashboard = self.get(kid, root_url + "/dashboard").json
         self.assertIsNone(kid_dashboard["trend"])
-        self.assertIn("今日任务进度", self.get(kid, "/me/").get_data(as_text=True))
-        self.assertNotIn('class="card trend"', self.get(kid, "/me/").get_data(as_text=True))
+        home = self.get(kid, "/me/").get_data(as_text=True)
+        self.assertNotIn("今日任务进度", home)
+        self.assertIn('class="card trend"', home)
+        self.assertEqual(home.count('class="dot"'), 7)
         self.assertEqual(self.get(kid, root_url + f"/ledger?kid_id={sibling['_id']}").status_code, 404)
         self.assertEqual(self.get(self.web, root_url + "/parent/analysis").status_code, 403)
         step_url = f"/me/quests/{task}/steps/page"
@@ -1002,6 +1004,14 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             return response.json["mainHtml"]
 
+        def assert_toolbar(page):
+            toolbar = page.split('<form class="history-filter"', 1)[1].split('</form>', 1)[0]
+            self.assertEqual(page.count('class="history-types"'), 1)
+            self.assertEqual(page.count('class="history-search"'), 1)
+            self.assertLess(toolbar.index('class="history-types"'), toolbar.index('id="history-filter"'))
+            self.assertLess(toolbar.index('id="history-filter"'), toolbar.index('<details class="history-dates">'))
+            self.assertLess(toolbar.index('<details class="history-dates">'), toolbar.index('class="history-search"'))
+
         all_records = path + "&show=all"
         events = html(path + "&records=pets")
         self.assertIn("<b>所有</b>", events)
@@ -1021,8 +1031,8 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn("昨日任务", html(link))
         first = html(path + "&records=applications&filter=approved" + date_filter)
         self.assertIn("当日任务-30", first)
-        self.assertLess(first.index('class="history-types"'), first.index('<form class="history-filter"'))
-        self.assertLess(first.index('class="history-search"'), first.index('id="history-filter"'))
+        assert_toolbar(first)
+        assert_toolbar(combined)
         self.assertIn('name="show" value="child"', first)
         self.assertIn("show=child", re.search(r'href="([^"]*before=[^"]+)"', first)[1])
         self.assertIn('<details class="history-dates">', first)
@@ -1046,12 +1056,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.unlock(self.web, child, "4321")
         child_page = html(f"/me/stuff?tab=history&records=pets&kid_id={other}&ref={transaction}")
         self.assertIn("我的生命值联动", child_page)
-        toolbar = child_page.split('<form class="history-filter', 1)[1].split('</form>', 1)[0]
-        self.assertEqual(child_page.count('class="history-types"'), 1)
-        self.assertEqual(child_page.count('class="history-search"'), 1)
-        self.assertLess(toolbar.index('class="history-types"'), toolbar.index('id="history-filter"'))
-        self.assertLess(toolbar.index('id="history-filter"'), toolbar.index('<details class="history-dates">'))
-        self.assertLess(toolbar.index('<details class="history-dates">'), toolbar.index('class="history-search"'))
+        assert_toolbar(child_page)
         self.assertNotIn('class="date-value"', child_page)
         self.assertIn("95 → 100", child_page)
         self.assertNotIn("别人的生命值", child_page)
@@ -1103,7 +1108,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=46", html)
+            self.assertIn("family-layout.css?v=50", html)
             self.assertIn("family-preview.js?v=15", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
@@ -1286,6 +1291,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(article.count("<li>"), len(notes))
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
+        self.assertIn("points trends", by_version["1.23.4"])
+        self.assertIn("four history tabs", by_version["1.23.4"])
         self.assertIn("below the status bar", by_version["1.23.3"])
         self.assertIn("Headers stay in place", by_version["1.23.3"])
         self.assertIn("mobile navigation bar", by_version["1.23.3"])
@@ -1726,6 +1733,55 @@ class MultiFamilyTests(unittest.TestCase):
                 "user_id": kid["_id"], "event": "points_awarded",
             }), 1)
 
+    def test_parent_dashboard_trend_is_child_scoped_without_family_analysis(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", MODERN_UI_FAMILIES=None)
+        self.onboard(self.web, "chart-owner")
+        family = self.create_family(self.web, "chart-owner", "趋势家庭")
+        self.unlock(self.web, family["user_id"], "904321")
+        for name in ("小甲", "小乙"):
+            self.post(self.web, "/parent/family/kids", "/parent/family", name=name, pin="4321", points="25")
+        with self.app.app_context():
+            db = family_db(family["family_id"])
+            a, b = [db.users.find_one({"name": name})["_id"] for name in ("小甲", "小乙")]
+            stamp = now()
+            db.transactions.insert_many([
+                {"kid_id": a, "kind": kind, "delta": delta, "created_at": stamp - timedelta(days=age)}
+                for kind, delta, age in (("quest", 5, 0), ("parent_award", 7, 8), ("parent_deduct", -2, 0),
+                                         ("redeem", -3, 2), ("refund", 3, 1), ("quest", 500, 31))
+            ])
+
+        path = f"/parent/?kid={a}"
+        page = self.get(self.web, path).get_data(as_text=True)
+        self.assertIn("积分趋势", page)
+        self.assertNotIn("今日任务进度", page)
+        self.assertIn("今日任务", page)
+        self.assertNotIn("/membership/data", page)
+        self.assertEqual(page.count('class="dot"'), 7)
+        self.assertIn('class="green">+5</b>', page)
+        self.assertIn('class="orange">−5</b>', page)
+        wallet = self.get(self.web, f"/parent/kid/{a}").get_data(as_text=True)
+        self.assertIn("最近流水", wallet)
+        self.assertIn("积分趋势", wallet)
+        self.assertNotIn("今日任务进度", wallet)
+        self.assertNotIn("/membership/data", wallet)
+        self.assertIn('class="green">+5</b>', wallet)
+        self.assertIn('class="orange">−5</b>', wallet)
+        self.assertEqual(wallet.count('class="dot"'), 7)
+        self.assertIn("data-wallet-range>近 7 天<", wallet)
+        for days, credit in ((30, 12), (7, 5)):
+            result = self.web.get(f"{path}&days={days}", base_url=HOST,
+                                  headers={"X-Questly-Partial": "wallet-v1"}).json
+            self.assertEqual((result["kid"], result["days"]), (str(a), days))
+            self.assertIn(f'class="green">+{credit}</b>', result["trend"])
+            self.assertEqual(result["trend"].count('class="dot"'), days)
+        self.web.set_cookie("questly_locale", "en", domain="questly.test")
+        second = self.web.get(f"/parent/?kid={b}&days=30", base_url=HOST,
+                              headers={"X-Questly-Partial": "main-v1"}).json["mainHtml"]
+        for text in ("Points trend", "Last 30 days", "Today", "Earned", "Spent", "+0</b>", "−0</b>"):
+            self.assertIn(text, second)
+        self.assertEqual(second.count('class="dot"'), 30)
+        self.assertIn(f"kid={a}&amp;days=30", second)
+
     def test_wallet_for_both_roles_without_analysis_and_with_analysis(self):
         self.onboard(self.web, "wallet-scope")
         owner = self.create_family(self.web, "wallet-scope", "积分账户家庭")
@@ -1750,10 +1806,16 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual((period["days"], period["net"]), (days, expected))
             self.assertEqual(period["kid"], str(child["_id"]))
             self.assertNotIn("mainHtml", period)
-            self.assertNotIn("class=\"plot\"", period["trend"])
+            self.assertEqual(period["trend"].count('class="dot"'), days)
+            self.assertEqual(period["trend"].count('name="days"'), 1)
+            self.assertIn('class="green">+0</b>', period["trend"])
         self.assertIn('name="amount" value="3" min="1" max="3"', html)
         self.assertIn(f'/parent/kid/{other["_id"]}?days=30', html)
-        self.assertNotIn('class="card trend"', html)
+        self.assertIn('class="card trend"', html)
+        self.assertEqual(html.count('name="days"'), 1)
+        self.assertLess(html.index('data-trend-panel'), html.index('name="days"'))
+        self.assertIn("data-wallet-range>近 30 天<", html)
+        self.assertEqual(html.count('class="dot"'), 30)
         fields = {name: re.search(fr'name="{name}" value="([^"]+)"', html)[1]
                   for name in ("_csrf", "member_scope", "idempotency_key", "next")}
         award = {**fields, "amount": "3", "reason": "阅读", "kid_id": str(child["_id"])}
@@ -1763,11 +1825,31 @@ class MultiFamilyTests(unittest.TestCase):
         parent = self.web.get(path, base_url=HOST, headers=headers).json["mainHtml"]
         self.assertIn("data-wallet-earned>3<", parent)
         self.assertIn("data-wallet-net>+3<", parent)
+        self.assertIn('class="green">+3</b>', parent)
+        sibling = self.web.get(f"/parent/kid/{other['_id']}?days=30", base_url=HOST, headers=headers).json["mainHtml"]
+        self.assertIn("data-wallet-net>+150<", sibling)
+        self.assertIn('class="green">+0</b>', sibling)
+        self.assertEqual(sibling.count('class="dot"'), 30)
         self.post(self.web, "/switch", "/parent/")
         self.unlock(self.web, child["_id"], "4321")
         page = self.get(self.web, "/me/stuff?days=30&kid=" + str(other["_id"])).get_data(as_text=True)
         self.assertIn("data-wallet-net>+28<", page)
-        self.assertNotIn('class="card trend"', page)
+        self.assertIn("最近流水", page)
+        self.assertIn("data-wallet-range>近 30 天<", page)
+        self.assertNotIn("今日任务进度", page)
+        self.assertIn('class="card trend"', page)
+        self.assertEqual(page.count('name="days"'), 1)
+        self.assertLess(page.index('data-trend-panel'), page.index('name="days"'))
+        self.assertEqual(page.count('class="dot"'), 30)
+        self.assertIn('class="green">+3</b>', page)
+        for route in ("/me/", "/me/stuff"):
+            for days, net in ((7, 3), (30, 28)):
+                result = self.web.get(f"{route}?days={days}&kid={other['_id']}", base_url=HOST,
+                                      headers={"X-Questly-Partial": "wallet-v1"}).json
+                self.assertEqual((result["kid"], result["net"]), (str(child["_id"]), net))
+                self.assertIn('class="green">+3</b>', result["trend"])
+                self.assertEqual(result["trend"].count('class="dot"'), days)
+                self.assertEqual(result["trend"].count('name="days"'), 1)
         self.assertNotIn("初始积分", self.get(self.web, "/me/").get_data(as_text=True))
         with self.app.app_context():
             registry().families.update_one({"_id": owner["family_id"]}, {"$set": {"analysis_policy": "free"}})
