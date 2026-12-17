@@ -64,6 +64,20 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "孩子首页优先展示存分目标和今日任务。提交任务后，原处会显示待审核状态和预计积分。":
+        "Children now see their savings goal and today’s tasks first. Submitted tasks show their pending status and estimated points.",
+    "家长可从家庭总览查看全家的待审核申请。孩子可从“我的申请”分别查看任务申请和奖励订单。":
+        "Parents can review requests for all children from the family overview. Children can open task requests and reward orders separately from My requests.",
+    "新建或编辑任务时，可明确选择“所有孩子”或指定孩子，保存前还能核对分配对象、频率和每次积分。":
+        "Assign a task to all children or select individual children. Check who will receive it, how often it repeats and how many points it earns before saving.",
+    "积分增加用绿色显示，减少用橙色显示。趋势图标明每日获得的积分，方便与账户余额区分。":
+        "Gains appear in green and deductions in orange. The chart is now labeled “Daily points earned” to distinguish it from your balance.",
+    "兑换前可对比积分余额的变化，开启联动后还能看到宠物生命值的变化。家长误将奖励下架时可以立即撤销。":
+        "Preview your points balance before and after a redemption, along with any linked change to your pet’s health. Parents can undo an accidental removal from the shop.",
+    "首页、积分账户和宠物页会显示你选的小狗、猫咪、兔子或恐龙。":
+        "The home, points and pet pages now show the dog, cat, rabbit or dinosaur you chose.",
+    "手机上的历史记录更易读，弹窗关闭按钮更容易点按。“关于应用”中的版本号移到了 Questly 名称旁。":
+        "History is easier to read on phones, and dialog close buttons are easier to tap. The About screen now shows the version next to the Questly name.",
     "欢迎体验 Questly 首个公测版！邀请家人加入同一个家庭，在家长模式和孩子模式之间切换。":
         "Welcome to the first public beta of Questly! Invite family members to join your household and switch between parent and child modes.",
     "把阅读、运动或家务设为每日或每周任务。孩子完成后提交，家长审核通过即可发放积分。":

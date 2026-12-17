@@ -1281,7 +1281,10 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertGreaterEqual(page.count('class="locale-label"><svg'), 3)
             self.assertNotIn("㊥", page)
             self.assertNotIn("Ⓐ", page)
-        self.assertIn(RELEASE_NOTES[0][2][0], settings)
+        for note in RELEASE_NOTES[0][2]:
+            self.assertIn(note, settings)
+        selected = re.findall(r'aria-pressed="true">\s*<span>v([^<]+)</span>', settings)
+        self.assertEqual(selected, [VERSION_LABEL])
         about_title = f"<h3><span>Questly</span> <strong>{VERSION_LABEL}</strong></h3>"
         self.assertIn(about_title, settings)
         self.assertNotIn("系统版本", settings)
@@ -1299,6 +1302,10 @@ class MultiFamilyTests(unittest.TestCase):
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
         self.assertNotIn("1.23.4", by_version)
         self.assertNotIn("1.7.6", by_version)
+        update = by_version["1.0.1 Beta"]
+        for phrase in ("savings goal", "reward orders", "all children", "Daily points earned",
+                       "pet’s health", "dinosaur", "About screen"):
+            self.assertIn(phrase, update)
         beta = by_version["1.0.0 Beta"]
         for phrase in ("first public beta", "weekly quests", "7 or 30 days", "rewards", "virtual pet", "HarmonyOS"):
             self.assertIn(phrase, beta)
