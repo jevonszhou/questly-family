@@ -21,6 +21,18 @@ bp = Blueprint("kid", __name__, url_prefix="/me")
 bp.after_request(vary_navigation)
 
 
+def _home_tasks(quests, claims):
+    """Keep the latest submission in place while leaving room for actionable tasks."""
+    latest = claims[0].get("quest_id") if claims and claims[0]["status"] == "pending" else None
+
+    def priority(task):
+        if task["state"] == "open" or (task["_id"] == latest and task["state"] == "pending"):
+            return int(bool(task["steps_left"]))
+        return 2 if task["state"] == "pending" else 3
+
+    return sorted(quests, key=priority)[:3]
+
+
 @bp.get("/")
 @kid_required
 def home():
@@ -49,7 +61,7 @@ def home():
             if order_count == 3:
                 order_count = db.redemptions.count_documents(scope)
         return render_navigation_page(
-            "preview/home.html", **dashboard_preview(db, kid, now, quests=quests, rewards=rewards),
+            "preview/home.html", **dashboard_preview(db, kid, now, quests=_home_tasks(quests, claims), rewards=rewards),
             goal=goal, goal_chosen=chosen, goal_reached=bool(goal and balance >= goal["cost"]),
             claims=claims, redemptions=orders, claim_count=claim_count, order_count=order_count,
             history=earnings,
@@ -171,7 +183,7 @@ def finish_quest(quest_id):
         flash(error, "warn")
     elif not claim.get("replayed"):
         notify_claim_waiting(db, g.user, quest)
-        session["celebrate"] = f"已提交申请，家长通过后将获得 {claim['points']} 积分。"
+        session["celebrate"] = translate("已提交申请，家长通过后将获得 {0} 积分。").format(claim["points"])
     return form_result(destination, accepted=not error)
 
 
@@ -307,6 +319,6 @@ def customize_companion():
         return unavailable
     ok = customize_pet(get_db(), g.user, request.form.get("name", ""),
                        request.form.get("species", "cat"))
-    flash("宠物外观已更新。" if ok else "还没有可修改的宠物。",
+    flash("宠物资料已更新。" if ok else "还没有可修改的宠物。",
           "success" if ok else "error")
     return form_result(destination, accepted=ok)

@@ -1,5 +1,5 @@
 {% from 'partials/preview_icons.html' import icon %}
-{% from 'preview/components.html' import art, empty with context %}
+{% from 'preview/components.html' import art, empty, points with context %}
 {% from 'partials/quest_applications.html' import note_field with context %}
 {% macro current_task(targets, index, shared=false) -%}
   {% set member, task = targets[0] %}
@@ -16,7 +16,7 @@
       <small>{{ recipient }} · {{ _(once.get(task.repeat, '每天一次')) if task.limit == 1 else _(schedule.get(task.repeat, '每天 {0} 次')).format(task.limit) }}</small>
       {% if shared and pending and ready %}<small>{{ _('待审核') }} · {{ pending|map(attribute='0.name')|join('、') }}</small>{% endif %}
     </div>
-    <strong class="red">{{ task.points|signed }}</strong>
+    {{ points(task.points, pending and not ready) }}
     {% if ready %}
       <button type="button" class="outline small" data-preview-dialog="proxy-{{ key }}" aria-haspopup="dialog">{{ _('代为提交') }}</button>
     {% elif pending %}
@@ -29,7 +29,7 @@
     {% set eligible = ready|rejectattr('1.steps_left')|list %}
     <dialog class="preview-dialog proxy-claim" id="proxy-{{ key }}" aria-labelledby="proxy-title-{{ key }}">
       <div class="head"><h2 id="proxy-title-{{ key }}">{{ _('代为提交') }}</h2><button class="bare" type="button" data-preview-close aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></div>
-      <div class="row">{{ art(task.emoji) }}<div class="grow"><b>{{ task.title }}</b>{% if task.description %}<small>{{ task.description }}</small>{% endif %}</div><strong class="red">{{ task.points|signed }}</strong></div>
+      <div class="row">{{ art(task.emoji) }}<div class="grow"><b>{{ task.title }}</b>{% if task.description %}<small>{{ task.description }}</small>{% endif %}</div>{{ points(task.points) }}</div>
       <form method="post" action="{{ url_for('parent.submit_for_child', quest_id=task._id) }}"{% if partial_forms %} data-partial-form{% endif %}>
         {{ csrf_field() }}{{ idempotency_field() }}
         <input type="hidden" name="member_scope" value="{{ claim_scope }}">

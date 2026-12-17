@@ -38,18 +38,8 @@
           <textarea name="subtasks" rows="3">{% for t in q.subtasks or [] %}{{ t.text }}
 {% endfor %}</textarea>
         </label>
-        <fieldset class="field field--full">
-          <span>{{ _('分配对象') }}</span>
-          <div class="whochips">
-            {% for k in kids %}
-              <label class="whochip" style="--kid:{{ k.color }}">
-                <input type="checkbox" name="assigned_to" value="{{ k._id }}"
-                       {{ 'checked' if k._id in (q.assigned_to or []) }}>
-                <span>{{ k.avatar }} {{ k.name }}</span>
-              </label>
-            {% endfor %}
-          </div>
-        </fieldset>
+        {% set chosen = q.assigned_to or [] %}
+        {% include 'parent/_quest_audience.html' %}
         <div class="rowcard__actions">
           <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
           <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">

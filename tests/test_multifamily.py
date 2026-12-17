@@ -1110,8 +1110,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=52", html)
-            self.assertIn("family-preview.js?v=16", html)
+            self.assertIn("family-layout.css?v=53", html)
+            self.assertIn("family-preview.js?v=17", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
@@ -1381,6 +1381,10 @@ class MultiFamilyTests(unittest.TestCase):
                 self.assertIn("<b>所有</b>", self.get(self.web, url).get_data(as_text=True))
                 self.assertIn("<b>所有</b>", page(url))
         tasks = page(f"/parent/quests?kid={a}")
+        new_task = tasks.split('id="preview-quest-new"')[1].split('</dialog>')[0]
+        self.assertIn("data-all-children checked", new_task)
+        self.assertIn('class="quest-summary"', new_task)
+        self.assertIn(f'value="{a}" data-name="小甲" checked', tasks)
         self.assertIn("乙的任务", tasks)
         self.assertIn(f'/parent/quests?kid={a}&amp;show=child', tasks)
         single = page(f"/parent/quests?kid={a}&show=child")
@@ -1559,7 +1563,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(db.pets.find_one({"kid_id": uid})["hp"], 32)
         self.post(self.web, "/switch", "/parent/")
         self.unlock(self.web, uid, "4321")
-        self.assertIn("预计扣除 5 HP。", self.get(self.web, "/me/shop").get_data(as_text=True))
+        self.assertIn("生命值 <strong>32 → 27</strong>", self.get(self.web, "/me/shop").get_data(as_text=True))
         self.post(self.web, f"/me/shop/{reward['_id']}/buy", "/me/shop", quoted_cost="8", idempotency_key="a"*32)
         with self.app.app_context():
             order = db.redemptions.find_one({"status": "pending"})
@@ -1621,8 +1625,8 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertLess(header.index("data-preview-approval-dot"), header.index("data-navigation-unread"))
         self.assertIn('/parent/approvals?show=all', header)
         self.assertNotIn("/parent/news", html.split('id="preview-role"')[1])
-        self.assertIn("兑换后预计剩余 12 积分", html)
-        self.assertIn("预计扣除 8 HP。", html)
+        self.assertIn("积分 <strong>20 → 12</strong>", html)
+        self.assertIn("生命值 <strong>100 → 92</strong>", html)
         dialog = html.split(f'id="preview-redeem-{reward}"')[1].split("</dialog>")[0]
         action = f"/parent/kid/{b}/rewards/{reward}/redeem"
         self.assertIn(f'action="{action}"', dialog)
@@ -2355,6 +2359,50 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn('class="tabbar"', classic.get_data(as_text=True))
         self.assertIn("每天阅读", classic.get_data(as_text=True))
 
+
+    def test_child_dashboard_priorities_companions_and_pending_points(self):
+        from app.models import create_kid, set_kid_goal
+        self.onboard(self.web, "child-overview")
+        owner = self.create_family(self.web, "child-overview", "家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid = create_kid(db, "小甲", None, None, pin="4321", points=20)
+            goal = db.rewards.insert_one({"title": "大目标", "active": True, "cost": 50}).inserted_id
+            db.rewards.insert_one({"title": "小奖励", "active": True, "cost": 5})
+            set_kid_goal(db, kid, goal)
+            tasks = db.quests.insert_many([
+                {"title": f"任务{i}", "points": 5, "active": True, "repeat": "daily", "assigned_to": []}
+                for i in range(5)
+            ]).inserted_ids
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, kid, "4321")
+
+        def page(path="/me/"):
+            return self.get(self.web, path).get_data(as_text=True)
+
+        home = page()
+        self.assertLess(home.index("大目标"), home.index('id="today"'))
+        self.assertLess(home.index('id="today"'), home.index('class="card requests"'))
+        self.assertLess(home.index('class="card requests"'), home.index("data-trend-panel"))
+        self.assertNotIn("还没有申请，去完成任务吧！", home)
+        self.assertEqual(home.count('id="quest-claim-'), 3)
+        self.assertIn("每日获得", home)
+        self.post(self.web, f"/me/quests/{tasks[0]}/done", "/me/", idempotency_key="home-submit")
+        home = page()
+        self.assertIn("预计 +5", home.split('id="today"')[1].split("</section>")[0])
+        self.assertEqual(home.count('id="quest-claim-'), 2)
+        self.assertNotIn("history-head", page("/me/stuff?tab=history"))
+        for species, emoji in (("cat", "🐱"), ("dog", "🐶"), ("rabbit", "🐰"), ("dinosaur", "🦖")):
+            self.post(self.web, "/me/pet/customize", "/me/pet", name="小星星", species=species)
+            for path in ("/me/", "/me/stuff", "/me/pet"):
+                hero = page(path).split('class="hero"')[1].split('class="bar"')[0]
+                self.assertIn(f'data-pet="{species}"', hero)
+                self.assertIn(f'>{emoji}</span><span class="pet-label">小星星', hero)
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one(kid)["points"], 20)
+            db.family_settings.update_one({"_id": "family"}, {"$set": {"pet_rules.enabled": False}})
+        self.assertNotIn("生命值 <strong>", page("/me/shop"))
 
     def test_classic_child_navigation_and_partial_forms(self):
         self.app.config["MODERN_UI_FAMILIES"] = set()

@@ -139,16 +139,7 @@
       <textarea name="subtasks" rows="3"
                 placeholder="{{ _('收拾玩具') }}&#10;{{ _('放好衣服') }}&#10;{{ _('整理床铺') }}"></textarea>
     </label>
-    <fieldset class="field field--full">
-      <span>{{ _('分配对象 <em>（不勾选表示分配给所有孩子）</em>') | safe }}</span>
-      <div class="whochips">
-        {% for k in kids %}
-          <label class="whochip" style="--kid:{{ k.color }}">
-            <input type="checkbox" name="assigned_to" value="{{ k._id }}">
-            <span>{{ k.avatar }} {{ k.name }}</span>
-          </label>
-        {% endfor %}
-      </div>
-    </fieldset>
+    {% set chosen = [] %}
+    {% include 'parent/_quest_audience.html' %}
     <button class="btn btn--primary" type="submit">{{ _('添加任务') }}</button>
   </form>

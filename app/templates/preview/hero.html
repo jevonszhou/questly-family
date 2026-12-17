@@ -1,5 +1,7 @@
 {% from 'partials/preview_icons.html' import portrait, icon, coin, heart %}
-<div class="hero">
+{% set species = preview_pet.species|default('dog') %}
+{% set avatar, species_label = {'cat':('🐱','猫咪'), 'dog':('🐶','小狗'), 'rabbit':('🐰','兔子'), 'dinosaur':('🦖','恐龙')}.get(species, ('🐾','宠物')) %}
+<div class="hero"{% if preview_pet %} data-pet="{{ species }}"{% endif %}>
   <div class="info">
     {% if preview_is_child %}
       <div class="kid">{{ portrait(child.avatar) }}<b>{{ child.name }}</b></div>
@@ -19,7 +21,7 @@
   </div>
   {% if preview_pet %}
     <a class="petpill" href="{{ url_for('kid.pet') if preview_is_child else url_for('parent.kid_pet', kid_id=child._id) }}"{% if pilot_scope %} data-partial-link="{{ 'kid.pet' if preview_is_child else 'parent.kid_pet' }}"{% endif %}>
-      <span class="petname">{{ preview_pet.name }} {{ icon('next', 14) }}</span>
+      <span class="petname"><span role="img" aria-label="{{ _(species_label) }}">{{ avatar }}</span><span class="pet-label">{{ preview_pet.name }}</span>{{ icon('next', 14) }}</span>
       <span class="hp">{{ heart() }}{{ preview_pet.hp }} <small>/ {{ preview_pet.max_hp }}</small></span>
       <span class="bar"><i style="width:{{ [0, [100, preview_pet.hp * 100 / (preview_pet.max_hp or 1)]|min]|max }}%"></i></span>
     </a>

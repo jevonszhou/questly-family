@@ -9,6 +9,7 @@
     <span>{{ _('获得积分') }} <b class="green">+{{ chart.credit }}</b></span>
     <span>{{ _('消耗积分') }} <b class="orange">−{{ chart.debit }}</b></span>
   </div>
+  <p class="trend-caption">{{ _('每日获得') }}</p>
   <div class="plot" role="group" data-days="{{ chart.period }}" aria-label="{{ _('每日获得的积分') }}">
     {% for label in chart.labels %}<div class="line" style="bottom:{{ loop.index0 * 25 }}%"><span>{{ label }}</span></div>{% endfor %}
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">

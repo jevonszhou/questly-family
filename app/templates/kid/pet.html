@@ -13,7 +13,7 @@
 {% endif %}
 <section class="card pet-adoption">
   {% if pet %}
-    <div class="head"><h2>{{ _('宠物外观') }}</h2></div>
+    <div class="head"><h2>{{ _('宠物资料') }}</h2></div>
     <form method="post"{% if preview_ui and partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.customize_companion') }}" class="formgrid pet-customize pet-editor">
       {{ csrf_field() }}
       <label class="field"><span>{{ _('宠物名字') }}</span>
@@ -26,7 +26,7 @@
           {% endfor %}
         </select>
       </label>
-      <button class="primary" type="submit">{{ _('保存外观') }}</button>
+      <button class="primary" type="submit">{{ _('保存宠物资料') }}</button>
     </form>
   {% else %}
     <div class="empty"><div class="empty__emoji">🐾</div><h1>还没有宠物</h1>

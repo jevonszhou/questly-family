@@ -1,0 +1,32 @@
+<fieldset class="field field--full quest-audience">
+  <legend>{{ _('分配对象') }}{% if not preview_ui %} · {{ _('不勾选表示分配给所有孩子') }}{% endif %}</legend>
+  <div class="whochips">
+    {% if preview_ui %}
+      <label class="whochip">
+        {# An empty assigned_to list is the server's family-wide scope, including future children. #}
+        <input type="checkbox" data-all-children{% if not chosen %} checked{% endif %}>
+        <span>{{ _('所有孩子') }}</span>
+      </label>
+    {% endif %}
+    {% for k in kids %}
+      <label class="whochip" style="--kid:{{ k.color }}">
+        <input type="checkbox" name="assigned_to" value="{{ k._id }}" data-name="{{ k.name }}"{% if k._id in chosen %} checked{% endif %}>
+        <span>{{ k.avatar }} {{ k.name }}</span>
+      </label>
+    {% endfor %}
+    {% set visible_ids = kids|map(attribute='_id')|list %}
+    {% for old_id in chosen if old_id not in visible_ids %}
+      <label class="whochip">
+        <input type="checkbox" name="assigned_to" value="{{ old_id }}" data-name="{{ _('已停用的孩子') }}" checked>
+        <span>{{ _('已停用的孩子') }}</span>
+      </label>
+    {% endfor %}
+  </div>
+</fieldset>
+{% if preview_ui %}
+  <output class="quest-summary" aria-live="polite"
+          data-all="{{ _('分给所有孩子') }}" data-one="{{ _('分给 {0}') }}" data-many="{{ _('分给 {0} 个孩子') }}"
+          data-daily="{{ _('每天 {0} 次') }}" data-weekly="{{ _('每周 {0} 次') }}" data-once="{{ _('总计 {0} 次') }}"
+          data-daily-one="{{ _('每天 1 次') }}" data-weekly-one="{{ _('每周 1 次') }}" data-once-one="{{ _('仅一次') }}"
+          data-points="{{ _('每次 {0} 分') }}" data-point="{{ _('每次 1 分') }}"></output>
+{% endif %}

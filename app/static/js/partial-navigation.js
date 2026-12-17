@@ -301,8 +301,8 @@
       const panel = main.querySelector("[data-trend-panel]");
       if (net) {
         net.textContent = payload.net > 0 ? "+" + payload.net : String(payload.net);
-        net.classList.toggle("red", payload.net > 0);
-        net.classList.toggle("green", payload.net <= 0);
+        net.classList.toggle("credit", payload.net > 0);
+        net.classList.toggle("debit", payload.net < 0);
       }
       if (panel.classList.contains("trend") && trend.classList.contains("trend")) {
         for (const part of [".stats", ".plot"]) panel.querySelector(part).replaceWith(trend.querySelector(part));

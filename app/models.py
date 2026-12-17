@@ -445,6 +445,8 @@ def annotate_rewards(db, rewards, kid, local_now):
     for r in rewards:
         r = dict(r)
         r["hp_cost"] = redemption_hp_cost(r["cost"], pet, rules)
+        if pet and rules["enabled"] and "redeem" in rules["apply_kinds"]:
+            r["hp_before"] = pet["hp"]
         r["left"] = stock_left(db, r, kid, local_now)
         r["stock_text"] = stock_label(r)
         r["sold_out"] = r["left"] is not None and r["left"] <= 0
