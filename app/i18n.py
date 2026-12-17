@@ -486,6 +486,7 @@ ENGLISH = {
     "重新上架": "Show in shop", "下架": "Hide from shop", "确定从商城删除「{0}」吗？": "Delete '{0}' from the shop?",
     "还没有奖励，请在上方添加。": "No rewards yet. Add the first one above.",
     "项启用中": "active", "孩子提交完成申请后，由家长审批；批准后才会发放积分。<strong>每周期次数</strong>大于 1 时，可重复完成该任务。": "Kids tap \"Done!\" and you approve it — points land after that. Set <strong>Times each</strong> above 1 for something worth doing more than once, like a tidy-up round.",
+    "每日次数": "Per day", "每周次数": "Per week", "总次数": "Total", "说明与步骤": "Description and steps",
     "重复周期": "Repeats", "每周期次数": "Times each", "说明 <em>（可选）</em>": "Description <em>(optional)</em>",
     "步骤 <em>（可选，每行一项，全部勾选后才能提交）</em>": "Steps <em>(optional, one per line &mdash; all must be ticked before it can be finished)</em>", "步骤 <em>（每行一项）</em>": "Steps <em>(one per line)</em>", "分配对象": "Who's it for?", 
     "分配对象 <em>（不勾选表示分配给所有孩子）</em>": "Who's it for? <em>(nobody ticked = everyone)</em>",

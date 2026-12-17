@@ -1,51 +1,18 @@
 <form method="post" action="{{ url_for('parent.update_quest', quest_id=q._id) }}" class="formgrid"{% if preview_ui and partial_forms %} data-partial-form{% endif %}>
-        {{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}
-        <label class="field field--emoji">
-          <span>{{ _('图标') }}</span>
-          {% if preview_ui %}
-            <select name="emoji" data-task-icon>
-              <option value="{{ q.emoji }}" selected>{{ q.emoji }} {{ _('当前图标') }}</option>
-            </select>
-          {% else %}<input name="emoji" maxlength="4" value="{{ q.emoji }}" class="emoji-input">{% endif %}
-        </label>
-        <label class="field field--grow">
-          <span>{{ _('任务名称') }}</span>
-          <input name="title" value="{{ q.title }}" maxlength="80" required>
-        </label>
-        <label class="field field--num">
-          <span>{{ _('奖励积分') }}</span>
-          <input name="points" type="number" min="1" max="1000" value="{{ q.points }}" required>
-        </label>
-        <label class="field field--num">
-          <span>{{ _('周期') }}</span>
-          <select name="repeat">
-            {% for r in repeats %}
-              <option value="{{ r }}" {{ 'selected' if q.repeat == r }}>{{ {'daily':_('每天'),'weekly':_('每周'),'once':_('一次')}.get(r, r) }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label class="field field--num">
-          <span>{{ _('每周期次数') }}</span>
-          <input name="times_per_period" type="number" min="1" max="20"
-                 value="{{ q.times_per_period or 1 }}" inputmode="numeric">
-        </label>
-        <label class="field field--full">
-          <span>{{ _('说明') }}</span>
-          <input name="description" value="{{ q.description or '' }}" maxlength="240">
-        </label>
-        <label class="field field--full">
-          <span>{{ _('步骤 <em>（每行一项）</em>') | safe }}</span>
-          <textarea name="subtasks" rows="3">{% for t in q.subtasks or [] %}{{ t.text }}
-{% endfor %}</textarea>
-        </label>
-        {% set chosen = q.assigned_to or [] %}
-        {% include 'parent/_quest_audience.html' %}
-        <div class="rowcard__actions">
-          <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
-          <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">
-            {{ _('恢复') if not q.active else _('暂停') }}
-          </button>
-          <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
-                  data-confirm="确定删除任务「{{ q.title }}」吗？">{{ _('删除') }}</button>
-        </div>
-      </form>
+    {{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}
+    {% set task = q %}
+    {% set task_icon %}
+      <select name="emoji" data-task-icon>
+        <option value="{{ q.emoji }}" selected>{{ q.emoji }} {{ _('当前图标') }}</option>
+      </select>
+    {% endset %}
+    {% include 'parent/_quest_fields.html' %}
+    <div class="rowcard__actions">
+      <button class="btn btn--primary btn--sm" type="submit" name="action" value="save">{{ _('保存') }}</button>
+      <button class="btn btn--ghost btn--sm" type="submit" name="action" value="toggle">
+        {{ _('恢复') if not q.active else _('暂停') }}
+      </button>
+      <button class="btn btn--danger btn--sm" type="submit" name="action" value="delete"
+              data-confirm="确定删除任务「{{ q.title }}」吗？">{{ _('删除') }}</button>
+    </div>
+</form>

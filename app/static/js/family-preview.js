@@ -124,6 +124,8 @@
     const audience = all.checked ? labels.all : chosen.length === 1
       ? labels.one.replace("{0}", () => chosen[0].dataset.name) : labels.many.replace("{0}", chosen.length);
     const { repeat, times_per_period: times, points } = form.elements;
+    form.querySelector("[data-times-title]").textContent = repeat.selectedOptions[0].dataset.timesLabel;
+    form.querySelector(".task-icon-picker > span").textContent = form.elements.emoji.value;
     const frequency = times.value === "1" ? labels[repeat.value + "One"]
       : labels[repeat.value].replace("{0}", times.value || "—");
     const reward = points.value === "1" ? labels.point : labels.points.replace("{0}", points.value || "—");
@@ -131,10 +133,28 @@
   }
 
   body.addEventListener("input", event => {
-    if (event.target.matches(".task-editor :is([data-all-children], [name=assigned_to], [name=points], [name=repeat], [name=times_per_period])")) {
+    if (event.target.matches(".task-editor :is([name=emoji], [data-all-children], [name=assigned_to], [name=points], [name=repeat], [name=times_per_period])")) {
       refreshAssignment(event.target.form, event.target);
     }
   });
+
+  // Some mobile keyboards resize only the visual viewport, leaving 100dvh unchanged.
+  function fitTaskEditor(dialog) {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    function fit() {
+      if (viewport.scale !== 1) return;
+      dialog.style.setProperty("--task-height", viewport.height + "px");
+      dialog.style.setProperty("--task-top", viewport.offsetTop + "px");
+    }
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    dialog.addEventListener("close", () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+    }, { once: true });
+  }
 
   function previewBalance(form) {
     const child = form.elements.kid_id;
@@ -180,7 +200,10 @@
         for (const group of choices.children) icon.append(group.cloneNode(true));
         icon.value = current;
       }
-      if (dialog.matches(".task-editor")) refreshAssignment(dialog.querySelector("form.formgrid"));
+      if (dialog.matches(".task-editor")) {
+        refreshAssignment(dialog.querySelector("form.formgrid"));
+        fitTaskEditor(dialog);
+      }
       dialog.showModal();
     }
   });

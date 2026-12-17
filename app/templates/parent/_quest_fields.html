@@ -1,0 +1,64 @@
+{% set period = task.repeat if task else 'daily' %}
+{% set chosen = (task.assigned_to or []) if task else [] %}
+{% set times_labels = {'daily': _('每日次数'), 'weekly': _('每周次数'), 'once': _('总次数')} %}
+{% if preview_ui %}<div class="task-fields">
+  <div class="task-name">{% endif %}
+    <label class="field field--emoji">
+      <span>{{ _('图标') }}</span>
+      {% if preview_ui %}
+        <span class="task-icon-picker">
+          <span aria-hidden="true">{{ task.emoji if task else '⭐' }}</span>
+          {{ task_icon }}
+        </span>
+      {% else %}
+        <input name="emoji" maxlength="4" value="{{ task.emoji if task else '⭐' }}" class="emoji-input">
+      {% endif %}
+    </label>
+    <label class="field field--grow">
+      <span>{{ _('任务名称') }}</span>
+      <input name="title" required maxlength="80" {% if task %}value="{{ task.title }}"{% else %}placeholder="{{ _('整理房间') }}"{% endif %}>
+    </label>
+{% if preview_ui %}</div>
+  <div class="task-rules">{% endif %}
+    <label class="field field--num">
+      <span>{{ _('奖励积分') }}</span>
+      <input name="points" type="number" min="1" max="1000" value="{{ task.points if task else 5 }}" inputmode="numeric" required>
+    </label>
+    <label class="field field--num">
+      <span>{{ _('重复周期') }}</span>
+      <select name="repeat">
+        {% for r in repeats %}
+          <option value="{{ r }}"{% if r == period %} selected{% endif %} data-times-label="{{ times_labels[r] }}">{{ {'daily':_('每天'),'weekly':_('每周'),'once':_('一次')}.get(r, r) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field field--num">
+      <span data-times-title>{{ times_labels.get(period, _('每周期次数')) if preview_ui else _('每周期次数') }}</span>
+      <input name="times_per_period" type="number" min="1" max="20" value="{{ (task.times_per_period or 1) if task else 1 }}" inputmode="numeric">
+    </label>
+{% if preview_ui %}
+  </div>
+  {% include 'parent/_quest_audience.html' %}
+  <details class="task-extras"{% if task and ((task.description or '')|trim or task.subtasks) %} open{% endif %}>
+    <summary>{{ _('说明与步骤') }} <em>{{ _('选填') }}</em></summary>
+{% endif %}
+    <label class="field field--full">
+      <span>{{ _('说明 <em>（可选）</em>') | safe }}</span>
+      <input name="description" maxlength="240" value="{{ (task.description or '') if task else '' }}"
+             placeholder="{{ _('地面收拾干净、整理床铺、拉开窗帘') }}">
+    </label>
+    <label class="field field--full">
+      <span>{{ _('步骤 <em>（可选，每行一项，全部勾选后才能提交）</em>') | safe }}</span>
+      <textarea name="subtasks" rows="3" placeholder="{{ _('收拾玩具') }}&#10;{{ _('放好衣服') }}&#10;{{ _('整理床铺') }}">{{ (task.subtasks or [])|map(attribute='text')|join('\n') if task else '' }}</textarea>
+    </label>
+{% if preview_ui %}
+  </details>
+</div>
+<output class="quest-summary" aria-live="polite"
+          data-all="{{ _('分给所有孩子') }}" data-one="{{ _('分给 {0}') }}" data-many="{{ _('分给 {0} 个孩子') }}"
+          data-daily="{{ _('每天 {0} 次') }}" data-weekly="{{ _('每周 {0} 次') }}" data-once="{{ _('总计 {0} 次') }}"
+          data-daily-one="{{ _('每天 1 次') }}" data-weekly-one="{{ _('每周 1 次') }}" data-once-one="{{ _('仅一次') }}"
+          data-points="{{ _('每次 {0} 分') }}" data-point="{{ _('每次 1 分') }}"></output>
+{% else %}
+  {% include 'parent/_quest_audience.html' %}
+{% endif %}

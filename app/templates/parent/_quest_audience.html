@@ -23,10 +23,3 @@
     {% endfor %}
   </div>
 </fieldset>
-{% if preview_ui %}
-  <output class="quest-summary" aria-live="polite"
-          data-all="{{ _('分给所有孩子') }}" data-one="{{ _('分给 {0}') }}" data-many="{{ _('分给 {0} 个孩子') }}"
-          data-daily="{{ _('每天 {0} 次') }}" data-weekly="{{ _('每周 {0} 次') }}" data-once="{{ _('总计 {0} 次') }}"
-          data-daily-one="{{ _('每天 1 次') }}" data-weekly-one="{{ _('每周 1 次') }}" data-once-one="{{ _('仅一次') }}"
-          data-points="{{ _('每次 {0} 分') }}" data-point="{{ _('每次 1 分') }}"></output>
-{% endif %}

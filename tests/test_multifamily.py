@@ -1110,8 +1110,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=53", html)
-            self.assertIn("family-preview.js?v=17", html)
+            self.assertIn("family-layout.css?v=54", html)
+            self.assertIn("family-preview.js?v=18", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
@@ -1391,6 +1391,23 @@ class MultiFamilyTests(unittest.TestCase):
         new_task = tasks.split('id="preview-quest-new"')[1].split('</dialog>')[0]
         self.assertIn("data-all-children checked", new_task)
         self.assertIn('class="quest-summary"', new_task)
+        self.assertIn('<details class="task-extras">', new_task)
+        self.assertIn('data-times-title>每日次数</span>', new_task)
+        for label in ("每日次数", "每周次数", "总次数"):
+            self.assertIn(f'data-times-label="{label}"', new_task)
+        self.assertLess(new_task.index("quest-audience"), new_task.index("task-extras"))
+        self.assertLess(new_task.index("task-extras"), new_task.index("quest-summary"))
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            db.quests.update_one({"title": "甲的任务"}, {"$set": {"description": "准备材料"}})
+            steps = [{"id": "one", "text": "第一步"}, {"id": "two", "text": "第二步"}]
+            db.quests.update_one({"title": "乙的任务"}, {"$set": {"subtasks": steps}})
+        editors = page("/parent/quests")
+        self.assertEqual(editors.count('<details class="task-extras" open>'), 2)
+        self.assertEqual(editors.count('<details class="task-extras">'), 2)
+        self.assertIn("第一步\n第二步</textarea>", editors)
+        self.assertIn('value="准备材料"', editors)
+        self.assertIn('data-times-title>总次数</span>', editors)
         self.assertIn(f'value="{a}" data-name="小甲" checked', tasks)
         self.assertIn("乙的任务", tasks)
         self.assertIn(f'/parent/quests?kid={a}&amp;show=child', tasks)
