@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='35') }}">
-  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='45') }}">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='37') }}">
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='46') }}">{% endif %}
   {% block styles %}{% endblock %}
   {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='5') }}">{% endif %}
 
@@ -27,7 +27,8 @@
   <meta name="apple-mobile-web-app-title" content="Questly">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
-<body class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% endif %}">
+{% set show_gate_tools = (not current_user or auth_entry) and not ops_ui %}
+<body class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% elif show_gate_tools %} auth-access{% endif %}">
   <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
   {% if preview_ui %}
@@ -39,7 +40,7 @@
   {% endif %}
 
   <main class="page{% if preview_ui %} body{% endif %}"{% if period_scope %} data-period-scope="{{ period_scope }}"{% elif pilot_scope %} data-partial-scope="{{ pilot_scope }}" data-partial-shell="{{ 'ops' if ops_ui else current_user.role }}"{% endif %}>
-    {% if (not current_user or auth_entry) and not ops_ui %}
+    {% if show_gate_tools %}
       {% block gate_tools %}<div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div>{% endblock %}
     {% endif %}
     {% block content %}{% endblock %}

@@ -503,14 +503,21 @@ body.preview-ui .blobs { display: none; }
     background: transparent;
   }
   html.preview-ui .preview-header::before,
-  html.preview-ui .preview-bottom::before {
+  html.preview-ui .preview-bottom::before,
+  html.preview-ui .preview-dock::before {
     position: absolute;
     pointer-events: none;
     -webkit-backdrop-filter: blur(11px);
     backdrop-filter: blur(11px);
-    --glass-mask: linear-gradient(var(--glass-direction), #000 calc(100% - 40px), transparent 100%);
     -webkit-mask-image: var(--glass-mask);
     mask-image: var(--glass-mask);
+  }
+  html.preview-ui .preview-header::before,
+  html.preview-ui .preview-bottom::before {
+    --glass-mask: linear-gradient(var(--glass-direction), #000 calc(100% - 40px), transparent 100%);
+  }
+  html.preview-ui .preview-dock::before {
+    --glass-mask: linear-gradient(var(--glass-direction), #000 calc(100% - 15px), transparent 100%);
   }
   html.preview-ui .preview-header::before {
     content: "";
@@ -577,7 +584,6 @@ body.preview-ui .blobs { display: none; }
   .preview-ui .preview-bottom > button[aria-expanded="true"],
   .preview-ui .preview-bottom:not(:has(> a.is-active)) > button {
     color: var(--theme-ink, #08734f);
-    background: var(--theme-wash, #f1faf6);
     --dock-outline: none;
     --dock-solid: inline;
     --dock-scale: 1.2;

@@ -79,6 +79,64 @@ html[data-questly-harmony] body::before {
   background: transparent;
 }
 
+/* Use the same glass mask on every entry toolbar. The dashboard supplies its
+   own layer. Pages without a toolbar only need to cover the status inset. */
+html[data-questly-harmony]:not(.preview-ui),
+html[data-questly-harmony]:has(> body.ops-login) {
+  --status-inset: max(40px, env(safe-area-inset-top, 0px));
+}
+html[data-questly-harmony] body.auth-access::before {
+  content: "";
+  background: var(--bg);
+}
+
+@media (max-width: 680px), (pointer: coarse) {
+  /* Keep fields visible when the keyboard leaves a short viewport. */
+  @media (min-height: 480px) {
+    html:has(> body.auth-access) {
+      --auth-bar-space: 64px;
+      --auth-glass-reach: 15px;
+      scroll-padding-top: calc(var(--status-inset) + var(--auth-bar-space));
+    }
+    /* Align the first frame with the sticky position, including on tall screens. */
+    .auth-access .page {
+      --auth-bar-top: calc(var(--status-inset) + 8px);
+      padding-top: var(--auth-bar-top);
+    }
+    .auth-access .page > :is(.auth-bar, .privacy-bar, .language-picker--gate) {
+      margin-top: 0;
+      position: sticky;
+      top: var(--auth-bar-top);
+      z-index: 10;
+    }
+  }
+
+  html:not(.preview-ui) body.auth-access::before,
+  html[data-questly-harmony]:not(.preview-ui) body::before,
+  html.preview-ui body.ops-login::before {
+    --auth-cover: calc(var(--status-inset) + var(--auth-bar-space, 0px));
+    content: "";
+    height: var(--auth-cover);
+    z-index: 9;
+    background: var(--theme-bg, #f6f8fa);
+  }
+  @supports (backdrop-filter: blur(11px)) or (-webkit-backdrop-filter: blur(11px)) {
+    @media not (prefers-reduced-transparency: reduce) {
+      html:not(.preview-ui) body.auth-access::before,
+      html[data-questly-harmony]:not(.preview-ui) body::before,
+      html.preview-ui body.ops-login::before {
+        height: calc(var(--auth-cover) + var(--auth-glass-reach, min(40px, var(--status-inset))));
+        background: transparent;
+        -webkit-backdrop-filter: blur(11px);
+        backdrop-filter: blur(11px);
+        --glass-mask: linear-gradient(to bottom, #000 calc(100% - 40px), transparent 100%);
+        -webkit-mask-image: var(--glass-mask);
+        mask-image: var(--glass-mask);
+      }
+    }
+  }
+}
+
 /* Keep the classic sticky bars below the system icons in the WebView. */
 [data-questly-harmony] body:has(> :is(.topbar, .kidhead)) { padding-top: var(--status-inset); }
 [data-questly-harmony] :is(.topbar, .kidhead) { top: var(--status-inset); }

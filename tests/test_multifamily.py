@@ -1103,7 +1103,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=45", html)
+            self.assertIn("family-layout.css?v=46", html)
             self.assertIn("family-preview.js?v=15", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
@@ -1286,6 +1286,9 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(article.count("<li>"), len(notes))
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
+        self.assertIn("below the status bar", by_version["1.23.3"])
+        self.assertIn("Headers stay in place", by_version["1.23.3"])
+        self.assertIn("mobile navigation bar", by_version["1.23.3"])
         self.assertIn("Rewards on the home page", by_version["1.23.2"])
         self.assertIn("Returning to the app", by_version["1.23.1"])
         self.assertIn("Parents now see all children", by_version["1.23.0"])

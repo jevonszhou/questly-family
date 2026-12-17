@@ -15,6 +15,7 @@
 }
 .auth-entry .blobs { display: none; }
 .auth-entry::before { background: var(--bg); }
+
 .auth-entry .page {
   width: min(100%, 512px);
   --pad: clamp(14px, 4vw, 24px);

@@ -64,6 +64,12 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "登录、注册和找回密码页面为手机状态栏留出空间，应用标志和语言菜单不再与系统图标重叠。":
+        "On phones, the logo and language menu now sit below the status bar on the sign-in, registration and password reset screens.",
+    "选择身份、输入 PIN 和查看隐私政策时，页头从开始滚动就保持固定，并采用与家庭总览一致的半透明磨砂效果。":
+        "Headers stay in place as soon as you start scrolling on the profile selection, PIN and privacy screens. They now use the same frosted glass effect as the family dashboard.",
+    "手机底栏取消了选中项的背景色，保留实心图标和主题色来标明当前页面。":
+        "The active tab in the mobile navigation bar now uses a solid icon and the theme color without a background highlight.",
     "首页奖励改为横向轮播。手机上可左右滑动，电脑上可拖动或悬停后点击箭头切换。轻点奖励即可打开兑换窗口。":
         "Rewards on the home page now slide horizontally. Swipe on a phone, or drag or hover and click the arrows on a computer. Tap a reward to open the redemption dialog.",
     "手机网页和鸿蒙应用统一了底栏图标和配色。选中项使用实心图标，其他项使用线框图标。":
