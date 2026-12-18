@@ -1318,28 +1318,68 @@ body.preview-ui .blobs { display: none; }
 .plan-options article form { margin-top: auto; }
 .plan-options button { width: 100%; }
 .preview-ui p.order-empty { padding: 26px 0; text-align: center; }
-.rules-form { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
-.rules-form { margin-top: 20px; }
-.rules-form .field { align-items: stretch; margin: 0; }
-.rule-switch, .rule-choices, .rules-form .field--full { grid-column: 1 / -1; }
+.rules-panel { max-width: 720px; container-type: inline-size; }
+.rule-guide summary { cursor: pointer; list-style: none; }
+.rule-guide summary::-webkit-details-marker { display: none; }
+.rule-guide h2 { min-height: 44px; justify-content: space-between; }
+.rule-guide h2 span {
+  display: flex; align-items: center; gap: 8px; flex: none; padding-right: 4px;
+  font-size: .85rem; font-weight: 500; color: var(--tone);
+}
+.rule-guide h2 span::after {
+  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.rule-guide[open] h2 span::after { transform: translateY(2px) rotate(225deg); }
+.rules-form { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.rules-form .field { margin: 0; }
+.preview-ui .rules-form .field > span { text-transform: none; }
+.rule-switch, .rule-choice {
+  display: flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; margin: 0; min-height: 44px;
+}
+.rule-switch { justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.rule-switch input {
+  appearance: none; flex: none; width: 42px; height: 26px; margin: 0; padding: 3px; cursor: pointer;
+  border: 0; border-radius: 20px; background: #788696;
+}
+.rule-switch input::before {
+  content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: white;
+}
+.rule-switch input:checked { background: var(--green); }
+.rule-switch input:checked::before { transform: translateX(16px); }
+.rule-numbers {
+  display: grid; grid-template-columns: 1.1fr 1fr auto 1fr; align-items: end; gap: 7px clamp(3px,1.5cqi,10px);
+}
+.rule-numbers .field:first-child { margin-right: 5px; }
+.preview-ui .rules-panel .rule-numbers input[type=number] {
+  appearance: textfield; height: 44px; padding-inline: 5px; font-size: 1rem;
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.rule-numbers input::-webkit-inner-spin-button { appearance: none; }
+.rule-arrow { line-height: 44px; color: var(--tone); }
+.rule-summary { grid-column: 1 / -1; color: var(--tone); font-size: .86rem; font-weight: 500; }
+.rule-summary::before { content: "♥"; margin-right: 6px; }
+.rule-summary.is-invalid { color: #b02b3c; }
+.rule-summary.is-invalid::before { content: none; }
 .rule-choices {
-  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px;
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px;
   border: none; padding: 0; margin: 0; min-width: 0;
 }
-@media (min-width: 360px) and (max-width: 720px) {
-  .rules-form .rule-choices { grid-template-columns: repeat(2,minmax(0,1fr)); }
-}
-.rule-choices legend { font-size: .91rem; font-weight: 600; padding: 6px 0 10px; }
-.rule-choice {
-  display: flex; flex-direction: row; margin: 0; align-items: center; gap: 10px; cursor: pointer;
-  border: 1px solid var(--line); border-radius: 11px; padding: 12px 14px;
-}
+.rule-choices legend { font-size: .91rem; font-weight: 600; padding: 0 0 8px; }
+.rule-choice { border: 1px solid var(--line); border-radius: 10px; padding: 8px clamp(8px,3cqi,14px); }
 .rule-choice:has(:checked) { background: var(--tint); border-color: var(--edge); color: var(--tone); }
 .rule-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); flex-shrink: 0; }
-.rules-form .btn { grid-column: 1 / -1; justify-self: end; }
+.rules-form:has(.rule-switch input:not(:checked)) .rule-choice {
+  background: transparent; border-color: var(--line); color: #536678;
+}
+.preview-ui .rules-form .btn { justify-self: end; min-height: 44px; }
+@container (max-width: 290px) {
+  .rule-guide h2 { font-size: 1rem; }
+  .rule-choice { gap: 6px; }
+}
 .preview-ui .pet-editor > button { min-height: 44px; }
 @media (max-width: 640px) {
-  .rules-form, .rule-choices, .preview-ui .account-panel .profile-fields { grid-template-columns: 1fr; gap: 12px; }
+  .preview-ui .account-panel .profile-fields { grid-template-columns: 1fr; gap: 12px; }
   .rules-form .btn, .profile-fields .btn { width: 100%; }
   .preview-ui .profile-summary { padding: 14px; gap: 12px; }
   .preview-ui .pet-editor > .field:first-of-type { grid-column: 1/-1; }

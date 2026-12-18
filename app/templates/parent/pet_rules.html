@@ -1,26 +1,54 @@
 {% extends 'base.html' %}
-{% block title %}宠物积分规则 · {{ family_name }}{% endblock %}
+{% block title %}{{ _('宠物积分规则') }} · {{ family_name }}{% endblock %}
 {% block content %}
 <a class="backlink" href="{{ url_for('parent.kid_pet', kid_id=rules_child._id) if rules_child else url_for('parent.family') }}">
   <span class="backlink__button"><i class="backlink__chevron" aria-hidden="true"></i></span>
   {{ _('宠物状态') if rules_child else _('家庭与孩子') }}
 </a>
 <section class="card rules-panel">
-  <div class="head"><h2>{{ _('宠物生命值规则') }}</h2></div>
-  <p class="card__note">{{ _('默认每 1 积分对应 1 HP。勾选「兑换奖励」后，兑换时按比例扣除 HP，退款时返还原宠物实际扣除的 HP。生命值最低为 0，最高为设定上限。') }}</p>
+  <details class="rule-guide">
+    <summary><h2>{{ _('宠物生命值规则') }} <span>{{ _('规则说明') }}</span></h2></summary>
+    <p>{{ _('每笔积分单独换算，小数部分舍去。HP 最低为 0，最高为设定上限。勾选「兑换奖励」后，兑换时按比例扣除 HP，退款时返还原宠物实际扣除的 HP。') }}</p>
+  </details>
   <form method="post" class="rules-form">
     {{ csrf_field() }}
-    <label class="rule-choice rule-switch"><input type="checkbox" name="enabled" value="1" {{ 'checked' if rules.enabled }}><span>{{ _('启用积分与宠物 HP 联动') }}</span></label>
-    <label class="field"><span>{{ _('HP 上限') }}</span><input type="number" name="max_hp" min="1" max="10000" value="{{ rules.max_hp }}" required></label>
-    <label class="field"><span>{{ _('每笔积分比例：分子') }}</span><input type="number" name="ratio_numerator" min="0" max="1000" value="{{ rules.ratio_numerator }}" required></label>
-    <label class="field"><span>{{ _('每笔积分比例：分母') }}</span><input type="number" name="ratio_denominator" min="1" max="1000" value="{{ rules.ratio_denominator }}" required></label>
+    <label class="rule-switch">
+      <span>{{ _('积分与宠物 HP 联动') }}</span>
+      <input type="checkbox" role="switch" name="enabled" value="1"{% if rules.enabled %} checked{% endif %}>
+    </label>
+    <div class="rule-numbers">
+      <label class="field">
+        <span>{{ _('HP 上限') }}</span>
+        <input type="number" name="max_hp" min="1" max="10000" inputmode="numeric" value="{{ rules.max_hp }}" required>
+      </label>
+      {# Display points first. The stored rate is HP / points. #}
+      <label class="field">
+        <span>{{ _('积分') }}</span>
+        <input type="number" name="ratio_denominator" min="1" max="1000" inputmode="numeric" value="{{ rules.ratio_denominator }}" required>
+      </label>
+      <span class="rule-arrow" aria-hidden="true">→</span>
+      <label class="field">
+        <span>{{ _('对应 HP') }}</span>
+        <input type="number" name="ratio_numerator" min="0" max="1000" inputmode="numeric" value="{{ rules.ratio_numerator }}" required>
+      </label>
+      <output class="rule-summary" aria-live="polite"
+              data-rate="{{ _('每 {0} 积分对应 {1} HP') }}" data-one="{{ _('每 1 积分对应 {0} HP') }}"
+              data-off="{{ _('积分与 HP 联动已关闭') }}" data-empty="{{ _('未选择参与联动的积分类型') }}"
+              data-range="{{ _('{0}须为 {1}–{2} 的整数') }}"></output>
+    </div>
     <fieldset class="rule-choices"><legend>{{ _('参与联动的积分类型') }}</legend>
       {% for value, label in point_kinds.items() %}
       <label class="rule-choice"><input type="checkbox" name="apply_kinds" value="{{ value }}" {{ 'checked' if value in rules.apply_kinds }}><span>{{ _(label) }}</span></label>
       {% endfor %}
     </fieldset>
-    <label class="field field--full"><span>{{ _('调整原因（必填）') }}</span><input name="reason" maxlength="240" required></label>
-    <button class="btn btn--primary primary" type="submit" data-confirm="确认更新家庭宠物规则？保存后所有新积分交易将使用这些规则。">{{ _('保存规则') }}</button>
+    <label class="field">
+      <span>{{ _('调整原因（必填）') }}</span>
+      <input name="reason" maxlength="240" required placeholder="{{ _('请填写调整原因') }}">
+    </label>
+    <button class="btn btn--primary primary" type="submit" data-confirm="{{ _('确认更新家庭宠物规则？保存后所有新积分交易将使用这些规则。') }}">{{ _('保存规则') }}</button>
   </form>
 </section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pet-rules.js', v='1') }}" defer></script>
 {% endblock %}
