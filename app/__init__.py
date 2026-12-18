@@ -8,6 +8,7 @@ Software Foundation, either version 3 of the License, or (at your option) any
 later version. See the LICENSE file, or <https://www.gnu.org/licenses/>.
 """
 
+import mimetypes
 import os
 from time import perf_counter
 from calendar import monthrange
@@ -133,6 +134,9 @@ def create_app(overrides=None):
         # Compose binds only to loopback behind one trusted proxy.
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
+    # Minimal Linux images do not always ship the WebP MIME mapping.
+    mimetypes.add_type("image/webp", ".webp")
 
     # Keep icon URLs consistent across templates, the PWA manifest and the worker.
     @app.url_defaults

@@ -59,7 +59,7 @@
   aspect-ratio: 3 / 1;
   width: 100%;
   background: linear-gradient(90deg, var(--theme-veil, #dcfaeb85) 38%, transparent 63%),
-              var(--theme-hero, #d9f8eb) url("../icons/preview/meadow-login.webp?v=1") 78% center / cover no-repeat;
+              var(--theme-hero, #d9f8eb) url("../icons/preview/meadow-login.webp?v=2") 78% center / cover no-repeat;
   border-radius: 19px 19px 0 0;
   color: var(--theme-deep, #143d34);
 }

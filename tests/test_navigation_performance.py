@@ -19,7 +19,7 @@ class PublicAssets(unittest.TestCase):
         self.addCleanup(app.extensions["mongo_client"].close)
         client = app.test_client()
         banner = "/static/icons/preview/meadow.avif"
-        for path in [banner, "/static/manifest.webmanifest", "/static/icons/icon-192.png",
+        for path in [banner, "/static/icons/preview/meadow-still.webp", "/static/manifest.webmanifest", "/static/icons/icon-192.png",
                      "/static/js/family-preview.js", "/static/css/family-layout.css"]:
             with self.subTest(path=path), client.get(path + "?v=1") as response:
                 self.assertEqual(response.status_code, 200)
@@ -27,6 +27,8 @@ class PublicAssets(unittest.TestCase):
                 self.assertTrue(response.cache_control.immutable)
                 self.assertEqual(response.cache_control.max_age, 31536000)
                 self.assertNotIn("Set-Cookie", response.headers)
+                if path.endswith(".webp"):
+                    self.assertEqual(response.mimetype, "image/webp")
                 if path == banner:
                     self.assertEqual(response.mimetype, "image/avif")
                     self.assertEqual(response.data[4:12], b"ftypavis")

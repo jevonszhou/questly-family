@@ -32,7 +32,7 @@
     motion.onerror = () => {
       // Older WebViews may not decode animated AVIF. Keep the still on failure.
       if (navigator.onLine && motion.src.endsWith(".avif?v=1")) {
-        motion.src = new URL("meadow.webp?v=1", meadow).href;
+        motion.src = new URL("meadow.webp?v=2", meadow).href;
       } else {
         motion = null;
       }
