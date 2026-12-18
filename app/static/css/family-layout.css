@@ -92,7 +92,7 @@ h1{font-size:1.7rem;letter-spacing:-.5px}
 
 .hero{position:relative;isolation:isolate;display:flex;align-items:center;background:var(--theme-hero, #dcfce8);border-radius:23px;overflow:hidden;height:clamp(248px,20vw,314px)}
 
-.hero:before{content:'';position:absolute;inset:0 0 0 auto;width:min(100%,max(80%,760px));background:url(../icons/preview/meadow.webp) right center/100% 100% no-repeat;z-index:-2;background-size: auto 100%}
+.hero:before{content:'';position:absolute;inset:0 0 0 auto;width:min(100%,max(80%,760px));background:var(--meadow-image,url(../icons/preview/meadow-still.webp?v=1)) right center/100% 100% no-repeat;z-index:-2;background-size: auto 100%}
 
 .hero:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,var(--theme-hero, #dbfbea) 0%,var(--theme-hero, #dbfbea) 30%,#dbfbea00 90%);z-index:-1}
 
@@ -444,7 +444,7 @@ body.preview-ui .blobs { display: none; }
 .hero[data-pet="rabbit"] { --pet-row: 50%; }
 .hero[data-pet="dinosaur"] { --pet-row: 100%; }
 .hero:is([data-pet="cat"], [data-pet="rabbit"], [data-pet="dinosaur"])::before {
-  background-image: url(../icons/preview/companions.webp);
+  background-image: url(../icons/preview/companions.webp?v=1);
   background-size: auto 302%;
   background-position-y: var(--pet-row);
 }

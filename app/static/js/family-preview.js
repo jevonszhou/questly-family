@@ -11,6 +11,56 @@
     else fonts.addEventListener("load", apply, { once: true });
   }
 
+  // Show the original first frame immediately. Only fetch motion when the dog
+  // is on screen and the user has settled on this page.
+  const meadow = new URL("../icons/preview/", document.currentScript.src);
+  const dogHero = '.hero:not([data-pet]), .hero[data-pet="dog"]';
+  let motion;
+  let motionTimer;
+  function loadMotion() {
+    if (motion || document.hidden || !body.querySelector(dogHero)) return;
+    if (body.querySelector("main[aria-busy=true]")) {
+      motionTimer = setTimeout(loadMotion, 500);
+      return;
+    }
+    motion = new Image();
+    motion.decoding = "async";
+    motion.fetchPriority = "low";
+    motion.onload = () => {
+      body.style.setProperty("--meadow-image", 'url("' + motion.src + '")');
+    };
+    motion.onerror = () => {
+      // Older WebViews may not decode animated AVIF. Keep the still on failure.
+      if (navigator.onLine && motion.src.endsWith(".avif?v=1")) {
+        motion.src = new URL("meadow.webp?v=1", meadow).href;
+      } else {
+        motion = null;
+      }
+    };
+    motion.src = new URL("meadow.avif?v=1", meadow).href;
+  }
+  function scheduleMotion(visible) {
+    clearTimeout(motionTimer);
+    if (visible && !motion && !document.hidden) motionTimer = setTimeout(loadMotion, 600);
+  }
+  const visibility = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const item of entries) {
+      if (item.target.isConnected) scheduleMotion(item.isIntersecting);
+    }
+  });
+  function watchHero() {
+    visibility?.disconnect();
+    scheduleMotion(false);
+    const hero = body.querySelector(dogHero);
+    if (!hero || motion || document.hidden) return;
+    if (visibility) visibility.observe(hero);
+    else scheduleMotion(true);
+  }
+  document.addEventListener("visibilitychange", watchHero);
+  window.addEventListener("online", watchHero);
+  body.addEventListener("questly:content", watchHero);
+  watchHero();
+
   const bottomNav = body.querySelector(".preview-bottom");
   if (bottomNav && window.ResizeObserver) {
     const root = document.documentElement;

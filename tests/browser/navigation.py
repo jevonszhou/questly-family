@@ -435,10 +435,16 @@ def static_cache(browser, origin):
     asset = "/static/js/partial-navigation.js?v=13"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
+    banner = "/static/icons/preview/meadow.avif?v=1"
+    p.evaluate("url=>fetch(url).then(r=>r.arrayBuffer()).then(b=>b.byteLength)", banner)
+    p.wait_for_function("async url=>!!(await caches.match(url))", arg=banner)
+    assert p.evaluate("""url=>fetch(url, {headers: {Range: 'bytes=0-15'}})
+                       .then(r=>r.status)""", banner) == 206
     p.evaluate("fetch('/login').then(r=>r.text())")
     assert not p.evaluate("caches.match('/login').then(Boolean)")
     p.context.set_offline(True)
-    assert p.evaluate("url=>fetch(url).then(r=>r.ok)", asset)
+    for url in [asset, banner, "/static/manifest.webmanifest?v=1", "/static/icons/icon-192.png?v=1"]:
+        assert p.evaluate("url=>fetch(url).then(r=>r.status)", url) == 200
     p.context.set_offline(False)
     assert not errors, errors
     p.context.close()

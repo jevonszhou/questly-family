@@ -13,6 +13,32 @@ from app.models import pending_claims, pending_redemptions, period_key, quests_f
 
 
 class PublicAssets(unittest.TestCase):
+    def test_only_versioned_public_assets_are_immutable(self):
+        app = create_app({"TESTING": True, "SECRET_KEY": "test-only", "PUBLIC_ORIGIN": "",
+                          "SESSION_COOKIE_SECURE": False})
+        self.addCleanup(app.extensions["mongo_client"].close)
+        client = app.test_client()
+        banner = "/static/icons/preview/meadow.avif"
+        for path in [banner, "/static/manifest.webmanifest", "/static/icons/icon-192.png",
+                     "/static/js/family-preview.js", "/static/css/family-layout.css"]:
+            with self.subTest(path=path), client.get(path + "?v=1") as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.cache_control.public)
+                self.assertTrue(response.cache_control.immutable)
+                self.assertEqual(response.cache_control.max_age, 31536000)
+                self.assertNotIn("Set-Cookie", response.headers)
+                if path == banner:
+                    self.assertEqual(response.mimetype, "image/avif")
+                    self.assertEqual(response.data[4:12], b"ftypavis")
+                    self.assertLess(len(response.data), 512 * 1024)
+        for path in [banner, banner + "?v=bad", "/service-worker.js?v=1",
+                     "/static/missing.webp?v=1", "/login?v=1"]:
+            with self.subTest(path=path), client.get(path) as response:
+                self.assertFalse(response.cache_control.immutable)
+        with client.get(banner + "?v=1", headers={"Range": "bytes=0-15"}) as part:
+            self.assertEqual(part.status_code, 206)
+            self.assertEqual(len(part.data), 16)
+
     def test_public_assets_do_not_load_private_sessions(self):
         app = create_app({"TESTING": True, "SECRET_KEY": "test-only", "PUBLIC_ORIGIN": "",
                           "SESSION_COOKIE_SECURE": False})

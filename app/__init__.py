@@ -134,6 +134,14 @@ def create_app(overrides=None):
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
+    # Keep icon URLs consistent across templates, the PWA manifest and the worker.
+    @app.url_defaults
+    def version_public_icons(endpoint, values):
+        if endpoint == "static":
+            name = values.get("filename", "")
+            if name.startswith("icons/") or name == "manifest.webmanifest":
+                values.setdefault("v", 1)
+
     init_mongo(app)
     _register_security(app)
     _register_context(app)
@@ -234,7 +242,13 @@ def _register_security(app):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        if not request.endpoint or not request.endpoint.startswith("static"):
+        if request.endpoint == "static":
+            # A release changes v when it replaces an asset. Bare paths still revalidate.
+            if response.status_code in (200, 304) and request.args.get("v", "").isdigit():
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif request.endpoint == "public.favicon" and response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+        else:
             response.headers["Cache-Control"] = "no-store"
         return response
 

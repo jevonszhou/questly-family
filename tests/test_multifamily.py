@@ -1110,8 +1110,8 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("modern-parent", html)
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
-            self.assertIn("family-layout.css?v=55", html)
-            self.assertIn("family-preview.js?v=19", html)
+            self.assertIn("family-layout.css?v=56", html)
+            self.assertIn("family-preview.js?v=20", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
