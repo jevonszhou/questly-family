@@ -1,11 +1,11 @@
 {% from 'partials/preview_icons.html' import coin %}
-{% from 'preview/components.html' import approval_row, empty, reward_checkout with context %}
+{% from 'preview/components.html' import approval_row, empty, reward_checkout, reward_status with context %}
 <section class="card">
   <div class="head"><h2>{{ _('可用积分') }} {{ kid.points }}</h2></div>
   {% if rewards %}
     <div class="rewards full">
     {% for reward in rewards %}
-      {% set afford = kid.points >= reward.cost and not reward.sold_out %}
+      {% set status = reward_status(reward) %}
       {% set is_goal = goal_id and reward._id == goal_id %}
       <div>
         <button class="prize" type="button" aria-haspopup="dialog" data-preview-dialog="preview-buy-{{ reward._id }}">
@@ -13,7 +13,7 @@
           <b>{{ reward.title }}</b><span>{{ coin() }}{{ reward.cost }}</span>
         </button>
         <div class="tools">
-          <button type="button" class="ok" aria-haspopup="dialog" data-preview-dialog="preview-buy-{{ reward._id }}">{{ _('申请兑换') if afford else _('已兑完') if reward.sold_out else _('还差 {0} 分').format(reward.cost - kid.points) }}</button>
+          <button type="button" class="ok{% if status %} reward-status{% endif %}" aria-haspopup="dialog" data-preview-dialog="preview-buy-{{ reward._id }}">{{ status or _('申请兑换') }}</button>
           {% if is_goal %}<span class="tag good">{{ _('存积分目标') }}</span>{% endif %}
         </div>
         {{ reward_checkout(reward, shop=true, is_goal=is_goal) }}

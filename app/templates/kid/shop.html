@@ -49,10 +49,11 @@
       {% if not afford and not r.sold_out %}
         <form method="post" class="reward__goal"
               action="{{ url_for('kid.set_goal', reward_id='clear' if is_goal else r._id) }}">
+          {% if is_goal %}<input type="hidden" name="goal_id" value="{{ r._id }}">{% endif %}
           {{ csrf_field() }}
           <input type="hidden" name="next" value="{{ url_for('kid.shop') }}">
           <button class="linkbtn" type="submit">
-            {{ '取消存积分目标' if is_goal else '设为存积分目标' }}
+            {{ '取消目标' if is_goal else '设为存积分目标' }}
           </button>
         </form>
       {% endif %}

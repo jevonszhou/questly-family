@@ -57,7 +57,7 @@ def decide_quest_claim(db, claim_id, approve, actor, *, review_note=""):
         else:
             db.notifications.insert_one({
                 "user_id": claim["kid_id"], "event": "quest_rejected",
-                "event_type": "quest_rejected",
+                "event_type": "quest_rejected", "claim_id": claim_oid,
                 "title": f"{claim['quest_title']} 未通过",
                 "body": claim.get("review_note") or "请根据家长提示再次尝试。",
                 "read": False, "created_at": stamp,

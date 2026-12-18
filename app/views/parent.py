@@ -621,7 +621,7 @@ def submit_for_child(quest_id):
     if error:
         flash(error, "warn")
     elif not claim.get("replayed"):
-        notify_claim_waiting(db, child, quest, parent=g.user)
+        notify_claim_waiting(db, child, quest, claim, parent=g.user)
         flash("已代为提交，等待审核。", "success")
     return form_result(destination, accepted=not error)
 

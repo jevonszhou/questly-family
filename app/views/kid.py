@@ -5,7 +5,7 @@ from flask import (Blueprint, flash, g, redirect, render_template, request,
 
 from ..db import get_db
 from ..i18n import translate
-from ..models import (annotate_rewards, claim_quest, get_quest,
+from ..models import (annotate_rewards, claim_quest, clear_kid_goal, get_quest, restore_kid_goal,
                       period_key, toggle_subtask,
                       get_reward, goal_for, history_for, list_rewards,
                       quests_for_kid, redeem, redemptions_for, set_kid_goal)
@@ -142,15 +142,17 @@ def notify_redemption_waiting(db, child, reward, redemption):
             reward.get("description"),
             "请交付奖励，然后在 Questly 中标记为已交付。",
         ),
+        redemption_id=redemption["_id"],
     )
 
 
-def notify_claim_waiting(db, child, quest, *, parent=None):
+def notify_claim_waiting(db, child, quest, claim, *, parent=None):
     submitter = f"{parent['name']} 代 {child['name']}" if parent else child["name"]
     notify_many(
         db, list_parents(db), "approval_waiting",
         f"{quest.get('emoji', '')} {submitter} 提交了{quest['title']}".strip(),
         compose(f"任务奖励：{quest['points']} 积分", "请在 Questly 中审核任务申请。"),
+        claim_id=claim["_id"],
     )
 
 
@@ -185,7 +187,7 @@ def finish_quest(quest_id):
         # Only the receipt goes into the session, never the note itself.
         session["submitted_draft"] = f'{quest["_id"]}:{claim["period"]}'
         if not claim.get("replayed"):
-            notify_claim_waiting(db, g.user, quest)
+            notify_claim_waiting(db, g.user, quest, claim)
             session["celebrate"] = translate("已提交申请，家长通过后将获得 {0} 积分。").format(claim["points"])
     return form_result(destination, accepted=not error)
 
@@ -198,9 +200,19 @@ def set_goal(reward_id):
     if unavailable := form_unavailable(destination):
         return unavailable
     db = get_db()
+    if reward_id == "undo":
+        error = restore_kid_goal(db, g.user, request.form.get("token"))
+        flash(translate(error or "已恢复存分目标。"), "warn" if error else "success")
+        return form_result(destination, accepted=not error)
     if reward_id == "clear":
-        set_kid_goal(db, g.user["_id"], None)
-        flash("已恢复显示最近可兑换的奖励。", "info")
+        current = g.user.get("goal_reward_id")
+        reward = get_reward(db, current)
+        token = clear_kid_goal(db, g.user, request.form.get("goal_id", current))
+        if not token:
+            flash(translate("目标已变更或撤销已过期。"), "warn")
+            return form_result(destination, accepted=False)
+        title = reward["title"] if reward else translate("奖励")
+        flash({"text": translate("已取消为「{0}」存分。").format(title), "token": token}, "goal-cleared")
         return form_result(destination, accepted=True)
 
     reward = get_reward(db, reward_id)

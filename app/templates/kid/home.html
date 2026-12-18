@@ -37,9 +37,10 @@
       <span>{{ kid.points }} of {{ goal.cost }} &#11088;</span>
       {% if goal_chosen %}
         <form method="post" action="{{ url_for('kid.set_goal', reward_id='clear') }}">
+        <input type="hidden" name="goal_id" value="{{ goal._id }}">
           {{ csrf_field() }}
           <input type="hidden" name="next" value="{{ url_for('kid.home') }}">
-          <button class="linkbtn" type="submit">{{ _('取消为它存积分') }}</button>
+          <button class="linkbtn" type="submit">{{ _('取消目标') }}</button>
         </form>
       {% else %}
         <a class="linkbtn" href="{{ url_for('kid.shop') }}"{% if pilot_scope %} data-partial-link="kid.shop"{% endif %}>{{ _('选定一个目标，为它存积分') }}</a>

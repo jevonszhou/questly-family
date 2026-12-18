@@ -7,7 +7,25 @@ from flask import abort, current_app, flash, g, redirect, render_template, reque
 
 from ..models import oid
 from ..notify import mark_all_read, mark_read, news_page
-from .partial import access_redirect, member_scope, render_navigation_page
+from ..services.redemptions import display_redemptions
+from .partial import access_redirect, member_scope, preview_layout, render_navigation_page
+
+
+def _news_targets(db, items, *, detail=False):
+    """Resolve only stored references in this family. Never match free text or follow a stored URL."""
+    scope = {"kid_id": g.user["_id"]} if g.user["role"] == "kid" else {}
+    for key, collection in (("claim_id", db.quest_claims), ("redemption_id", db.redemptions)):
+        ids = {oid(n[key]) for n in items if n.get(key)} - {None}
+        if not ids:
+            continue
+        rows = collection.find({"_id": {"$in": list(ids)}, **scope}, None if detail else {"status": 1})
+        if detail and key == "redemption_id":
+            rows = display_redemptions(db, rows)
+        by_id = {row["_id"]: row for row in rows}
+        for n in items:
+            if n.get(key) and (row := by_id.get(oid(n[key]))):
+                n["target"] = row
+                n["is_order"] = key == "redemption_id"
 
 
 def render_news(db, template, localize, **context):
@@ -24,16 +42,29 @@ def render_news(db, template, localize, **context):
     cursor = oid(anchor)
     if (newer and "before" in request.args) or (anchor is not None and not cursor):
         abort(400)
+    page_args = {"kid": child, "after" if newer else "before": cursor}
+    if preview_layout() and "notice" in request.args:
+        notice_id = oid(request.args["notice"])
+        notice = notice_id and db.notifications.find_one({"_id": notice_id, "user_id": user_id})
+        if not notice:
+            abort(404)
+        _news_targets(db, [notice], detail=True)
+        return render_navigation_page(
+            template, items=[], focused_notice=notice, news_back=url_for(request.endpoint, **page_args),
+            **context,
+        )
     batch = news_page(db, user_id, cursor=cursor, newer=newer)
     if batch is None:
         abort(404)
     items, has_newer, has_older = batch
     displayed = [localize(item) for item in items]
+    if preview_layout():
+        _news_targets(db, displayed)
     purpose = request.headers.get("Sec-Purpose", request.headers.get("Purpose", ""))
     if request.method == "GET" and "prefetch" not in purpose.lower():
         mark_read(db, user_id, items)
     return render_navigation_page(
-        template, items=displayed, news_scope=member_scope(), news_child=child,
+        template, items=displayed, news_page_args=page_args, news_scope=member_scope(), news_child=child,
         newer=items[0]["_id"] if items and has_newer else None,
         older=items[-1]["_id"] if items and has_older else None, **context,
     )

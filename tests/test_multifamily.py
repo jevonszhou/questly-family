@@ -1125,9 +1125,9 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
-            self.assertIn("family-layout.css?v=62", html)
+            self.assertIn("family-layout.css?v=63", html)
             self.assertIn("partial-navigation.js?v=14", html)
-            self.assertIn("family-preview.js?v=21", html)
+            self.assertIn("family-preview.js?v=22", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
@@ -1575,6 +1575,15 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(db.users.find_one(b)["points"], 4)
             self.assertEqual(db.redemptions.count_documents({"status": "pending"}), 2)
         self.assertIn("已兑完", dialog(self.get(self.web, path).get_data(as_text=True), gift))
+        with self.app.app_context():
+            order = db.redemptions.find_one({"kid_id": b})
+            notice = db.notifications.find_one({"redemption_id": order["_id"]})
+        detail = self.get(self.web, f"/parent/news?notice={notice['_id']}").get_data(as_text=True)
+        self.assertIn(f'preview-r-{order["_id"]}-approve', detail)
+        self.assertIn("确认交付", detail)
+        with self.app.app_context():
+            self.assertEqual(db.users.find_one(b)["points"], 4)
+            self.assertEqual(db.redemptions.find_one(order["_id"])["status"], "pending")
 
     def test_redemption_hp_rule_defaults_opt_out_and_child_checkout(self):
         from app.models import create_kid
@@ -1866,8 +1875,11 @@ class MultiFamilyTests(unittest.TestCase):
         self.web.set_cookie("questly_locale", "en", domain="questly.test")
         second = self.web.get(f"/parent/?kid={b}&days=30", base_url=HOST,
                               headers={"X-Questly-Partial": "main-v1"}).json["mainHtml"]
-        for text in ("Points trend", "Last 30 days", "Today", "Earned", "Spent", "+0</b>", "−0</b>"):
+        for text in ("Points trend", "Last 30 days", "Today", "Earned", "Spent", 'class="green">0</b>', 'class="orange">0</b>',
+                     "No points earned or spent in this period"):
             self.assertIn(text, second)
+        self.assertNotIn("+0", second)
+        self.assertNotIn("−0", second)
         self.assertEqual(second.count('class="dot"'), 30)
         self.assertIn(f"kid={a}&amp;days=30", second)
 
@@ -1897,7 +1909,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertNotIn("mainHtml", period)
             self.assertEqual(period["trend"].count('class="dot"'), days)
             self.assertEqual(period["trend"].count('name="days"'), 1)
-            self.assertIn('class="green">+0</b>', period["trend"])
+            self.assertIn('class="green">0</b>', period["trend"])
         self.assertIn('name="amount" value="3" min="1" max="3"', html)
         self.assertIn(f'/parent/kid/{other["_id"]}?days=30', html)
         self.assertIn('class="card trend"', html)
@@ -1917,7 +1929,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn('class="green">+3</b>', parent)
         sibling = self.web.get(f"/parent/kid/{other['_id']}?days=30", base_url=HOST, headers=headers).json["mainHtml"]
         self.assertIn("data-wallet-net>+150<", sibling)
-        self.assertIn('class="green">+0</b>', sibling)
+        self.assertIn('class="green">0</b>', sibling)
         self.assertEqual(sibling.count('class="dot"'), 30)
         self.post(self.web, "/switch", "/parent/")
         self.unlock(self.web, child["_id"], "4321")
@@ -2482,7 +2494,14 @@ class MultiFamilyTests(unittest.TestCase):
             db.quests.update_one({"_id": task}, {"$set": {"subtasks": [{"id": "new", "text": "改版后的步骤"}]}})
         parent_page = "/parent/approvals?show=all"
         pending_html = self.get(self.web, parent_page).get_data(as_text=True)
-        self.assertIn("阅读了第一章 &lt;记录&gt;", pending_html)
+        self.assertIn('class="review-note">申请说明 · 阅读了第一章 &lt;记录&gt;', pending_html)
+        self.assertIn(f'aria-label="通过并发分 · {kid["name"]} · 每天阅读"', pending_html)
+        with self.app.app_context():
+            notice = db.notifications.find_one({"claim_id": claim["_id"], "event": "approval_waiting"})
+        detail = f"/parent/news?notice={notice['_id']}"
+        self.assertIn(f"notice={notice['_id']}", self.get(self.web, "/parent/news").get_data(as_text=True))
+        self.assertIn("阅读了第一章 &lt;记录&gt;", self.get(self.web, detail).get_data(as_text=True))
+        self.assertEqual(404, self.get(child, f"/me/news?notice={notice['_id']}").status_code)
         self.assertIn("阅读一章", pending_html)
         self.assertNotIn("改版后的步骤", pending_html)
         approval_url = f"/parent/approvals/quest/{claim['_id']}"
@@ -2498,6 +2517,12 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(db.quest_claims.find_one({"_id": claim["_id"]})["review_note"], "继续加油")
             self.assertEqual(db.transactions.count_documents({"source_id": claim["_id"]}), 1)
             weekly = db.quests.find_one({"title": "每周整理"})["_id"]
+        result = self.get(self.web, detail).get_data(as_text=True)
+        self.assertIn("已通过", result)
+        self.assertNotIn(f'action="{approval_url}"', result)
+        with self.app.app_context():
+            receipt = db.notifications.find_one({"claim_id": claim["_id"], "event": "quest_approved"})
+        self.assertIn("继续加油", self.get(child, f"/me/news?notice={receipt['_id']}").get_data(as_text=True))
         self.assertIn("继续加油", self.get(child, "/me/news").get_data(as_text=True))
 
         weekly_url = f"/me/quests/{weekly}/done"
@@ -2521,6 +2546,52 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn('class="tabbar"', classic.get_data(as_text=True))
         self.assertIn("每天阅读", classic.get_data(as_text=True))
 
+
+    def test_goal_undo_is_single_use_and_preserves_newer_choices(self):
+        from app.models import create_kid, set_kid_goal
+        self.onboard(self.web, "undo-goal")
+        owner = self.create_family(self.web, "undo-goal", "家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            kid = create_kid(db, "小甲", None, None, pin="4321", points=10)
+            a, b = db.rewards.insert_many([
+                {"title": title, "active": True, "cost": 50, "emoji": "🏰"} for title in ("积木", "图书")
+            ]).inserted_ids
+            set_kid_goal(db, kid, a)
+        self.post(self.web, "/switch", "/parent/")
+        self.unlock(self.web, kid, "4321")
+
+        def clear():
+            self.post(self.web, "/me/goal/clear", "/me/", goal_id=str(a))
+            html = self.get(self.web, "/me/").get_data(as_text=True)
+            self.assertIn("已取消为「积木」存分。", html)
+            return re.search(r'name="token" value="([a-f0-9]{32})"', html)[1]
+
+        def undo(token, expected):
+            self.post(self.web, "/me/goal/undo", "/me/", token=token)
+            with self.app.app_context():
+                row = db.users.find_one(kid)
+                self.assertEqual((row["goal_reward_id"], row["points"]), (expected, 10))
+
+        first = clear()
+        undo(first, a)
+        second = clear()
+        undo(first, None)
+        self.post(self.web, f"/me/goal/{b}", "/me/")
+        self.post(self.web, "/me/goal/clear", "/me/", goal_id=str(a))
+        undo(second, b)
+        self.post(self.web, f"/me/goal/{a}", "/me/")
+        expired = clear()
+        with self.app.app_context():
+            db.users.update_one({"_id": kid}, {"$set": {"goal_undo.expires": now() - timedelta(seconds=1)}})
+        undo(expired, None)
+        self.post(self.web, f"/me/goal/{a}", "/me/")
+        third = clear()
+        with self.app.app_context():
+            db.rewards.update_one({"_id": a}, {"$set": {"active": False}})
+        undo(third, None)
+        self.assertIn("奖励已下架，无法恢复目标。", self.get(self.web, "/me/").get_data(as_text=True))
 
     def test_child_dashboard_priorities_companions_and_pending_points(self):
         from app.models import create_kid, set_kid_goal

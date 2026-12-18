@@ -15,6 +15,6 @@
        aria-label="{{ _('通知') }}" title="{{ _('通知') }}"{% if pilot_scope %} data-partial-link="{{ news_endpoint }}"{% endif %}>
       {{ icon('bell', 22) }}<i data-navigation-unread {% if not unread_news %}hidden{% endif %}></i>
     </a>
-    <button type="button" class="mode" data-preview-dropdown aria-controls="preview-role" aria-expanded="false">{{ icon('pet' if preview_is_child else 'user', 18) }}{{ _('孩子模式') if preview_is_child else _('家长模式') }}{{ icon('down', 15) }}</button>
+    <button type="button" class="mode" aria-label="{{ _('孩子模式') if preview_is_child else _('家长模式') }}" data-preview-dropdown aria-controls="preview-role" aria-expanded="false">{{ icon('pet' if preview_is_child else 'user', 18) }}<span>{{ _('孩子模式') if preview_is_child else _('家长模式') }}</span>{{ icon('down', 15) }}</button>
   </div>
 </header>

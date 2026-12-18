@@ -30,12 +30,25 @@
   {% if messages or celebrate %}
     <div class="flashes">
       {% for category, message in messages %}
-        {% if category == 'reward-visibility' %}
+        {% if category == 'goal-cleared' %}
+          {% if request.endpoint in ('kid.home', 'kid.shop') and (g.user.goal_undo or {}).get('token') == message.token %}
+            {{ notice('info', message.text, undo_form='undo-goal-' ~ message.token) }}
+          {% endif %}
+        {% elif category == 'reward-visibility' %}
           {{ notice('info', message.text, undo_form=message.undo_form if preview_ui and request.endpoint == 'parent.rewards' else '') }}
         {% else %}{{ notice(category, _(message)) }}{% endif %}
       {% endfor %}
       {% if celebrate %}{{ notice('success', celebrate, true) }}{% endif %}
     </div>
+    {% if request.endpoint in ('kid.home', 'kid.shop') %}
+      {% for category, message in messages if category == 'goal-cleared' and (g.user.goal_undo or {}).get('token') == message.token %}
+        <form hidden id="undo-goal-{{ message.token }}" method="post" action="{{ url_for('kid.set_goal', reward_id='undo') }}"{% if partial_forms %} data-partial-form{% endif %}>
+          {{ csrf_field() }}
+          <input type="hidden" name="next" value="{{ url_for(request.endpoint) }}">
+          <input type="hidden" name="token" value="{{ message.token }}">
+        </form>
+      {% endfor %}
+    {% endif %}
   {% endif %}
 {% if not partial %}
 </div>

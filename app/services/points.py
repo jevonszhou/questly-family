@@ -181,6 +181,7 @@ def apply_points_in_session(db, session, kid_id, delta, reason, actor, kind,
         hp_delta = int(pet_effect.get("applied_hp_delta", 0))
         hp_text = (f"宠物生命值{'+' if hp_delta > 0 else ''}{hp_delta}" if hp_delta else "")
         db.notifications.insert_one({
+            **({"claim_id": source_id} if kind == "quest" else {}),
             "user_id": kid_oid, "event": events[kind], "event_type": events[kind],
             "title": (f"获得 {delta} 积分" if delta > 0 else f"扣除 {abs(delta)} 积分"),
             "body": " · ".join(v for v in (entry["reason"], hp_text, notification_note) if v),

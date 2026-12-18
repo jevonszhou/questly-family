@@ -311,7 +311,7 @@ def submit_claim(quest_id):
     if error:
         return problem(409, "claim_conflict", error)
     if not item.get("replayed"):
-        notify_claim_waiting(db, g.user, quest)
+        notify_claim_waiting(db, g.user, quest, item)
     return jsonify(claim=view.claim(item)), 200 if item.get("replayed") else 201
 
 

@@ -31,8 +31,9 @@ select{appearance:none;background:white var(--select-arrow) right 10px center no
 
 .primary,.white,.outline,.ok,.no{font-weight:600;padding:10px 20px}
 
-.primary{background:var(--theme-color, #0ba779);color:white;box-shadow:0 3px 7px var(--theme-shadow, #1e986623)}
-.primary:hover{background:var(--theme-ink, #078863);color:white}
+.primary{background:var(--theme-color, #087b5c);color:white;box-shadow:0 3px 7px var(--theme-shadow, #1e986623)}
+.primary:hover{background:var(--theme-ink, #066547);color:white}
+.preview-ui .primary:focus-visible,.preview-ui .btn--primary:focus-visible{outline:3px solid var(--theme-deep, #135644);outline-offset:2px}
 
 .white{background:#ffffffef;color:var(--theme-ink, #236851);border:1px solid var(--theme-border, #b2e9cf)}
 
@@ -195,7 +196,7 @@ h2{font-size:1.19rem;display:flex;align-items:center;gap:10px;overflow-wrap:anyw
 
 .line{position:absolute;width:100%;border-top:1px dashed #dce4e9}
 
-.line span,.plot small{position:absolute;font-size:.78rem;color:#82909e}
+.line span,.plot small{position:absolute;font-size:.82rem;color:#566b7d}
 
 .line span{right:calc(100% + 12px);transform:translateY(-55%)}
 .plot small{top:calc(100% + 10px);transform:translateX(-50%);white-space:nowrap}
@@ -203,8 +204,19 @@ h2{font-size:1.19rem;display:flex;align-items:center;gap:10px;overflow-wrap:anyw
 .dot{position:absolute;width:10px;height:10px;border-radius:50%;background:#fff;border:2.5px solid var(--theme-color, #13b88a);transform:translate(-50%,-50%)}
 
 .dot span{display:none;position:absolute;bottom:14px;background:#243b44;color:white;padding:7px 10px;border-radius:9px;font-size:.8rem}
-.dot:is(:hover,:focus){z-index:1}
-.dot:is(:hover,:focus) span{display:block;pointer-events:none}
+.plot{touch-action:pan-y pinch-zoom;user-select:none;cursor:crosshair}
+.plot[data-inspecting] .dot[tabindex="0"]{z-index:1;box-shadow:0 0 0 5px var(--theme-soft, #d6f3e9)}
+.plot[data-inspecting] .dot[tabindex="0"] span{display:block;pointer-events:none}
+@media(hover:hover){
+  .plot:not([data-inspecting]) .dot:hover{z-index:1}
+  .plot:not([data-inspecting]) .dot:hover span{display:block;pointer-events:none}
+}
+.trend{container-type:inline-size}
+@container(max-width:365px){
+  .plot .minor-tick{display:none}
+}
+.trend .stats{row-gap:6px}
+.trend-empty{flex-basis:100%;font-size:.85rem;color:#566b7d}
 .dot:active{transform:translate(-50%,-50%)}
 .dot .tip-start{left:-12px}
 .dot .tip-end{right:-12px}
@@ -374,7 +386,7 @@ h2{font-size:1.08rem}
 .full .ok{padding:6px}
 .trend{min-height:286px}
 .plot{margin-left:29px}
-.plot small{font-size:.73rem}
+.plot small{font-size:.8rem}
 .stats{gap:18px;font-size:.85rem}
 .stats b{font-size:1.1rem}
 #toast{bottom:16vh}
@@ -404,8 +416,6 @@ h2{font-size:1.08rem}
 .row .pic{display:none}
 .stats{gap:10px}
 .stats span{gap:4px}
-.right .mode svg:first-child{display:none}
-.plot small{font-size:.71rem}
 .head{flex-wrap:wrap}
 .petpill{right:2%}
 }
@@ -489,8 +499,9 @@ body.preview-ui .blobs { display: none; }
 .preview-ui .section__head h2 { color: var(--ink); }
 .preview-ui .section__head--page { display: none; }
 .preview-ui .btn--primary, .preview-ui .btn--buy, .preview-ui .btn--go {
-  background: var(--theme-color, #0ba779); color: white; box-shadow: 0 3px 7px var(--theme-shadow, #1e986623);
+  background: var(--theme-color, #087b5c); color: white; box-shadow: 0 3px 7px var(--theme-shadow, #1e986623);
 }
+.preview-ui :is(.btn--primary,.btn--buy,.btn--go):hover { background: var(--theme-ink, #066547); color: white; }
 .preview-ui .btn--ghost { background: #fff; border-color: #e1e6eb; box-shadow: none; }
 .preview-ui .formgrid label { margin: 0; }
 .preview-ui .formgrid :is(input, select, textarea), .preview-ui .field :is(input, select, textarea) {
@@ -1435,4 +1446,38 @@ body.preview-ui .blobs { display: none; }
   .preview-ui .pet-editor > .field:first-of-type { grid-column: 1/-1; }
   .provider-row, .order-row { flex-wrap: wrap; gap: 8px; }
   .provider-row .btn { font-size: .88rem; }
+}
+
+/* Shared reward availability and review controls. */
+.preview-ui .prize .reward-status { font-size: .79rem; color: #526174; white-space: normal; }
+.preview-ui .ok.reward-status, .preview-ui .ok.reward-status:hover {
+  background: #eef2f5; color: #465c6d; white-space: normal; box-shadow: none;
+}
+.preview-ui .rewards.full .tools .ok { min-height: 44px; max-width: 100%; }
+.preview-ui .review-row .text { max-width: 100%; gap: 4px; }
+.preview-ui .review-row .text svg, .preview-ui .task-quick-edit svg { color: #586c7d; }
+.preview-ui .review-row .review-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--theme-ink, #087352); }
+.preview-ui .news-text .link { display: inline-flex; align-items: center; min-height: 40px; font-weight: 600; color: var(--theme-ink, #087352); }
+.preview-ui .news-focus { overflow-wrap: anywhere; }
+.preview-ui .task-switch { flex-wrap: wrap; }
+.preview-ui .task-switch .filters { margin: 0; gap: 4px; }
+.preview-ui .task-switch .outline { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 10px; text-decoration: none; color: #526174; }
+.preview-ui .task-switch [aria-current] { background: var(--theme-soft, #e3f8ef); color: var(--theme-ink, #087352); font-weight: 650; border-color: transparent; }
+.preview-ui .task-quick-edit { gap: 6px; max-width: 100%; min-height: 40px; margin-top: -6px; }
+.preview-ui .task-quick-edit b { min-width: 0; }
+@media (max-width: 480px) {
+  .preview-ui .task-switch { gap: 6px; }
+  .preview-ui .task-switch .outline { padding-inline: 7px; }
+  .preview-ui .preview-header .mode { min-height: 40px; gap: 4px; padding-inline: 9px; }
+  html[lang^="en"] .preview-header .mode span { display: none; }
+  .preview-ui .preview-header .mode svg:first-child { display: block; }
+  html[lang^="en"] .preview-header .preview-title {
+    min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 1.12rem; line-height: 1.15;
+  }
+  html[lang^="en"].preview-ui .preview-bottom > :is(a, button) { font-size: clamp(.66rem, 3.2vw, .8rem); }
+}
+@media (max-width: 370px) {
+  .preview-ui .preview-header .mode span { display: none; }
+  html[lang^="en"] .task-switch .primary { width: 42px; height: 42px; padding: 0; }
+  html[lang^="en"] .task-switch .primary span { display: none; }
 }

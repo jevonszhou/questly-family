@@ -6,8 +6,9 @@
     {{ period_picker(chart.period) }}
   </div>
   <div class="stats">
-    <span>{{ _('获得积分') }} <b class="green">+{{ chart.credit }}</b></span>
-    <span>{{ _('消耗积分') }} <b class="orange">−{{ chart.debit }}</b></span>
+    <span>{{ _('获得积分') }} <b class="green">{{ '+' if chart.credit }}{{ chart.credit }}</b></span>
+    <span>{{ _('消耗积分') }} <b class="orange">{{ '−' if chart.debit }}{{ chart.debit }}</b></span>
+    {% if not chart.credit and not chart.debit %}<p class="trend-empty">{{ _('这段时间还没有积分变化') }}</p>{% endif %}
   </div>
   <p class="trend-caption">{{ _('每日获得') }}</p>
   <div class="plot" role="group" data-days="{{ chart.period }}" aria-label="{{ _('每日获得的积分') }}">
@@ -18,8 +19,8 @@
       <path fill="none" stroke="var(--theme-color, #18b988)" stroke-width="3" vector-effect="non-scaling-stroke" d="{{ chart.path }}"/>
     </svg>
     {% for point in chart.points %}
-      <button class="dot" type="button" aria-label="{{ point.day }} {{ _('获得积分') }} {{ point.credit }} {{ _('消耗积分') }} {{ point.debit }}" style="left:{{ point.x }}%;top:{{ point.y }}%"><span{% if point.x < 35 %} class="tip-start"{% elif point.x > 65 %} class="tip-end"{% endif %}>{{ _(point.label) }}　+{{ point.credit }}　−{{ point.debit }}</span></button>
-      {% if point.mark %}<small style="left:{{ point.x }}%">{{ _(point.label) }}</small>{% endif %}
+      <button class="dot" type="button" tabindex="{{ 0 if loop.last else -1 }}" aria-label="{{ point.day }} {{ _('获得积分') }} {{ point.credit }} {{ _('消耗积分') }} {{ point.debit }}" style="left:{{ point.x }}%;top:{{ point.y }}%"><span{% if point.x < 35 %} class="tip-start"{% elif point.x > 65 %} class="tip-end"{% endif %}>{{ _(point.label) }}　{{ '+' if point.credit }}{{ point.credit }}　{{ '−' if point.debit }}{{ point.debit }}</span></button>
+      {% if point.mark %}<small{% if not loop.last and (loop.index0 % 2 if chart.period == 7 else loop.index0 % 12) %} class="minor-tick"{% endif %} style="left:{{ point.x }}%">{{ _(point.label) }}</small>{% endif %}
     {% endfor %}
   </div>
 </section>

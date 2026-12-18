@@ -12,7 +12,8 @@
   <div class="row current-task" id="quest-{{ key }}">
     {{ art(task.emoji, ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'][index % 4]) }}
     <div class="grow">
-      <b>{{ task.title }}</b>
+      <button type="button" class="text task-quick-edit" data-preview-dialog="preview-quest-{{ task._id }}"
+              aria-haspopup="dialog" aria-label="{{ _('编辑') }} · {{ task.title }}" title="{{ _('编辑任务') }}"><b>{{ task.title }}</b>{{ icon('edit', 16) }}</button>
       <small>{{ recipient }} · {{ _(once.get(task.repeat, '每天一次')) if task.limit == 1 else _(schedule.get(task.repeat, '每天 {0} 次')).format(task.limit) }}</small>
       {% if shared and pending and ready %}<small>{{ _('待审核') }} · {{ pending|map(attribute='0.name')|join('、') }}</small>{% endif %}
     </div>
@@ -61,29 +62,39 @@
     </dialog>
   {% endif %}
 {%- endmacro %}
+{% set managing = request.args.get('view') == 'manage' %}
 {% include 'preview/selector.html' %}
 <section class="card">
-  <div class="head"><h2>{{ _('本期任务') }}</h2><button class="primary small" type="button" data-preview-dialog="preview-quest-new">{{ icon('plus', 17) }}{{ _('新建任务') }}</button></div>
-  {% for targets in assigned_tasks %}{{ current_task(targets, loop.index0) }}{% endfor %}
-  {% for targets in shared_tasks %}{{ current_task(targets, loop.index0, true) }}{% endfor %}
-  {% if not assigned_tasks and not shared_tasks %}{{ empty('暂无任务') }}{% endif %}
-</section>
-<section class="card">
-  <div class="head"><h2>{{ _('全部任务') }}</h2></div>
-  {% for q in quests %}
-    <div class="row"><span class="pic" style="background:{{ ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'][loop.index0 % 4] }}">{{ q.emoji }}</span>
-      <div class="grow"><b>{{ q.title }}</b><small>{% if q.assigned_to %}{{ kids|selectattr('_id', 'in', q.assigned_to)|map(attribute='name')|join('、') or _('已停用') }}{% else %}{{ _('所有孩子') }}{% endif %} · {{ _({'daily':'每天','weekly':'每周','monthly':'每月','once':'一次'}.get(q.repeat, q.repeat)) }} · {{ q.points }} {{ _('分') }}{% if not q.active %} · {{ _('已暂停') }}{% endif %}</small></div>
-      <div class="tools">
-        <button type="button" class="outline small" data-preview-dialog="preview-quest-{{ q._id }}">{{ _('编辑') }}</button>
-        <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('parent.update_quest', quest_id=q._id) }}">{{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}<button class="outline small" type="submit" name="action" value="toggle">{{ _('暂停') if q.active else _('恢复') }}</button></form>
+  <div class="head task-switch">
+    <nav class="filters" aria-label="{{ _('任务管理') }}">
+      {% for view, label in [(none, '本期任务'), ('manage', '管理任务')] %}
+        <a href="{{ url_for('parent.quests', kid=preview_child._id if preview_child else none, show='all' if all_children else 'child', view=view) }}"
+           class="outline small"{% if pilot_scope %} data-partial-link="parent.quests"{% endif %}{% if managing == (view == 'manage') %} aria-current="page"{% endif %}>{{ _(label) }}</a>
+      {% endfor %}
+    </nav>
+    <button class="primary small" type="button" data-preview-dialog="preview-quest-new" aria-label="{{ _('新建任务') }}">{{ icon('plus', 17) }}<span>{{ _('新建任务') }}</span></button></div>
+  {% if not managing %}
+    {% for targets in assigned_tasks %}{{ current_task(targets, loop.index0) }}{% endfor %}
+    {% for targets in shared_tasks %}{{ current_task(targets, loop.index0, true) }}{% endfor %}
+    {% if not assigned_tasks and not shared_tasks %}{{ empty('暂无任务') }}{% endif %}
+  {% else %}
+    {% for q in quests %}
+      <div class="row"><span class="pic" style="background:{{ ['#eaf2ff','#fff1de','#e8f8f0','#eeeaff'][loop.index0 % 4] }}">{{ q.emoji }}</span>
+        <div class="grow"><b>{{ q.title }}</b><small>{% if q.assigned_to %}{{ kids|selectattr('_id', 'in', q.assigned_to)|map(attribute='name')|join('、') or _('已停用') }}{% else %}{{ _('所有孩子') }}{% endif %} · {{ _({'daily':'每天','weekly':'每周','monthly':'每月','once':'一次'}.get(q.repeat, q.repeat)) }} · {{ q.points }} {{ _('分') }}{% if not q.active %} · {{ _('已暂停') }}{% endif %}</small></div>
+        <div class="tools">
+          <button type="button" class="outline small" data-preview-dialog="preview-quest-{{ q._id }}">{{ _('编辑') }}</button>
+          <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('parent.update_quest', quest_id=q._id) }}">{{ csrf_field() }}{% if preview_ui %}<input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">{% endif %}<button class="outline small" type="submit" name="action" value="toggle">{{ _('暂停') if q.active else _('恢复') }}</button></form>
+        </div>
       </div>
-    </div>
-    <dialog class="preview-dialog preview-editor task-editor" id="preview-quest-{{ q._id }}" aria-label="{{ _('编辑任务') }}">
-      <div class="head"><h2>{{ _('编辑任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
-      {% include 'parent/_quest_update_form.html' %}
-    </dialog>
-  {% else %}{{ empty('还没有任务') }}{% endfor %}
+    {% else %}{{ empty('还没有任务') }}{% endfor %}
+  {% endif %}
 </section>
+{% for q in quests %}
+  <dialog class="preview-dialog preview-editor task-editor" id="preview-quest-{{ q._id }}" aria-label="{{ _('编辑任务') }}">
+    <div class="head"><h2>{{ _('编辑任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+    {% include 'parent/_quest_update_form.html' %}
+  </dialog>
+{% endfor %}
 <dialog class="preview-dialog preview-editor task-editor" id="preview-quest-new" aria-label="{{ _('新建任务') }}">
   <div class="head"><h2>{{ _('新建任务') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
   {% include 'parent/_quest_create_form.html' %}

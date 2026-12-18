@@ -1,5 +1,5 @@
 {% from 'partials/preview_icons.html' import icon, coin %}
-{% from 'preview/components.html' import approval_row, empty, reward_checkout with context %}
+{% from 'preview/components.html' import approval_row, empty, reward_checkout, reward_status with context %}
 {% include 'preview/selector.html' %}
 <section class="card">
   <div class="head"><h2>{{ _('可用积分') }} {{ preview_child.points if preview_child else '—' }}</h2>
@@ -8,15 +8,16 @@
   {% if rewards %}
     <div class="rewards full">
     {% for r in rewards %}
+      {% set status = reward_status(r) %}
       <div class="reward-tile{% if not r.active %} is-off{% endif %}">
         <button class="prize" type="button"{% if not r.active %} disabled{% endif %}
                 data-preview-dialog="preview-redeem-{{ r._id }}" aria-haspopup="dialog"
-                aria-label="{{ _('兑换') if r.active else _('已下架') }} · {{ r.title }} · {{ r.cost }} {{ _('积分') }}">
-          <span class="pic" style="background:{{ ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5] }}">{{ r.emoji }}</span><b>{{ r.title }}{% if not r.active %} <small>{{ _('已下架') }}</small>{% endif %}</b><span>{{ coin() }}{{ r.cost }}</span>
+                aria-label="{{ status or _('兑换') }} · {{ r.title }} · {{ r.cost }} {{ _('积分') }}">
+          <span class="pic" style="background:{{ ['#e9f1ff','#ffefef','#fff5dc','#e8f7f5','#f4edff'][loop.index0 % 5] }}">{{ r.emoji }}</span><b>{{ r.title }}</b><span>{{ coin() }}{{ r.cost }}</span>
         </button>
         <div class="tools reward-actions">
-          <button type="button" class="ok redeem-button"{% if not r.active %} disabled{% endif %} data-preview-dialog="preview-redeem-{{ r._id }}"
-                  aria-label="{{ _('兑换') }} · {{ r.title }}" aria-haspopup="dialog">{{ _('兑换') }}</button>
+          <button type="button" class="ok redeem-button{% if status %} reward-status{% endif %}"{% if not r.active %} disabled{% endif %} data-preview-dialog="preview-redeem-{{ r._id }}"
+                  aria-label="{{ status or _('兑换') }} · {{ r.title }}" aria-haspopup="dialog">{{ status or _('兑换') }}</button>
           <button type="button" class="bare reward-more" data-preview-dropdown aria-controls="reward-menu-{{ r._id }}"
                   aria-expanded="false" aria-label="{{ _('更多') }} · {{ r.title }}">{{ _('更多') }}{{ icon('down', 14) }}</button>
           <div class="preview-dropdown reward-menu" id="reward-menu-{{ r._id }}" hidden>

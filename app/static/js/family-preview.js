@@ -3,6 +3,68 @@
   const body = document.querySelector("body.preview-ui");
   if (!body) return;
 
+  // Delegate to the shell so a period change can replace the entire plot.
+  function selectDay(plot, index, focus = false) {
+    const dots = plot.querySelectorAll(".dot");
+    const dot = dots[Math.max(0, Math.min(index, dots.length - 1))];
+    if (!dot) return;
+    const previous = plot.querySelector('.dot[tabindex="0"]');
+    if (previous !== dot) {
+      if (previous) previous.tabIndex = -1;
+      dot.tabIndex = 0;
+    }
+    plot.setAttribute("data-inspecting", "");
+    if (focus) dot.focus({ preventScroll: true });
+  }
+
+  function inspectDate(event, plot) {
+    const bounds = plot.getBoundingClientRect();
+    const ratio = (event.clientX - bounds.left) / bounds.width;
+    selectDay(plot, Math.round(ratio * (Number(plot.dataset.days) - 1)), event.pointerType === "mouse");
+  }
+
+  body.addEventListener("pointerdown", event => {
+    const plot = event.target.closest(".plot[data-days]");
+    body.querySelectorAll(".plot[data-inspecting]").forEach(other => {
+      if (plot !== other) other.removeAttribute("data-inspecting");
+    });
+    if (!plot || !event.isPrimary || event.button !== 0) return;
+    if (event.pointerType === "mouse") event.preventDefault();
+    plot.setPointerCapture(event.pointerId);
+    inspectDate(event, plot);
+  });
+  body.addEventListener("pointermove", event => {
+    const plot = event.target.closest(".plot[data-days]");
+    if (plot?.hasPointerCapture(event.pointerId)) inspectDate(event, plot);
+  });
+  body.addEventListener("pointerup", event => {
+    const plot = event.target.closest(".plot[data-days]");
+    if (plot?.hasPointerCapture(event.pointerId)) inspectDate(event, plot);
+  });
+  body.addEventListener("pointercancel", event => {
+    event.target.closest(".plot")?.removeAttribute("data-inspecting");
+  });
+  body.addEventListener("focusin", event => {
+    const plot = event.target.closest(".plot");
+    if (plot && event.target.matches(".dot:focus-visible")) plot.setAttribute("data-inspecting", "");
+  });
+  body.addEventListener("focusout", event => {
+    const plot = event.target.closest(".plot");
+    if (plot && !plot.contains(event.relatedTarget)) plot.removeAttribute("data-inspecting");
+  });
+  body.addEventListener("keydown", event => {
+    const plot = event.target.closest(".plot[data-days]");
+    if (!plot || !event.target.matches(".dot")) return;
+    const dots = Array.from(plot.querySelectorAll(".dot"));
+    const index = dots.indexOf(event.target);
+    const positions = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: dots.length - 1 };
+    if (event.key === "Escape") plot.removeAttribute("data-inspecting");
+    if (Object.hasOwn(positions, event.key)) {
+      event.preventDefault();
+      selectDay(plot, positions[event.key], true);
+    }
+  });
+
   // The family layout uses system fonts. Keep optional display fonts off the render path.
   const fonts = document.querySelector("link[data-preview-fonts]");
   if (fonts) {

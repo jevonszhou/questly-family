@@ -14,8 +14,9 @@
         <strong>{{ child.points }} / {{ goal.cost }}</strong>
       </a>
       <form method="post"{% if partial_forms %} data-partial-form{% endif %} action="{{ url_for('kid.set_goal', reward_id='clear') }}">
+        <input type="hidden" name="goal_id" value="{{ goal._id }}">
         {{ csrf_field() }}<input type="hidden" name="next" value="{{ url_for('kid.home') }}">
-        <button type="submit" class="link" aria-label="{{ _('取消为它存积分') }}">{{ _('取消') }}</button>
+        <button type="submit" class="link">{{ _('取消目标') }}</button>
       </form>
     </section>
   {% endif %}

@@ -21,7 +21,7 @@ def compose(*lines):
     return "\n".join(str(line) for line in lines if line)
 
 
-def notify(db, user, event, title, body, url=None):
+def notify(db, user, event, title, body, url=None, *, claim_id=None, redemption_id=None):
     """Record a notification for a user document or ID within the current family."""
     if event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
@@ -40,13 +40,17 @@ def notify(db, user, event, title, body, url=None):
         "read": False,
         "created_at": datetime.now(timezone.utc),
     }
+    if claim_id:
+        doc["claim_id"] = claim_id
+    if redemption_id:
+        doc["redemption_id"] = redemption_id
     db.notifications.insert_one(doc)
     return doc
 
 
-def notify_many(db, users, event, title, body, url=None):
+def notify_many(db, users, event, title, body, url=None, *, claim_id=None, redemption_id=None):
     for user in users:
-        notify(db, user, event, title, body, url)
+        notify(db, user, event, title, body, url, claim_id=claim_id, redemption_id=redemption_id)
 
 
 # ---------------------------------------------------------------------------

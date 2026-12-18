@@ -216,7 +216,7 @@ def decide_redemption(db, redemption_id, approve, actor, *, quoted_refund=None):
             red.update(update)
             db.redemptions.update_one({"_id": red_id}, {"$set": update}, session=session)
         db.notifications.insert_one({
-            "user_id": red["kid_id"],
+            "user_id": red["kid_id"], "redemption_id": red_id,
             "event": "purchase_approved" if approve else "purchase_rejected",
             "event_type": "purchase_approved" if approve else "purchase_rejected",
             "title": (f"{red.get('reward_emoji', '🎁')} {red['reward_title']} 已交付" if approve

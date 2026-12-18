@@ -4,6 +4,7 @@ ledger in `transactions` always matches the cached balance on the kid's doc."""
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 import re
+import secrets
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -309,8 +310,40 @@ def set_kid_goal(db, kid_id, reward_id):
     db.users.update_one(
         {"_id": oid(kid_id), "role": "kid"},
         {"$set": {"goal_reward_id": oid(reward_id) if reward_id else None,
-                  "goal_notified": False}},
+                  "goal_notified": False},
+         "$unset": {"goal_undo": ""}},
     )
+
+
+def clear_kid_goal(db, kid, expected):
+    """Cancel only the displayed goal. A later choice invalidates this undo."""
+    chosen = kid.get("goal_reward_id")
+    if not chosen or chosen != oid(expected):
+        return None
+    token = secrets.token_hex(16)
+    undo = {"token": token, "reward_id": chosen, "expires": now() + timedelta(minutes=2),
+            "notified": kid.get("goal_notified", False)}
+    result = db.users.update_one(
+        {"_id": kid["_id"], "role": "kid", "goal_reward_id": chosen},
+        {"$set": {"goal_reward_id": None, "goal_notified": False, "goal_undo": undo}},
+    )
+    return token if result.modified_count else None
+
+
+def restore_kid_goal(db, kid, token):
+    undo = kid.get("goal_undo") or {}
+    if not token or token != undo.get("token"):
+        return "目标已变更或撤销已过期。"
+    reward = get_reward(db, undo["reward_id"])
+    if not reward or not reward.get("active"):
+        return "奖励已下架，无法恢复目标。"
+    result = db.users.update_one(
+        {"_id": kid["_id"], "role": "kid", "goal_reward_id": None,
+         "goal_undo.token": token, "goal_undo.expires": {"$gt": now()}},
+        {"$set": {"goal_reward_id": reward["_id"], "goal_notified": undo["notified"]},
+         "$unset": {"goal_undo": ""}},
+    )
+    return None if result.modified_count else "目标已变更或撤销已过期。"
 
 
 def goal_for(db, kid, rewards):

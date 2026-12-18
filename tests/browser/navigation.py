@@ -276,6 +276,16 @@ def local_options(p, role, timing):
     pick_filter(p, "[data-wallet-period] select", "30")
     assert p.evaluate("""walletHero === document.querySelector('.hero')
         && walletPeriod === document.querySelector('[data-wallet-period] select')""")
+    # Check keyboard navigation on the freshly replaced month view.
+    dots = p.locator(".plot .dot")
+    assert dots.count() == 30
+    dots.last.focus()
+    for key, index in (("Home", 0), ("ArrowRight", 1), ("End", 29), ("ArrowLeft", 28)):
+        p.keyboard.press(key)
+        assert dots.nth(index).evaluate("el => el === document.activeElement")
+        assert dots.nth(index).locator("span").is_visible()
+    p.keyboard.press("Escape")
+    assert not p.locator(".plot .dot span:visible").count()
     choose(p, "history")
     pick_filter(p, "#history-filter", "quest")
     assert "没有符合条件的记录" in p.locator("main").inner_text()
@@ -500,12 +510,13 @@ def devices(browser, origin, password, timing, db, app):
     assert len(requests) == 1
     requests[0].continue_()
     wait_page(kid, "tasks")
-    kid.unroute(kid.url)
     assert note.locator("textarea").input_value() == "已完成阅读"
-    before = timing["GET"]
+    # Count requests at the browser. The cancelled read above can still reach
+    # the server after the next resume, even though no new fetch was started.
     resume(kid)
     kid.wait_for_timeout(200)
-    assert timing["GET"] == before and note.locator("textarea").input_value() == "已完成阅读"
+    assert len(requests) == 1 and note.locator("textarea").input_value() == "已完成阅读"
+    kid.unroute(kid.url)
     choose(kid, "home")
     choose(kid, "tasks")
     assert note.locator("textarea").is_visible()
