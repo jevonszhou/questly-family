@@ -2,12 +2,17 @@
 
 from datetime import date
 
-__version__ = "1.0.2-beta"
+__version__ = "1.0.3-beta"
 VERSION_LABEL = __version__.replace("-beta", " Beta")
 
 # Earlier development builds are archived in docs/archive/web-release-notes-before-beta.md.
 RELEASE_NOTES = (
     (VERSION_LABEL, date(2026, 12, 18), (
+        "家长和孩子的通知列表采用统一布局。未读消息带圆点，通知时间在电脑上靠右显示，在手机上移到正文下方。",
+        "部分早期任务和奖励通知会按当前语言显示，任务名称和奖励备注保留原文。",
+        "宠物积分规则页会根据屏幕宽度调整布局。宽屏上可并排设置积分换算和联动类型，手机上分行显示。",
+    )),
+    ("1.0.2 Beta", date(2026, 12, 18), (
         "新建和编辑任务时，奖励积分、重复周期和次数放在一起，选填的说明与步骤可按需展开。",
         "设置宠物积分规则时，可在一行内调整 HP 上限、积分和对应 HP，实时查看换算结果。",
         "网络较慢时，切换菜单会优先打开最后选择的页面。加载失败后可以直接重试。",

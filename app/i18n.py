@@ -64,6 +64,12 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "家长和孩子的通知列表采用统一布局。未读消息带圆点，通知时间在电脑上靠右显示，在手机上移到正文下方。":
+        "Parents and children now see the same notification layout. A dot marks unread messages. Timestamps appear on the right on desktops and below the message on phones.",
+    "部分早期任务和奖励通知会按当前语言显示，任务名称和奖励备注保留原文。":
+        "Some older task and reward notifications now appear in your selected language. Task names and reward notes stay in their original language.",
+    "宠物积分规则页会根据屏幕宽度调整布局。宽屏上可并排设置积分换算和联动类型，手机上分行显示。":
+        "Pet point rules now adapt to your screen. The points-to-HP conversion and the types of points that affect HP appear side by side on wide screens and in separate rows on phones.",
     "新建和编辑任务时，奖励积分、重复周期和次数放在一起，选填的说明与步骤可按需展开。":
         "When creating or editing a task, you can set the points, repeat schedule and number of completions together. Expand the optional description and steps when you need them.",
     "设置宠物积分规则时，可在一行内调整 HP 上限、积分和对应 HP，实时查看换算结果。":
