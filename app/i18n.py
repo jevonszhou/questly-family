@@ -64,6 +64,18 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "新建和编辑任务时，奖励积分、重复周期和次数放在一起，选填的说明与步骤可按需展开。":
+        "When creating or editing a task, you can set the points, repeat schedule and number of completions together. Expand the optional description and steps when you need them.",
+    "设置宠物积分规则时，可在一行内调整 HP 上限、积分和对应 HP，实时查看换算结果。":
+        "Set the HP limit, points and corresponding HP in one row. The preview updates as you adjust the conversion rate.",
+    "网络较慢时，切换菜单会优先打开最后选择的页面。加载失败后可以直接重试。":
+        "On slow connections, the last page you select takes priority. If it fails to load, you can retry from the same screen.",
+    "宠物横幅按需加载，浏览器会缓存常用图片，减少重复下载并保留原有动效。":
+        "Pet banners now load on demand. Your browser reuses cached images to reduce downloads while keeping the animations.",
+    "手机浏览器的工具栏展开或收起时，底部导航栏与可视区域底部始终相距 12 像素。":
+        "The bottom navigation stays 12 pixels above the bottom of the screen as the mobile browser toolbar expands or collapses.",
+    "修复了数据视图和历史记录中切换筛选项后列表未更新的问题。数据视图的表头、记录和导出内容会随分类同步切换。":
+        "Fixed an issue where changing filters in Data view or History left old results on screen. Column headings, rows and exports now match the selected category.",
     "孩子首页优先展示存分目标和今日任务。提交任务后，原处会显示待审核状态和预计积分。":
         "Children now see their savings goal and today’s tasks first. Submitted tasks show their pending status and estimated points.",
     "家长可从家庭总览查看全家的待审核申请。孩子可从“我的申请”分别查看任务申请和奖励订单。":
