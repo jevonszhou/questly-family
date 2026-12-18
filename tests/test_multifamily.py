@@ -1111,7 +1111,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
-            self.assertIn("family-layout.css?v=60", html)
+            self.assertIn("family-layout.css?v=61", html)
             self.assertIn("partial-navigation.js?v=14", html)
             self.assertIn("family-preview.js?v=21", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
@@ -2255,6 +2255,49 @@ class MultiFamilyTests(unittest.TestCase):
             forbidden = self.web.get(route, base_url=HOST, headers=headers)
             self.assertEqual((forbidden.status_code, forbidden.json["location"]), (403, "/me/"))
             self.assertNotIn("mainHtml", forbidden.json)
+
+    def test_parent_news_localizes_known_events_without_rewriting_history(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", MODERN_UI_FAMILIES=None)
+        self.onboard(self.web, "news-owner")
+        owner = self.create_family(self.web, "news-owner", "测试家庭")
+        self.unlock(self.web, owner["user_id"], "904321")
+        path = "/parent/news"
+        self.assertIn("还没有新消息", self.get(self.web, path).get_data(as_text=True))
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            def add(title, body):
+                return db.notifications.insert_one({
+                    "user_id": owner["user_id"], "event": "approval_waiting", "title": title,
+                    "body": body, "created_at": now(), "read": False,
+                }).inserted_id
+
+            old_title = "🏆 哥哥 finished 跳绳 PB"
+            old_body = ("Quest: 跳绳 PB (daily)\nWorth 5 points\n"
+                        "哥哥 has 16 points right now\nApprove it in Questly to pay out.")
+            legacy = add(old_title, old_body)
+            add("爸爸 代 弟弟 提交了读书", "任务奖励：3 积分\n请在 Questly 中审核任务申请。")
+            add("🍩 哥哥 兑换了 甜甜圈", "花费：4 积分\n哥哥 还剩 12 积分\n自选 <口味>\n"
+                "请交付奖励，然后在 Questly 中标记为已交付。")
+            add("Custom finished title", "Worth 3 points\nKeep <this>")
+        page = self.web.get(path, base_url=HOST, headers={"X-Questly-Partial": "main-v1"}).json
+        self.assertEqual(page["nav"]["unread"], 0)
+        html = page["mainHtml"]
+        self.assertEqual(html.count("news-unread"), 4)
+        for text in ('class="card news-list"', "哥哥 提交了「跳绳 PB」", "每天 · 任务奖励 5 积分",
+                     "提交时余额 16 积分", "爸爸 代 弟弟 提交了「读书」", "兑换后余额 12 积分",
+                     "自选 &lt;口味&gt;", "Custom finished title", "Keep &lt;this&gt;"):
+            self.assertIn(text, html)
+        self.assertNotIn("Approve it in Questly", html)
+        self.web.set_cookie("questly_locale", "en", domain="questly.test")
+        english = self.get(self.web, path).get_data(as_text=True)
+        self.assertNotIn("news-unread", english)
+        for text in ("Daily · Task points: 5", "爸爸 submitted “读书” for 弟弟", "哥哥 redeemed “甜甜圈”",
+                     "Points spent: 4", "自选 &lt;口味&gt;"):
+            self.assertIn(text, english)
+        with self.app.app_context():
+            saved = db.notifications.find_one(legacy)
+            self.assertTrue(saved["read"])
+            self.assertEqual((saved["title"], saved["body"]), (old_title, old_body))
 
     def test_child_period_refresh_without_page_navigation_and_news(self):
         self.app.config.update(KID_PARTIAL_NAVIGATION="off", MODERN_UI_FAMILIES=None)

@@ -8,6 +8,30 @@
 {% macro card_link(href, endpoint='', label='查看全部') -%}
 <a class="preview-link link" href="{{ href }}"{% if endpoint and pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(label) }}{{ icon('next', 15) }}</a>
 {%- endmacro %}
+{% macro news_list(items) -%}
+{% set symbols = {
+  'task': ('tasks', 'mint'), 'reward': ('gift', 'gold'), 'approval_waiting': ('pending', 'blue'),
+  'shop_new': ('gift', 'mint'), 'points_awarded': ('star', 'gold'),
+  'points_deducted': ('minus', 'rose'), 'goal_reached': ('goal', 'gold'),
+  'purchase_approved': ('gift', 'mint'), 'purchase_rejected': ('return', 'blue'),
+  'quest_approved': ('tasks', 'mint'), 'quest_rejected': ('return', 'rose'),
+} %}
+<section class="card news-list" aria-label="{{ _('通知') }}">
+  {% for n in items %}
+    {% set glyph, tone = symbols.get(n.kind|default(n.event), ('bell', 'blue')) %}
+    <article class="news-item{% if not n.read %} is-fresh{% endif %}">
+      <span class="news-icon news-icon--{{ tone }}" aria-hidden="true">{{ n.emoji or icon(glyph, 22) }}</span>
+      <div class="news-text">
+        <h2>{% if not n.read %}<span class="news-unread" role="img" aria-label="{{ _('未读') }}"></span>{% endif %}<span>{{ n.title }}</span></h2>
+        {% if n.body %}<p>{{ n.body }}</p>{% endif %}
+      </div>
+      <time datetime="{{ n.created_at.isoformat() }}" title="{{ n.created_at|absolute_datetime }}">{{ n.created_at|ago }}</time>
+    </article>
+  {% else %}
+    <div class="empty">{{ icon('bell', 32) }}<span>{{ _('还没有新消息') }}</span></div>
+  {% endfor %}
+</section>
+{%- endmacro %}
 {% macro points(value, pending=false) -%}
   {% set value = (value or 0)|int %}
   {% if pending %}<strong class="estimate">{{ _('预计 {0}').format(value|signed) }}</strong>

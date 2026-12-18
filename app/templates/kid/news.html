@@ -6,28 +6,8 @@
 
 {% block content %}
 {% if preview_ui %}
-{% from 'partials/preview_icons.html' import icon %}
-{% set symbols = {
-  'shop_new': ('gift', 'mint'), 'points_awarded': ('star', 'gold'),
-  'points_deducted': ('minus', 'rose'), 'goal_reached': ('goal', 'gold'),
-  'purchase_approved': ('gift', 'mint'), 'purchase_rejected': ('return', 'blue'),
-  'quest_approved': ('tasks', 'mint'), 'quest_rejected': ('return', 'rose'),
-} %}
-<section class="card news-list" aria-label="{{ _('通知') }}">
-  {% for n in items %}
-    {% set glyph, tone = symbols.get(n.event, ('bell', 'blue')) %}
-    <article class="news-item{% if not n.read %} is-fresh{% endif %}">
-      <span class="news-icon news-icon--{{ tone }}">{{ icon(glyph, 22) }}</span>
-      <div class="news-text">
-        <h2>{% if not n.read %}<span class="news-unread" role="img" aria-label="{{ _('未读') }}"></span>{% endif %}{{ n.title }}</h2>
-        {% if n.body %}<p>{{ n.body }}</p>{% endif %}
-      </div>
-      <time datetime="{{ n.created_at.isoformat() }}" title="{{ n.created_at|absolute_datetime }}">{{ n.created_at|ago }}</time>
-    </article>
-  {% else %}
-    <div class="empty">{{ icon('bell', 32) }}<span>{{ _('还没有新消息') }}</span></div>
-  {% endfor %}
-</section>
+  {% from 'preview/components.html' import news_list with context %}
+  {{ news_list(items) }}
 {% else %}
 <div class="section__head section__head--page"><h2>最新消息</h2></div>
 

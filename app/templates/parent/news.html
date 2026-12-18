@@ -2,6 +2,10 @@
 {% block title %}{{ _('通知') }} &middot; {{ family_name }}{% endblock %}
 
 {% block content %}
+{% if preview_ui %}
+  {% from 'preview/components.html' import news_list with context %}
+  {{ news_list(items) }}
+{% else %}
 <div class="section__head section__head--page">
   <h2>{{ _('通知') }}</h2>
   <a class="section__link" href="{{ url_for('parent.account') }}">这些通知的去向</a>
@@ -23,4 +27,5 @@
     </div>
   {% endfor %}
 </div>
+{% endif %}
 {% endblock %}

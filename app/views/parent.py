@@ -4,6 +4,7 @@ from functools import lru_cache
 from hmac import compare_digest
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from re import fullmatch
+from unicodedata import category
 
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash
@@ -934,11 +935,69 @@ def update_parent_access(user_id):
     return redirect(url_for("public.who") if parent["_id"] == g.user["_id"] else destination)
 
 
+def _parent_news_copy(item):
+    """Render known notification formats in the reader's language, without rewriting history."""
+    if item.get("event") != "approval_waiting":
+        return item
+    title = item.get("title") or ""
+    lines = (item.get("body") or "").split("\n")
+    emoji, space, rest = title.partition(" ")
+    if space and emoji and category(emoji[0]) == "So":
+        title = rest
+    else:
+        emoji = ""
+
+    # Early versions stored the English task summary, including the balance at submission.
+    if len(lines) == 4 and lines[-1] == "Approve it in Questly to pay out.":
+        quest = fullmatch(r"Quest: (.+) \((daily|weekly|once)\)", lines[0])
+        points = fullmatch(r"Worth (\d+) points", lines[1])
+        balance = fullmatch(r"(.+) has (-?\d+) points right now", lines[2])
+        if not (quest and points and balance and title == f"{balance[1]} finished {quest[1]}"):
+            return item
+        period = translate({"daily": "每天", "weekly": "每周", "once": "一次"}[quest[2]])
+        title = translate("{0} 提交了「{1}」").format(balance[1], quest[1])
+        body = translate("{0} · 任务奖励 {1} 积分 · 提交时余额 {2} 积分").format(period, points[1], balance[2])
+        kind = "task"
+    elif len(lines) == 2 and lines[-1] == "请在 Questly 中审核任务申请。":
+        submitter, sep, task = title.partition(" 提交了")
+        points = fullmatch(r"任务奖励：(\d+) 积分", lines[0])
+        if not (sep and task and points):
+            return item
+        parent, proxy, child = submitter.partition(" 代 ")
+        if proxy:
+            title = translate("{0} 代 {1} 提交了「{2}」").format(parent, child, task)
+        else:
+            title = translate("{0} 提交了「{1}」").format(submitter, task)
+        body = translate("任务奖励 {0} 积分 · 审核通过后发放").format(points[1])
+        kind = "task"
+    elif len(lines) >= 3 and lines[-1] == "请交付奖励，然后在 Questly 中标记为已交付。":
+        cost = fullmatch(r"花费：(\d+) 积分", lines[0])
+        balance = fullmatch(r"(.+) 还剩 (-?\d+) 积分", lines[1])
+        if not (cost and balance):
+            return item
+        actor, sep, reward = title.partition(" 兑换了 ")
+        if not sep or not reward:
+            return item
+        if actor == balance[1]:
+            title = translate("{0} 兑换了「{1}」").format(actor, reward)
+        elif actor.endswith(" 为 " + balance[1]):
+            parent = actor.removesuffix(" 为 " + balance[1])
+            title = translate("{0} 为 {1} 兑换了「{2}」").format(parent, balance[1], reward)
+        else:
+            return item
+        summary = translate("花费 {0} 积分 · 兑换后余额 {1} 积分").format(cost[1], balance[2])
+        body = compose(summary, *lines[2:-1], translate("交付奖励后，请在 Questly 中确认。"))
+        kind = "reward"
+    else:
+        return item
+    return {**item, "title": title, "body": body, "emoji": emoji, "kind": kind}
+
+
 @bp.get("/news")
 @parent_required
 def news():
     db = get_db()
-    items = recent(db, g.user["_id"], limit=50)
+    items = [_parent_news_copy(n) for n in recent(db, g.user["_id"], limit=50)]
     mark_all_read(db, g.user["_id"])
     return render_navigation_page("parent/news.html", items=items)
 
