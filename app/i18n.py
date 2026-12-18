@@ -64,6 +64,22 @@ ENGLISH = {
     "🐰 兔子": "🐰 Rabbit",
     "🦖 恐龙": "🦖 Dinosaur",
     "领养新宠物后，当前宠物会归档。确认继续？": "Adopting a new pet will archive the current one. Continue?",
+    "打开通知时，只有当前页的消息会标为已读。你可以加载更早的通知，也可以一键全部标为已读。":
+        "Only notifications on the page you open are marked as read. You can load older notifications or mark all as read.",
+    "从新通知可直接打开对应的任务申请或奖励订单，家长可以审核或确认交付，孩子可以查看处理结果。":
+        "New notifications link directly to the task request or reward order. Parents can review requests or confirm delivery, and children can check the result.",
+    "家长可在“本期任务”和“管理任务”之间切换，点任务名称即可编辑。审核列表会显示孩子填写的申请说明摘要。":
+        "Parents can switch between Current tasks and Manage tasks. Tap a current task’s name to edit it. The review list now shows a preview of the child’s note.",
+    "孩子在同一标签页内切换菜单时，未提交的申请说明会保留为草稿，提交成功后自动清除。":
+        "When children switch pages in the same tab, their task notes are saved as drafts. Each draft clears once the request goes through.",
+    "奖励列表会标明还差多少积分、哪些奖励已兑完。孩子取消存分目标后，可在提示消失前撤销。":
+        "The reward list shows how many more points you need and which rewards are sold out. If children cancel a savings goal, they can tap Undo before the message disappears.",
+    "在积分趋势图上点按或左右滑动，就能查看每天的积分收支。也可以用键盘方向键逐日查看，没有积分变化时会显示提示。":
+        "Tap or swipe across the points chart to see what you earned and spent each day. You can also use the arrow keys. A message appears when there’s no activity.",
+    "数据视图的申请和积分流水新增“孩子姓名”列，导出当前表时也可保留姓名。手机上可以展开记录查看详情。":
+        "Requests and points transactions in Data view now include the child’s name. You can include it in the current table export and expand rows on a phone to see details.",
+    "加深了主按钮的底色和图表日期的文字颜色，提升可读性。手机上的英文页头更紧凑，首页与任务页的频次说明更一致。":
+        "Darker buttons and chart labels improve readability. English headings fit better on phones, and task schedules use consistent wording on the home and task screens.",
     "家长和孩子的通知列表采用统一布局。未读消息带圆点，通知时间在电脑上靠右显示，在手机上移到正文下方。":
         "Parents and children now see the same notification layout. A dot marks unread messages. Timestamps appear on the right on desktops and below the message on phones.",
     "部分早期任务和奖励通知会按当前语言显示，任务名称和奖励备注保留原文。":

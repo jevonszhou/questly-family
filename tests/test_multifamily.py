@@ -1328,12 +1328,18 @@ class MultiFamilyTests(unittest.TestCase):
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
         self.assertNotIn("1.23.4", by_version)
         self.assertNotIn("1.7.6", by_version)
-        self.assertEqual(__version__, "1.0.3-beta")
-        self.assertEqual(VERSION_LABEL, "1.0.3 Beta")
-        latest = by_version["1.0.3 Beta"]
-        self.assertIn('datetime="2026-12-18"', latest)
-        for phrase in ("unread messages", "older task and reward notifications", "points-to-HP conversion"):
+        self.assertEqual(__version__, "1.0.4-beta")
+        self.assertEqual(VERSION_LABEL, "1.0.4 Beta")
+        self.assertEqual(RELEASE_NOTES[0][1].isoformat(), "2026-12-19")
+        latest = by_version[VERSION_LABEL]
+        self.assertIn('datetime="2026-12-19"', latest)
+        for phrase in ("load older notifications", "confirm delivery", "Manage tasks", "drafts",
+                       "savings goal", "arrow keys", "child’s name", "English headings"):
             self.assertIn(phrase, latest)
+        prior = by_version["1.0.3 Beta"]
+        self.assertIn('datetime="2026-12-18"', prior)
+        for phrase in ("unread messages", "older task and reward notifications", "points-to-HP conversion"):
+            self.assertIn(phrase, prior)
         previous = by_version["1.0.2 Beta"]
         self.assertIn('datetime="2026-12-18"', previous)
         for phrase in ("repeat schedule", "HP limit", "slow connections", "Pet banners",
