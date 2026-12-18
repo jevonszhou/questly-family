@@ -317,7 +317,7 @@ html.preview-ui{--preview-header-height:80px}
 
 @media(max-width:680px){
 html.preview-ui{--gap:14px;scroll-padding-bottom:var(--preview-bottom-clearance)}
-.preview-frame{padding:0 14px var(--preview-bottom-clearance)}
+.preview-frame{padding:0 12px var(--preview-bottom-clearance)}
 .preview-header{gap:10px}
 .mobile{display:none}
 h1{font-size:1.37rem}
@@ -544,8 +544,8 @@ body.preview-ui .blobs { display: none; }
     scroll-padding-top: calc(var(--preview-safe-top) + var(--preview-header-height));
   }
   .preview-frame {
-    --preview-left-gutter: calc(14px + env(safe-area-inset-left, 0px));
-    --preview-right-gutter: calc(14px + env(safe-area-inset-right, 0px));
+    --preview-left-gutter: calc(12px + env(safe-area-inset-left, 0px));
+    --preview-right-gutter: calc(12px + env(safe-area-inset-right, 0px));
     padding-top: var(--preview-safe-top);
     padding-left: var(--preview-left-gutter);
     padding-right: var(--preview-right-gutter);

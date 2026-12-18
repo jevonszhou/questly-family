@@ -9,6 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 from flask import request
 from playwright.sync_api import sync_playwright
@@ -18,7 +19,7 @@ from werkzeug.serving import make_server
 sys.path.insert(0, str(Path.cwd()))
 from app import create_app
 from app.db import registry, family_db
-from app.families import create_family
+from app.families import create_family, issue_invitation
 from app.models import create_kid
 
 
@@ -49,6 +50,7 @@ def fixture():
             "username": "test-browser", "password_hash": generate_password_hash(password),
         }).inserted_id
         fid = create_family(account, "试点家庭", "Asia/Shanghai", "测试家长", "2026")
+        issue_invitation(fid, account)
         app.config["MODERN_UI_FAMILIES"] = {str(fid)}
         registry().families.update_one({"_id": fid}, {"$set": {"analysis_policy": "free"}})
         db = family_db(fid)
@@ -190,16 +192,96 @@ def repeated_dialog_close(p, dialog_id):
         dialog.wait_for(state="hidden")
 
 
-def local_options(p, role):
+def pick_filter(p, selector, value):
+    """Exercise the native popup, including Chromium's click after change."""
+    picker = p.locator(selector)
+    name = picker.get_attribute("name")
+    if p.context.browser.browser_type.name == "chromium":
+        steps = picker.evaluate("""(el, value) =>
+            Array.from(el.options).findIndex(o => o.value === value) - el.selectedIndex""", value)
+        picker.click()
+        for _ in range(abs(steps)):
+            p.keyboard.press("ArrowDown" if steps > 0 else "ArrowUp")
+        p.keyboard.press("Enter")
+    else:
+        picker.select_option(value)
+        picker.dispatch_event("click")
+    p.wait_for_function("""([key, value]) =>
+        new URL(location.href).searchParams.get(key) === value &&
+        !document.querySelector('main[aria-busy=true]')""", arg=[name, value])
+    assert picker.input_value() == value
+
+
+def data_filters(p, timing):
+    choose(p, "data")
+    selector = ".data-table-filter select"
+    picker = p.locator(selector)
+    p.evaluate("window.filterPicker = document.querySelector('.data-table-filter select')")
+    for key, column, content in [
+        ("applications", "申请说明", "暂无数据"), ("tasks", "周期", "阅读课外书"),
+        ("rewards", "已启用", "试点奖励"), ("ledger", "积分变动", "初始积分"),
+        ("children", "宠物名称", "测试儿童"),
+    ]:
+        pick_filter(p, selector, key)
+        assert column in p.locator(".table thead").inner_text()
+        assert content in p.locator(".table tbody").inner_text()
+        assert p.locator(".data-columns [name=table]").input_value() == key
+        assert f"/{key}.csv?" in p.locator(".data-toolbar a[download]").get_attribute("href")
+        assert p.locator(".table th").count() == int(p.locator(".column-count span").inner_text())
+    assert p.evaluate("filterPicker === document.querySelector('.data-table-filter select')")
+    timing["delay"] = .4
+    try:
+        # A different action really does cancel the read. Do not leave the new label on old rows.
+        picker.select_option("tasks")
+        p.locator(".data-columns summary").click()
+        assert picker.input_value() == "children"
+        p.locator(".data-columns summary").click()
+        picker.select_option("applications")
+        picker.select_option("rewards")
+        picker.select_option("tasks")
+        p.wait_for_function("new URL(location.href).searchParams.get('table') === 'tasks'")
+        assert p.locator(".table tbody tr").count() == 7
+        assert "阅读课外书" in p.locator(".table tbody").inner_text()
+    finally:
+        timing["delay"] = 0
+    print("Data filters, columns, exports, cancellation and rapid updates OK")
+
+
+def invitation_filters(browser, origin, app, password):
+    app.config.update(OPS_PASSWORD_HASH=generate_password_hash(password), OPS_ROLE="admin",
+                      OPS_TOTP_SECRET="test-only")
+    context = new_context(browser, False, 1280)
+    p = context.new_page()
+    p.goto(origin + "/ops/login", wait_until="domcontentloaded")
+    p.fill("[name=password]", password)
+    p.fill("[name=code]", "123456")
+    with patch("app.views.ops._totp_step", return_value=1):
+        p.click(".ops-signin button")
+        p.wait_for_url(origin + "/ops", wait_until="domcontentloaded")
+    p.goto(origin + "/ops?section=invitations", wait_until="domcontentloaded")
+    pick_filter(p, "select[name=state]", "used")
+    assert "暂无匹配的邀请" in p.locator("tbody").inner_text()
+    pick_filter(p, "select[name=state]", "open")
+    assert "待使用" in p.locator("tbody").inner_text()
+    context.close()
+    print("Invitation filters OK")
+
+
+def local_options(p, role, timing):
     choose(p, "wallet")
     p.evaluate("""() => {
         window.walletHero = document.querySelector('.hero');
         window.walletPeriod = document.querySelector('[data-wallet-period] select');
     }""")
-    p.select_option("[data-wallet-period] select", "30")
-    p.wait_for_function("new URL(location.href).searchParams.get('days') === '30'")
+    pick_filter(p, "[data-wallet-period] select", "30")
     assert p.evaluate("""walletHero === document.querySelector('.hero')
         && walletPeriod === document.querySelector('[data-wallet-period] select')""")
+    choose(p, "history")
+    pick_filter(p, "#history-filter", "quest")
+    assert "没有符合条件的记录" in p.locator("main").inner_text()
+    pick_filter(p, "#history-filter", "opening_balance")
+    assert "初始积分" in p.locator("main").inner_text()
+    print(role, "History filters OK")
     if role == "parent":
         choose(p, "gift")
         assert p.locator("header [data-preview-approval-dot]").count() == 1
@@ -209,11 +291,7 @@ def local_options(p, role):
         dialog = p.locator(".reward-checkout[open]")
         assert "测试儿童" in dialog.inner_text()
         dialog.locator(".outline").click()
-        choose(p, "data")
-        p.evaluate("window.filterPicker = document.querySelector('.data-table-filter select')")
-        p.select_option(".data-table-filter select", "tasks")
-        p.wait_for_function("new URL(location.href).searchParams.get('table') === 'tasks'")
-        assert p.evaluate("filterPicker === document.querySelector('.data-table-filter select')")
+        data_filters(p, timing)
     choose(p, "home")
 
 
@@ -228,7 +306,7 @@ def compatibility(p, timing, role, harmony):
         options.wait_for(state="hidden")
     if role == "parent":
         repeated_dialog_close(p, "preview-points-add")
-    local_options(p, role)
+    local_options(p, role, timing)
     before = timing["GET"]
     timing["delay"] = .2
     p.evaluate(CLICK, ["tasks", 5])
@@ -445,7 +523,7 @@ def static_cache(browser, origin):
     p.evaluate("navigator.serviceWorker.register('/service-worker.js')")
     p.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=5000)
-    asset = "/static/js/partial-navigation.js?v=13"
+    asset = "/static/js/partial-navigation.js?v=14"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
     banner = "/static/icons/preview/meadow.avif?v=1"
@@ -456,7 +534,7 @@ def static_cache(browser, origin):
     p.evaluate("fetch('/login').then(r=>r.text())")
     assert not p.evaluate("caches.match('/login').then(Boolean)")
     p.context.set_offline(True)
-    for url in [asset, banner, "/static/manifest.webmanifest?v=1", "/static/icons/icon-192.png?v=1"]:
+    for url in [asset, banner, "/static/css/style.css?v=39", "/static/manifest.webmanifest?v=1", "/static/icons/icon-192.png?v=1"]:
         assert p.evaluate("url=>fetch(url).then(r=>r.status)", url) == 200
     p.context.set_offline(False)
     assert not errors, errors
@@ -486,6 +564,7 @@ def run():
                    else getattr(pw, options.engine).launch())
         print(options.engine, browser.version, "Harmony simulation", options.harmony, options.width)
         if options.devices:
+            invitation_filters(browser, origin, app, password)
             devices(browser, origin, password, timing, db, app)
             static_cache(browser, origin)
         for role in (("parent", "kid") if options.repeat or options.compat else ()):

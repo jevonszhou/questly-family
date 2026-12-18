@@ -350,6 +350,16 @@
     animation = null;
   }
 
+  function restorePicker(field) {
+    field.selectedIndex = Math.max(0, Array.from(field.options).findIndex(o => o.defaultSelected));
+  }
+
+  function abortRead(read) {
+    // Keep the picker aligned with the rendered results, unless a newer selection is underway.
+    if (read.filter && read.filter.value === read.filterValue) restorePicker(read.filter);
+    read.controller.abort();
+  }
+
   // Only abandon replaceable reads. History traversal already changed the URL,
   // and a POST or its reconciliation must finish without being replayed.
   function cancelRead() {
@@ -358,7 +368,7 @@
     pending = null;
     clearTimeout(read.hint);
     clearTimeout(read.timeout);
-    read.controller.abort();
+    abortRead(read);
     main.removeAttribute("aria-busy");
     setStatus("");
   }
@@ -372,19 +382,20 @@
       headers: read.headers, body: read.body, server: read.server });
   }
 
-  async function navigate(url, restoredEntry, refresh = false, background = false) {
+  async function navigate(url, restoredEntry, { refresh = false, background = false, filter = null } = {}) {
     cancelWalletRequest();
     // Multiple taps on one destination share its request. A different destination still wins.
     if (pending && pending.href === url.href && pending.entry === restoredEntry) return;
     const local = sameView(url);
     const cancellable = !restoredEntry && !submitting && !needsRefresh;
     const interactive = cancellable && !background && !refresh && !local;
-    pending?.controller.abort();
+    if (pending) abortRead(pending);
     stopTransition();
     if (!restoredEntry || !pending) rememberPosition();
     const controller = new AbortController();
     const budget = cancellable ? 6500 : 12000;
     const read = { controller, href: url.href, entry: restoredEntry, background, cancellable,
+      filter, filterValue: filter?.value,
       start: performance.now(), deadline: Date.now() + budget };
     pending = read;
     read.timeout = setTimeout(() => controller.abort(), budget);
@@ -451,9 +462,8 @@
       stopTransition();
       if (local) {
         for (const field of main.querySelectorAll("form[data-preview-get] [data-preview-submit]")) {
-          if (field.tagName === "SELECT") {
-            field.selectedIndex = Math.max(0, Array.from(field.options).findIndex(o => o.defaultSelected));
-          } else field.value = field.defaultValue;
+          if (field.tagName === "SELECT") restorePicker(field);
+          else field.value = field.defaultValue;
         }
       }
       showFailure(url, refresh);
@@ -482,17 +492,17 @@
       return;
     }
     if (url.href !== current.href || pending || walletRequest) navigate(url);
-    else if (link.hasAttribute("data-partial-refresh")) navigate(url, null, true);
+    else if (link.hasAttribute("data-partial-refresh")) navigate(url, null, { refresh: true });
   });
 
   retry.addEventListener("click", () => {
-    if (failedUrl && !submitting) navigate(failedUrl, null, failedRefresh);
+    if (failedUrl && !submitting) navigate(failedUrl, null, { refresh: failedRefresh });
   });
 
   // Only read back the current state on reconnect. Never replay a write.
   window.addEventListener("online", () => {
     if (failedUrl && !pending && !submitting && (needsRefresh || !edited)) {
-      navigate(failedUrl, null, failedRefresh);
+      navigate(failedUrl, null, { refresh: failedRefresh });
     }
   });
 
@@ -503,6 +513,9 @@
   }
   // A user working on the still-visible page takes precedence over a delayed read.
   main.addEventListener("click", event => {
+    // Native pickers can emit a final click after change has submitted this filter.
+    // A new value still cancels the old request on input below.
+    if (pending?.filter?.contains(event.target)) return;
     if (event.target.closest("button, input, select, textarea, summary, a:not([data-partial-link])")) cancelRead();
   }, true);
   main.addEventListener("input", event => {
@@ -515,7 +528,7 @@
     if (!away || document.hidden) return;
     away = false;
     if (canRefresh() && !pending && !failedUrl && routeFor(current.pathname)) {
-      navigate(current, null, true, true);
+      navigate(current, null, { refresh: true, background: true });
     }
   }
   function suspend() {
@@ -556,7 +569,10 @@
       if (url.origin !== location.origin || !routeFor(url.pathname)) return;
       event.preventDefault();
       url.search = new URLSearchParams(new FormData(form));
-      if (!submitting && (url.href !== current.href || pending)) navigate(url);
+      if (!submitting && (url.href !== current.href || pending)) {
+        const filter = form.querySelector("select[data-preview-submit]");
+        navigate(url, undefined, { filter });
+      }
       return;
     }
     if (!form.matches("form[data-partial-form]")) return;
@@ -609,7 +625,7 @@
       if (destination.pathname !== current.pathname) {
         await navigate(destination);
       } else {
-        await navigate(current, null, true);
+        await navigate(current, null, { refresh: true });
       }
     } catch {
       showFailure(current, true);
