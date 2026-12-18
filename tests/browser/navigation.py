@@ -506,9 +506,14 @@ def devices(browser, origin, password, timing, db, app):
     resume(kid)
     kid.wait_for_timeout(200)
     assert timing["GET"] == before and note.locator("textarea").input_value() == "已完成阅读"
+    choose(kid, "home")
+    choose(kid, "tasks")
+    assert note.locator("textarea").is_visible()
+    assert note.locator("textarea").input_value() == "已完成阅读"
     kid.locator("form[data-partial-form] button[type=submit]").first.evaluate("b=>{b.click();b.click()}")
     wait_page(kid, "tasks")
     assert db.quest_claims.count_documents({"status": "pending", "submit_note": "已完成阅读"}) == 1
+    assert kid.evaluate("sessionStorage.getItem('questly:submission-notes')") is None
     resume(parent)
     wait_page(parent, "pending")
     parent.locator('[data-preview-dialog^="preview-q-"][data-preview-dialog$="-approve"]').first.click()

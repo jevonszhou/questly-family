@@ -2,8 +2,9 @@
 {% block title %}{{ _('通知') }} &middot; {{ family_name }}{% endblock %}
 
 {% block content %}
+{% from 'preview/components.html' import news_actions, news_list, news_pages with context %}
+{{ news_actions() }}
 {% if preview_ui %}
-  {% from 'preview/components.html' import news_list with context %}
   {{ news_list(items) }}
 {% else %}
 <div class="section__head section__head--page">
@@ -28,4 +29,5 @@
   {% endfor %}
 </div>
 {% endif %}
+{{ news_pages() }}
 {% endblock %}

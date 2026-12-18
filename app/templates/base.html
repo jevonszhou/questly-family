@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='39') }}">
-  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='61') }}">{% endif %}
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='62') }}">{% endif %}
   {% block styles %}{% endblock %}
   {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='6') }}">{% endif %}
 
@@ -28,7 +28,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 {% set show_gate_tools = (not current_user or auth_entry) and not ops_ui %}
-<body class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% elif show_gate_tools %} auth-access{% endif %}">
+<body{% if current_user and current_user.role == 'kid' %} data-note-scope="{{ g.family_id }}:{{ current_user._id }}:{{ g.account_session.draft_scope }}"{% endif %} class="{% block body_class %}{% endblock %}{% if preview_ui %} preview-ui{% if not preview_is_child %} modern-parent{% endif %}{% elif show_gate_tools %} auth-access{% endif %}">
   <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
   {% if preview_ui %}
@@ -57,7 +57,7 @@
 
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="{{ url_for('static', filename='js/app.js', v='11') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='12') }}" defer></script>
   {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='21') }}" defer></script>{% endif %}
   {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='14') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}

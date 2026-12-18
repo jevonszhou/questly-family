@@ -5,8 +5,9 @@
 {% block bottomnav %}{% include 'partials/kidnav.html' %}{% endblock %}
 
 {% block content %}
+{% from 'preview/components.html' import news_actions, news_list, news_pages with context %}
+{{ news_actions() }}
 {% if preview_ui %}
-  {% from 'preview/components.html' import news_list with context %}
   {{ news_list(items) }}
 {% else %}
 <div class="section__head section__head--page"><h2>最新消息</h2></div>
@@ -28,4 +29,5 @@
   {% endfor %}
 </div>
 {% endif %}
+{{ news_pages() }}
 {% endblock %}

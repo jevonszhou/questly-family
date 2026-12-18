@@ -10,10 +10,10 @@ from ..models import (annotate_rewards, claim_quest, get_quest,
                       get_reward, goal_for, history_for, list_rewards,
                       quests_for_kid, redeem, redemptions_for, set_kid_goal)
 from ..models import get_user, list_parents
-from ..notify import compose, mark_all_read, notify_many, recent
+from ..notify import compose, notify_many
 from ..services.pets import active_pet, customize_pet, pet_history, pet_overview
 from ..services.points import EARNED_KINDS
-from .helpers import appearance, kid_required, local_now, safe_next
+from .helpers import appearance, kid_required, local_now, render_news, safe_next
 from .partial import form_result, form_unavailable, preview_layout, render_navigation_page, vary_navigation
 from .preview import dashboard_preview, period_response, records_preview
 
@@ -181,9 +181,12 @@ def finish_quest(quest_id):
     )
     if error:
         flash(error, "warn")
-    elif not claim.get("replayed"):
-        notify_claim_waiting(db, g.user, quest)
-        session["celebrate"] = translate("已提交申请，家长通过后将获得 {0} 积分。").format(claim["points"])
+    else:
+        # Only the receipt goes into the session, never the note itself.
+        session["submitted_draft"] = f'{quest["_id"]}:{claim["period"]}'
+        if not claim.get("replayed"):
+            notify_claim_waiting(db, g.user, quest)
+            session["celebrate"] = translate("已提交申请，家长通过后将获得 {0} 积分。").format(claim["points"])
     return form_result(destination, accepted=not error)
 
 
@@ -272,13 +275,10 @@ def _news_copy(item):
     return {**item, "title": title, "body": body}
 
 
-@bp.get("/news")
+@bp.route("/news", methods=["GET", "POST"])
 @kid_required
 def news():
-    db = get_db()
-    items = [_news_copy(n) for n in recent(db, g.user["_id"], limit=50)]
-    mark_all_read(db, g.user["_id"])
-    return render_navigation_page("kid/news.html", kid=g.user, items=items)
+    return render_news(get_db(), "kid/news.html", _news_copy, kid=g.user)
 
 
 @bp.get("/stuff")

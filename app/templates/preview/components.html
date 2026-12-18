@@ -8,6 +8,23 @@
 {% macro card_link(href, endpoint='', label='查看全部') -%}
 <a class="preview-link link" href="{{ href }}"{% if endpoint and pilot_scope %} data-partial-link="{{ endpoint }}"{% endif %}>{{ _(label) }}{{ icon('next', 15) }}</a>
 {%- endmacro %}
+{% macro news_actions() -%}
+{% if unread_news %}
+  <form class="news-actions" method="post" action="{{ url_for(request.endpoint, kid=news_child) }}">
+    {{ csrf_field() }}
+    <span>{{ _('还有 {0} 条未读').format(unread_news) }}</span>
+    <button type="submit" class="{{ 'outline small' if preview_ui else 'btn btn--ghost' }}" name="mark_all" value="{{ news_scope }}">{{ _('全部标为已读') }}</button>
+  </form>
+{% endif %}
+{%- endmacro %}
+{% macro news_pages() -%}
+{% if older or newer %}
+  <nav class="filters news-pages" aria-label="{{ _('通知') }}">
+    {% if newer %}{{ card_link(url_for(request.endpoint, kid=news_child, after=newer), request.endpoint, '较新通知') }}{% endif %}
+    {% if older %}{{ card_link(url_for(request.endpoint, kid=news_child, before=older), request.endpoint, '加载更多通知') }}{% endif %}
+  </nav>
+{% endif %}
+{%- endmacro %}
 {% macro news_list(items) -%}
 {% set symbols = {
   'task': ('tasks', 'mint'), 'reward': ('gift', 'gold'), 'approval_waiting': ('pending', 'blue'),
@@ -123,7 +140,7 @@
       {% else %}
         <small>{{ _({'daily':'每天 {0} 次','weekly':'每周 {0} 次','monthly':'每月 {0} 次','once':'总计 {0} 次'}.get(item.repeat, '每天 {0} 次')).format(item.limit) }}{% if item.pending_count and item.state == 'open' %} · {{ _('待审核') }} {{ item.pending_count }}{% endif %}</small>
       {% endif %}
-      {% if can_submit %}{{ submission_note(form_id) }}{% endif %}
+      {% if can_submit %}{{ submission_note(form_id, item) }}{% endif %}
     </div>
     {{ points(item.points, item.state == 'pending') }}
     {% if item.state == 'pending' %}<span class="tag">{{ _('待审核') }}</span>

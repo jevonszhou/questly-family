@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, session, url_for
@@ -125,12 +126,16 @@ def unlock_member(member, pin, *, setup_password=""):
     elif not (valid_pin(pin) and verify_member_pin(member, pin)):
         return None
     fields = {"family_id": g.family_id, "uid": member["_id"], "auth_version": int(member.get("auth_version", 0))}
+    if not parent:
+        # Rotate the browser draft namespace even when the same child unlocks again.
+        fields["draft_scope"] = secrets.token_hex(12)
     update = {"$set": fields}
     if not parent or member["_id"] != g.membership["user_id"]:
         update["$unset"] = {"verified_at": ""}
     result = registry().account_sessions.update_one({"_id": g.account_session["_id"]}, update)
     if result.matched_count:
         session.pop("celebrate", None)
+        session.pop("submitted_draft", None)
         return member
     return None
 

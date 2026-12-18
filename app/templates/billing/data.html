@@ -1,5 +1,5 @@
 {% extends 'partials/navigation_fragment.html' if partial else 'base.html' %}
-{% from 'partials/preview_icons.html' import icon %}
+{% from 'partials/preview_icons.html' import icon, portrait %}
 {% from 'preview/components.html' import card_link with context %}
 {% block title %}{{ _('数据视图') }} · {{ family_name }}{% endblock %}
 {% block content %}
@@ -21,13 +21,13 @@
     </form>
     <details class="data-columns">
       <summary>{{ icon('data', 17) }}{{ _('显示列') }}
-        <span class="column-count"><span>{{ indexes|length }}</span> / {{ tables[selected][1]|length }}</span>
+        <span class="column-count"><span>{{ indexes|length }}</span> / {{ fields|length }}</span>
         {{ icon('down', 16) }}
       </summary>
       <form class="formgrid" method="get" action="{{ url_for('billing.data_view') }}" data-preview-get>
         <input type="hidden" name="table" value="{{ selected }}">
-        {% for field in tables[selected][1] %}
-          <label><input type="checkbox" name="column" value="{{ loop.index0 }}" {% if loop.index0 in indexes %}checked{% endif %}><span>{{ _(field) }}</span></label>
+        {% for i in order %}
+          <label><input type="checkbox" name="column" value="{{ i }}" {% if i in indexes %}checked{% endif %}><span>{{ _(fields[i]) }}</span></label>
         {% endfor %}
         <button class="{{ 'outline small' if preview_ui else 'btn btn--ghost btn--sm' }}" type="submit">{{ _('应用列设置') }}</button>
       </form>
@@ -36,12 +36,29 @@
     <a class="{{ 'preview-link outline small' if preview_ui else 'btn btn--ghost' }}"
        href="{{ url_for('billing.export_table', key=selected, **column_args) }}" download>{{ _('导出当前表') }}</a>
   </div>
-  <div class="table" tabindex="0" aria-label="{{ _(tables[selected][0]) }}">
+  {% set compact = child_records and preview_ui %}
+  {% set primary = ['孩子姓名', '名称', '积分变动', '状态'] %}
+  {% set expandable = compact and columns[1:]|reject('in', primary)|list|length %}
+  <div class="table{% if compact %} child-records{% if '孩子姓名' in columns %} with-child{% endif %}{% endif %}" tabindex="0" aria-label="{{ _(tables[selected][0]) }}">
     <table>
       <thead><tr>{% for column in columns %}<th scope="col">{{ _(column) }}</th>{% endfor %}</tr></thead>
       <tbody>
-        {% for row in rows %}
-          <tr>{% for cell in row %}<td>{{ '' if cell is none else cell }}</td>{% endfor %}</tr>
+        {% for row, avatar in rows %}
+          <tr>
+            {% for cell in row %}
+              {% set field = columns[loop.index0] %}
+              <td{% if compact %} data-label="{{ _(field) }}"{% if not loop.first and field not in primary %} class="record-extra"{% endif %}{% endif %}>
+                {% if field == '孩子姓名' %}
+                  <span class="record-child">{% if avatar %}<span aria-hidden="true">{{ portrait(avatar) }}</span>{% endif %}{{ cell }}</span>
+                {% else %}
+                  <span>{{ '—' if compact and cell in (none, '') else '' if cell is none else _(cell) if field in ('状态', '类别', '类型') else cell }}</span>
+                {% endif %}
+                {% if loop.first and expandable %}
+                  <button class="record-toggle bare" type="button" aria-expanded="false" aria-label="{{ _('记录详情') }} · {{ row[0] or _(field) }}">{{ icon('down', 18) }}</button>
+                {% endif %}
+              </td>
+            {% endfor %}
+          </tr>
         {% else %}
           <tr><td colspan="{{ columns|length }}">{{ _('暂无数据') }}</td></tr>
         {% endfor %}

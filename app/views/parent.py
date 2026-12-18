@@ -21,8 +21,8 @@ from ..models import (AVATARS, COLORS, PARENT_AVATARS, REPEAT_CHOICES,
                       annotate_rewards, list_rewards, now, oid, pending_claims, pending_redemptions,
                       quests_for_children, recent_activity, redemptions_for, set_kid_pin, stock_label, stock_mode,
                       verify_member_pin)
-from ..notify import compose, mark_all_read, notify, notify_many, recent
-from .helpers import appearance, as_int, check_goal_reached, local_now, parent_required, safe_next
+from ..notify import compose, notify, notify_many
+from .helpers import appearance, as_int, check_goal_reached, local_now, parent_required, render_news, safe_next
 from .partial import (form_result, form_unavailable, member_scope,
                       preview_layout, render_navigation_page, vary_navigation)
 from .preview import all_children_selected, dashboard_preview, period_response, records_preview, selected_child
@@ -993,13 +993,10 @@ def _parent_news_copy(item):
     return {**item, "title": title, "body": body, "emoji": emoji, "kind": kind}
 
 
-@bp.get("/news")
+@bp.route("/news", methods=["GET", "POST"])
 @parent_required
 def news():
-    db = get_db()
-    items = [_parent_news_copy(n) for n in recent(db, g.user["_id"], limit=50)]
-    mark_all_read(db, g.user["_id"])
-    return render_navigation_page("parent/news.html", items=items)
+    return render_news(get_db(), "parent/news.html", _parent_news_copy)
 
 
 # ---------------------------------------------------------------------------

@@ -9,6 +9,73 @@
     });
   }
 
+  if (window.CSS?.supports("selector(:has(*))")) document.documentElement.classList.add("records-enabled");
+  document.addEventListener("click", event => {
+    const toggle = event.target.closest(".record-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+  });
+
+  // Drafts belong to the unlocked child in this tab. No note text is sent until submission.
+  const draftKey = "questly:submission-notes";
+  const scope = document.body.dataset.noteScope;
+  let drafts = {};
+  function loadDrafts() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey));
+      if (scope && saved?.scope === scope) drafts = saved.notes || {};
+      else {
+        drafts = {};
+        sessionStorage.removeItem(draftKey);
+      }
+    } catch { /* Private browsing may block storage. Keep in-memory drafts for soft navigation. */ }
+  }
+  loadDrafts();
+
+  function saveDrafts() {
+    try {
+      if (Object.keys(drafts).length) sessionStorage.setItem(draftKey, JSON.stringify({ scope, notes: drafts }));
+      else sessionStorage.removeItem(draftKey);
+    } catch { /* Storage is optional. */ }
+  }
+
+  function restoreDrafts() {
+    const receipt = document.querySelector("[data-submitted-draft]");
+    if (receipt) {
+      delete drafts[receipt.dataset.submittedDraft];
+      receipt.remove();
+      saveDrafts();
+    }
+    for (const editor of document.querySelectorAll("details[data-draft]")) {
+      const field = editor.querySelector("textarea");
+      const key = editor.dataset.draft;
+      // A partial update may reuse the textarea for the next occurrence of a task.
+      const text = drafts[key] || "";
+      if (field.value !== text) field.value = text;
+      editor.querySelector("[data-restored]").hidden = !text;
+      if (text) editor.open = true;
+    }
+  }
+
+  if (scope) {
+    document.addEventListener("input", event => {
+      if (!event.target.matches("textarea[name=submit_note]")) return;
+      const editor = event.target.closest("details[data-draft]");
+      if (!editor) return;
+      const key = editor.dataset.draft;
+      if (event.target.value) drafts[key] = event.target.value;
+      else delete drafts[key];
+      editor.querySelector("[data-restored]").hidden = true;
+      saveDrafts();
+    });
+    document.addEventListener("questly:content", restoreDrafts);
+    window.addEventListener("pageshow", event => {
+      if (!event.persisted) return;
+      loadDrafts();
+      restoreDrafts();
+    });
+    restoreDrafts();
+  }
+
   const back = document.querySelector("[data-privacy-back]");
   if (back) {
     // A language change posts back to the policy. Keep the original destination for that hop.

@@ -5,9 +5,9 @@
   </label>
 {%- endmacro %}
 
-{% macro submission_note(form_id) -%}
-  <details class="quest-note-editor">
-    <summary>{{ _('添加申请说明') }}</summary>
+{% macro submission_note(form_id, quest) -%}
+  <details class="quest-note-editor" data-draft="{{ quest._id }}:{{ quest.period }}">
+    <summary>{{ _('添加申请说明') }} <small hidden data-restored>{{ _('已恢复草稿') }}</small></summary>
     {{ note_field('submit_note', '申请说明（选填）', form_id) }}
   </details>
 {%- endmacro %}

@@ -3,9 +3,40 @@
 import re
 from functools import wraps
 
-from flask import current_app, flash, g, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, g, redirect, render_template, request, url_for
 
-from .partial import access_redirect
+from ..models import oid
+from ..notify import mark_all_read, mark_read, news_page
+from .partial import access_redirect, member_scope, render_navigation_page
+
+
+def render_news(db, template, localize, **context):
+    user_id = g.user["_id"]
+    child = request.args.get("kid") if g.user["role"] == "parent" else None
+    if request.method == "POST":
+        if request.form.get("mark_all") != member_scope():
+            abort(400)
+        mark_all_read(db, user_id)
+        return redirect(url_for(request.endpoint, kid=child))
+
+    newer = "after" in request.args
+    anchor = request.args.get("after" if newer else "before")
+    cursor = oid(anchor)
+    if (newer and "before" in request.args) or (anchor is not None and not cursor):
+        abort(400)
+    batch = news_page(db, user_id, cursor=cursor, newer=newer)
+    if batch is None:
+        abort(404)
+    items, has_newer, has_older = batch
+    displayed = [localize(item) for item in items]
+    purpose = request.headers.get("Sec-Purpose", request.headers.get("Purpose", ""))
+    if request.method == "GET" and "prefetch" not in purpose.lower():
+        mark_read(db, user_id, items)
+    return render_navigation_page(
+        template, items=displayed, news_scope=member_scope(), news_child=child,
+        newer=items[0]["_id"] if items and has_newer else None,
+        older=items[-1]["_id"] if items and has_older else None, **context,
+    )
 
 
 def harmony_client():

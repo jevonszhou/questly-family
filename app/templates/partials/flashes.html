@@ -23,6 +23,9 @@
     </div>
   {% endif %}
 {% endif %}
+  {% if request.endpoint in ('kid.home', 'kid.tasks') and session.get('submitted_draft') %}
+    <span hidden data-submitted-draft="{{ session.pop('submitted_draft') }}"></span>
+  {% endif %}
   {% set messages = get_flashed_messages(with_categories=true) %}
   {% if messages or celebrate %}
     <div class="flashes">

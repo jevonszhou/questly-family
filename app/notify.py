@@ -57,9 +57,35 @@ def unread_count(db, user_id):
     return db.notifications.count_documents({"user_id": user_id, "read": False})
 
 
-def recent(db, user_id, limit=50):
-    return list(db.notifications.find({"user_id": user_id})
-                .sort("created_at", -1).limit(limit))
+def news_page(db, user_id, *, cursor=None, newer=False, limit=50):
+    """Use the same timestamp and ID ordering in both directions, even on ties."""
+    query = {"user_id": user_id}
+    if cursor is not None:
+        anchor = db.notifications.find_one({**query, "_id": cursor}, {"created_at": 1})
+        if not anchor:
+            return None
+        op = "$gt" if newer else "$lt"
+        query["$or"] = [
+            {"created_at": {op: anchor["created_at"]}},
+            {"created_at": anchor["created_at"], "_id": {op: cursor}},
+        ]
+    direction = 1 if newer else -1
+    batch = list(db.notifications.find(query).sort(
+        [("created_at", direction), ("_id", direction)]
+    ).limit(limit + 1))
+    items = batch[:limit]
+    if newer:
+        items.reverse()
+    has_more = len(batch) > limit
+    return items, (has_more if newer else cursor is not None), (newer or has_more)
+
+
+def mark_read(db, user_id, items):
+    # Never include the lookahead record or a notification delivered after the query.
+    ids = [item["_id"] for item in items if not item.get("read")]
+    if ids:
+        db.notifications.update_many({"user_id": user_id, "_id": {"$in": ids}, "read": False},
+                                     {"$set": {"read": True}})
 
 
 def mark_all_read(db, user_id):

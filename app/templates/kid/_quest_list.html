@@ -14,7 +14,7 @@
               <span class="chip chip--reps">{{ q.used }} of {{ q.limit }} done</span>
             {% endif %}
           </p>
-          {% if q.state == 'open' and not q.steps_left %}{{ submission_note(form_id) }}{% endif %}
+          {% if q.state == 'open' and not q.steps_left %}{{ submission_note(form_id, q) }}{% endif %}
         </div>
         {% if q.state == 'open' and q.steps_left %}
           <span class="stamp stamp--steps">{{ q.steps_left }} step{{ '' if q.steps_left == 1 else 's' }} left</span>

@@ -915,13 +915,21 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertNotIn("开发与自托管", page.json["mainHtml"])
             self.assertNotIn("release.zip", page.json["mainHtml"])
             expected = {"children": [1, 3, 4, 5, 6], "tasks": [1, 3, 4, 6], "rewards": [1, 3, 4],
-                        "applications": [2, 3, 5, 7, 8, 9], "ledger": [2, 3, 4, 5, 6, 7, 8]}[table]
+                        "applications": [10, 2, 3, 5, 7, 8, 9], "ledger": [10, 2, 3, 4, 5, 6, 7, 8]}[table]
             checked = re.findall(r'name="column" value="(\d+)" checked', toolbar)
             self.assertEqual(list(map(int, checked)), expected)
             thead = page.json["mainHtml"].split("<thead>")[1].split("</thead>")[0]
             self.assertNotRegex(thead, "编号|头像|图标")
             href = re.search(r'href="([^"]+\.csv[^"]*)"', toolbar).group(1).replace("&amp;", "&")
             self.assertEqual(parse_qs(urlsplit(href).query)["column"], checked)
+            if table in ("applications", "ledger"):
+                self.assertIn('scope="col">孩子姓名', thead)
+                self.assertIn("测试孩子", page.json["mainHtml"])
+                exported = list(csv.DictReader(io.StringIO(self.get(self.web, href).data.decode("utf-8-sig"))))
+                self.assertTrue(exported)
+                self.assertTrue(all(row["孩子姓名"] == "测试孩子" for row in exported))
+                custom = self.get(self.web, f"{link}?table={table}&column=2").get_data(as_text=True)
+                self.assertNotIn("测试孩子", custom.split("<tbody>")[1].split("</tbody>")[0])
         all_columns = "&".join(f"column={i}" for i in range(7))
         custom = self.get(self.web, link + "?table=children&" + all_columns).get_data(as_text=True)
         self.assertIn('scope="col">编号', custom)
@@ -949,6 +957,12 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(body["积分流水"][0]["名称"], " =1+1")
         self.assertEqual(len(body["积分流水"]), 1)
         self.assertNotIn("pin_hash", body["孩子"][0])
+        self.assertNotIn("孩子姓名", body["申请"][0])
+        with self.app.app_context():
+            old_id = db.users.insert_one({"role": "kid", "status": "inactive", "name": "测试孩子"}).inserted_id
+            db.transactions.insert_one({"kid_id": old_id, "reason": "旧流水", "delta": 1, "created_at": now()})
+        old = self.get(self.web, csv_path + "?column=10&column=2")
+        self.assertIn("测试孩子（已停用）,旧流水", old.data.decode("utf-8-sig"))
 
         self.unlock(self.web, kid["_id"], "4321")
         self.assertEqual(self.get(self.web, csv_path).status_code, 403)
@@ -1111,7 +1125,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
-            self.assertIn("family-layout.css?v=61", html)
+            self.assertIn("family-layout.css?v=62", html)
             self.assertIn("partial-navigation.js?v=14", html)
             self.assertIn("family-preview.js?v=21", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
@@ -2259,6 +2273,59 @@ class MultiFamilyTests(unittest.TestCase):
             forbidden = self.web.get(route, base_url=HOST, headers=headers)
             self.assertEqual((forbidden.status_code, forbidden.json["location"]), (403, "/me/"))
             self.assertNotIn("mainHtml", forbidden.json)
+
+    def test_news_cursor_reads_only_delivered_items_and_scopes_mark_all(self):
+        self.app.config.update(PARTIAL_NAVIGATION="all", MODERN_UI_FAMILIES=None)
+        self.onboard(self.web, "paged-inbox")
+        owner = self.create_family(self.web, "paged-inbox", "测试家庭")
+        uid = owner["user_id"]
+        self.unlock(self.web, uid, "904321")
+        path = "/parent/news"
+        stamp = now()
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            def insert(user_id, number):
+                return db.notifications.insert_one({
+                    "user_id": user_id, "event": "approval_waiting", "title": f"消息-{number}号",
+                    "body": "", "read": False, "created_at": stamp,
+                }).inserted_id
+
+            # All records share the same time, forcing the secondary sort key to break ties.
+            ids = [insert(uid, i) for i in range(55)]
+            foreign = insert(ObjectId(), 99)
+            def remaining():
+                return db.notifications.count_documents({"user_id": uid, "read": False})
+
+            self.assertEqual(self.web.head(path, base_url=HOST).status_code, 200)
+            self.assertEqual(self.web.get(path, base_url=HOST, headers={"Sec-Purpose": "prefetch"}).status_code, 200)
+            self.assertEqual(self.get(self.web, f"{path}?before={foreign}").status_code, 404)
+            self.assertEqual(self.get(self.web, path + "?before=broken").status_code, 400)
+            self.assertEqual(remaining(), 55)
+            headers = {"X-Questly-Partial": "main-v1"}
+            page = self.web.get(path, base_url=HOST, headers=headers).json
+            self.assertEqual(page["nav"]["unread"], 5)
+            self.assertEqual(remaining(), 5)
+            html = page["mainHtml"]
+            self.assertEqual(html.count("news-unread"), 50)
+            self.assertIn(f"before={ids[5]}", html)
+            self.assertNotIn("消息-4号", html)
+            insert(uid, 55)
+            page = self.web.get(f"{path}?before={ids[5]}", base_url=HOST, headers=headers).json
+            self.assertEqual(page["mainHtml"].count("news-unread"), 5)
+            self.assertIn(f"after={ids[4]}", page["mainHtml"])
+            self.assertEqual(page["nav"]["unread"], 1)
+            self.assertEqual(remaining(), 1)
+            self.assertIn("消息-54号", self.get(self.web, f"{path}?after={ids[4]}").get_data(as_text=True))
+            self.assertEqual(remaining(), 1)
+            csrf = re.search(r'name="_csrf" value="([^"]+)"', html)[1]
+            scope = re.search(r'name="mark_all" value="([^"]+)"', html)[1]
+            data = {"_csrf": csrf, "mark_all": "another-session"}
+            self.assertEqual(self.web.post(path, base_url=HOST, data=data).status_code, 400)
+            self.assertEqual(remaining(), 1)
+            data["mark_all"] = scope
+            self.assertEqual(self.web.post(path, base_url=HOST, data=data).status_code, 302)
+            self.assertEqual(remaining(), 0)
+            self.assertFalse(db.notifications.find_one(foreign)["read"])
 
     def test_parent_news_localizes_known_events_without_rewriting_history(self):
         self.app.config.update(PARTIAL_NAVIGATION="all", MODERN_UI_FAMILIES=None)

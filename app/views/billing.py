@@ -11,6 +11,7 @@ from flask import Blueprint, Response, abort, current_app, flash, g, redirect, r
 
 from .. import billing
 from ..db import get_db, registry
+from ..i18n import translate
 from ..identities import verified_recently
 from ..models import now, oid
 from ..services.family_data import TABLES, table_count, table_rows
@@ -182,6 +183,39 @@ def _require_analysis():
         abort(403)
 
 
+# Add a display column without shifting saved column numbers or changing API/JSON exports.
+_CHILD_TABLES = {"applications", "ledger"}
+
+
+def _view_fields(key):
+    fields = TABLES[key][1]
+    return fields + ("孩子姓名",) if key in _CHILD_TABLES else fields
+
+
+def _column_order(fields):
+    return sorted(range(len(fields)), key=lambda i: fields[i] != "孩子姓名")
+
+
+def _view_rows(db, key, tz, indexes, *, localize=str, session=None, **pagination):
+    # Streamed export rows use the Chinese column vocabulary outside the request context.
+    show_child = key in _CHILD_TABLES and len(TABLES[key][1]) in indexes
+    if show_child:
+        # Include inactive children so old entries remain identifiable.
+        children = {str(kid["_id"]): kid for kid in db.users.find(
+            {"role": "kid"}, {"name": 1, "avatar": 1, "status": 1}, session=session
+        )}
+    for row in table_rows(db, key, tz, session=session, **pagination):
+        avatar = ""
+        if show_child:
+            kid = children.get(row[1], {})
+            name = kid.get("name") or localize("未找到孩子")
+            if kid.get("status") == "inactive":
+                name = localize("{0}（已停用）").format(name)
+            avatar = kid.get("avatar", "")
+            row += (name,)
+        yield _select_cells(row, indexes), avatar
+
+
 @bp.get("/membership/data")
 def data_view():
     _require_analysis()
@@ -189,9 +223,10 @@ def data_view():
     if key not in TABLES:
         abort(404)
     db = get_db()
-    fields = TABLES[key][1]
+    fields = _view_fields(key)
+    order = _column_order(fields)
     indexes = _selected_columns(fields) or [
-        i for i, field in enumerate(fields) if "编号" not in field and field not in {"头像", "图标"}
+        i for i in order if "编号" not in fields[i] and fields[i] not in {"头像", "图标"}
     ]
     page_size = 100
     count = table_count(db, key)
@@ -200,14 +235,15 @@ def data_view():
     return render_navigation_page(
         "billing/data.html", tables=TABLES, selected=key, count=count, page=page, pages=pages,
         columns=[fields[i] for i in indexes], indexes=indexes, column_args={"column": indexes},
-        rows=[_select_cells(row, indexes) for row in
-              table_rows(db, key, g.timezone, offset=(page - 1) * page_size, limit=page_size)],
+        fields=fields, order=order, child_records=key in _CHILD_TABLES,
+        rows=list(_view_rows(db, key, g.timezone, indexes, localize=translate,
+                             offset=(page - 1) * page_size, limit=page_size)),
     )
 
 
 def _selected_columns(fields):
     selected = set(request.args.getlist("column"))
-    return [i for i in range(len(fields)) if str(i) in selected]
+    return [i for i in _column_order(fields) if str(i) in selected]
 
 
 def _select_cells(row, indexes):
@@ -259,8 +295,9 @@ def export_table(key):
         abort(404)
     title, fields = TABLES[key]
     # The view always supplies its visible columns. Unfiltered API exports keep the full schema.
-    indexes = _selected_columns(fields) or list(range(len(fields)))
-    columns = _select_cells(fields, indexes)
+    choices = fields if request.blueprint == "api_v1" else _view_fields(key)
+    indexes = _selected_columns(choices) or list(range(len(fields)))
+    columns = _select_cells(choices, indexes)
     db, tz = get_db(), g.timezone
 
     def chunks():
@@ -269,10 +306,10 @@ def export_table(key):
             writer = csv.writer(buffer)
             writer.writerow(columns)
             yield buffer.getvalue(), 0
-            for row in table_rows(db, key, tz, session=session):
+            for row, _ in _view_rows(db, key, tz, indexes, session=session):
                 buffer.seek(0)
                 buffer.truncate()
-                writer.writerow(map(_csv_cell, _select_cells(row, indexes)))
+                writer.writerow(map(_csv_cell, row))
                 yield buffer.getvalue(), 1
 
     return _download(chunks(), "text/csv", f"{title}.csv", f"{key}.csv", scope=key, fields=columns)
