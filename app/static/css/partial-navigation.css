@@ -25,4 +25,19 @@
   background: var(--tint); color: var(--tone); border: 0; border-radius: 10px;
   font: inherit; padding: 6px 10px; cursor: pointer;
 }
-[data-navigation-retry][hidden], [data-navigation-unread][hidden], [data-navigation-approvals][hidden] { display: none; }
+[data-navigation-cancel][hidden], [data-navigation-retry][hidden], [data-navigation-unread][hidden], [data-navigation-approvals][hidden] { display: none; }
+
+/* A slow read leaves both toolbars and the previous page available. */
+.partial-navigation-status.is-reading {
+  top: calc(var(--preview-safe-top, 0px) + var(--preview-header-height, 64px) + 6px);
+  transform: translateX(-50%);
+  padding: 4px 8px 4px 14px;
+  border-radius: 24px;
+  animation: none;
+}
+.partial-navigation-status.is-reading [data-navigation-cancel] {
+  pointer-events: auto;
+  min-height: 36px;
+  color: var(--theme-color, #087d60);
+  background: transparent;
+}

@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='38') }}">
   {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='55') }}">{% endif %}
   {% block styles %}{% endblock %}
-  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='5') }}">{% endif %}
+  {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='6') }}">{% endif %}
 
   <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32.png') }}">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
@@ -58,8 +58,8 @@
   <canvas id="confetti" aria-hidden="true"></canvas>
 
   <script src="{{ url_for('static', filename='js/app.js', v='11') }}" defer></script>
-  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='18') }}" defer></script>{% endif %}
-  {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='12') }}" defer></script>{% endif %}
+  {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='19') }}" defer></script>{% endif %}
+  {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='13') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}
   <script src="{{ url_for('static', filename='js/settings-about.js', v='3') }}" defer></script>
   {% endif %}

@@ -9,6 +9,7 @@ later version. See the LICENSE file, or <https://www.gnu.org/licenses/>.
 """
 
 import os
+from time import perf_counter
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -189,6 +190,11 @@ def _register_security(app):
                         {"Allow": ", ".join(sorted(request.routing_exception.valid_methods or []))})
             return problem(404, "not_found")
 
+    @app.before_request
+    def time_navigation():
+        if request.method == "GET" and request.headers.get("X-Questly-Partial") == "main-v1":
+            g.navigation_start = perf_counter()
+
     app.before_request(load_access)
 
     @app.before_request
@@ -217,6 +223,14 @@ def _register_security(app):
 
     @app.after_request
     def security_headers(response):
+        if hasattr(g, "navigation_start"):
+            elapsed = (perf_counter() - g.navigation_start) * 1000
+            request_id = secrets.token_hex(8)
+            response.headers["Server-Timing"] = f"app;dur={elapsed:.1f}"
+            response.headers["X-Questly-Request"] = request_id
+            if elapsed >= 500 or response.status_code >= 400:
+                app.logger.warning("navigation id=%s endpoint=%s status=%d app_ms=%.1f",
+                                   request_id, request.endpoint, response.status_code, elapsed)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")

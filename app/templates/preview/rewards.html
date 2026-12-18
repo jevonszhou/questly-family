@@ -20,7 +20,11 @@
           <button type="button" class="bare reward-more" data-preview-dropdown aria-controls="reward-menu-{{ r._id }}"
                   aria-expanded="false" aria-label="{{ _('更多') }} · {{ r.title }}">{{ _('更多') }}{{ icon('down', 14) }}</button>
           <div class="preview-dropdown reward-menu" id="reward-menu-{{ r._id }}" hidden>
-            <button type="button" class="pick" data-preview-dialog="preview-reward-{{ r._id }}">{{ _('编辑') }}</button>
+            <button type="button" class="pick" data-preview-dialog="preview-reward-edit"
+                    data-reward-edit='{{ dict(title=r.title, emoji=r.emoji or "🎁", cost=r.cost, description=r.description or "",
+                       stock_mode=r.mode, stock=r.stock or 0, stock_limit=r.stock_limit or 1, stock_period=r.stock_period or "daily",
+                       stock_scope=r.stock_scope or "child", stock_revision=r.stock_revision|default(0))|tojson }}'
+                    data-delete-label="{{ _('确定从商城删除「{0}」吗？').format(r.title) }}">{{ _('编辑') }}</button>
             <form method="post" id="reward-toggle-{{ r._id }}-{{ r.stock_revision|default(0) }}"
                   {% if partial_forms %}data-partial-form{% endif %} action="{{ url_for('parent.update_reward', reward_id=r._id) }}">
               {{ csrf_field() }}
@@ -31,14 +35,15 @@
             </form>
           </div>
         </div>
-        {{ reward_checkout(r, redemption_scope) }}
-        <dialog class="preview-dialog preview-editor reward-editor" id="preview-reward-{{ r._id }}" aria-label="{{ _('编辑奖励') }}">
-          <div class="head"><h2>{{ _('编辑奖励') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
-          {% include 'parent/_reward_update_form.html' %}
-        </dialog>
+        <template data-checkout>{{ reward_checkout(r, redemption_scope) }}</template>
       </div>
     {% endfor %}
     </div>
+    {% set r = rewards[0] %}
+    <dialog class="preview-dialog preview-editor reward-editor" id="preview-reward-edit" aria-label="{{ _('编辑奖励') }}">
+      <div class="head"><h2>{{ _('编辑奖励') }}</h2><form method="dialog"><button type="submit" class="bare" aria-label="{{ _('关闭') }}">{{ icon('close') }}</button></form></div>
+      {% include 'parent/_reward_update_form.html' %}
+    </dialog>
   {% else %}{{ empty('暂无奖励') }}{% endif %}
 </section>
 <section class="card"><div class="head"><h2>{{ _('兑换记录') }}</h2></div>

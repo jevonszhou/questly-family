@@ -1,4 +1,4 @@
-const CACHE_NAME = "questly-static-v66";
+const CACHE_NAME = "questly-static-v67";
 const STATIC_ASSETS = [
   "/static/css/style.css?v=38",
   "/static/js/app.js?v=11",
@@ -28,7 +28,9 @@ self.addEventListener("fetch", (event) => {
       !url.pathname.startsWith("/static/")) return;
   const cache = caches.open(CACHE_NAME);
   const hit = cache.then(store => store.match(request)).catch(() => undefined);
-  const versioned = /^\d+$/.test(url.searchParams.get("v")) && /\.(js|css)$/.test(url.pathname);
+  // These large banners are also invalidated by CACHE_NAME on asset releases.
+  const banner = /^\/static\/icons\/preview\/(meadow|companions)\.webp$/.test(url.pathname);
+  const versioned = banner || (/^\d+$/.test(url.searchParams.get("v")) && /\.(js|css)$/.test(url.pathname));
   const reload = request.cache === "reload" || request.cache === "no-cache";
   const fresh = hit.then(cached => {
     if (!cached || !versioned || reload) return fetch(request);

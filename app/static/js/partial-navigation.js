@@ -26,6 +26,7 @@
   indexRoutes();
   const routeFor = path => routes.get(path);
   const status = document.querySelector("[data-navigation-status]");
+  const cancel = document.querySelector("[data-navigation-cancel]");
   const retry = document.querySelector("[data-navigation-retry]");
   const approvals = document.querySelector("[data-navigation-approvals]");
   const unread = document.querySelector("[data-navigation-unread]");
@@ -53,11 +54,7 @@
     const url = new URL(form.getAttribute("action"), location.href);
     if (url.origin !== location.origin || url.pathname !== current.pathname || form.method !== "get") return;
     event.preventDefault();
-    if (pending?.background) {
-      pending.controller.abort();
-      pending = null;
-      main.removeAttribute("aria-busy");
-    }
+    cancelRead();
     if (pending || submitting || needsRefresh) {
       form.elements.days.value = current.searchParams.get("days") === "30" ? "30" : "7";
       return;
@@ -112,7 +109,12 @@
         continue;
       }
       i++;
-      if (node.isEqualNode(next)) continue;
+      // Template contents (including quote tokens) are outside childNodes.
+      if (node.nodeName === "TEMPLATE") {
+        node.replaceWith(next);
+        continue;
+      }
+      if (node.isEqualNode(next) && !node.querySelector?.("template[data-checkout]")) continue;
       if (node.nodeType === 3) {
         node.data = next.data;
       } else if (node.matches("dialog, form[method=post], svg, .plot, tbody")) {
@@ -220,14 +222,18 @@
   }
 
   const notices = status.closest(".notice-stack");
-  function setStatus(message, failed = false) {
+  let nativeActive = false;
+  function setStatus(message, failed = false, reading = false) {
     const panel = status.parentElement;
     const loading = !!message && !failed;
     let native = false;
     try {
-      // The 1.0.20 bridge only controls a non-interactive native spinner.
-      if (window.QuestlyLoader?.setLoading) {
-        window.QuestlyLoader.setLoading(loading);
+      // Only writes need the modal bridge. Older clients only have setLoading.
+      const bridge = window.QuestlyLoader;
+      if ((nativeActive || (submitting && loading)) && !reading && bridge?.setLoading) {
+        if (bridge.setSubmitting) bridge.setSubmitting(loading);
+        else bridge.setLoading(loading);
+        nativeActive = loading;
         native = true;
       }
     } catch { /* The embedded view may have detached. Use the web indicator. */ }
@@ -238,6 +244,8 @@
     panel.classList.toggle("flash--error", failed);
     panel.classList.toggle("flash--info", !failed);
     status.textContent = message;
+    panel.classList.toggle("is-reading", reading);
+    cancel.hidden = !reading;
     retry.hidden = !failed;
   }
 
@@ -342,23 +350,26 @@
     animation = null;
   }
 
-  function fade(from, to, duration, easing) {
-    if (document.hidden || !duration) return;
-    try {
-      const effect = main.animate([{ opacity: from }, { opacity: to }], {
-        duration, easing, fill: to === 0 ? "forwards" : "none"
-      });
-      animation = effect;
-      // A suspended renderer can strand Animation.finished. Never depend on it alone.
-      return new Promise(resolve => {
-        const timer = setTimeout(() => {
-          effect.cancel();
-          resolve();
-        }, duration + 250);
-        const done = () => { clearTimeout(timer); resolve(); };
-        effect.finished.then(done, done);
-      });
-    } catch { /* Continue without motion if the document is detaching. */ }
+  // Only abandon replaceable reads. History traversal already changed the URL,
+  // and a POST or its reconciliation must finish without being replayed.
+  function cancelRead() {
+    if (!pending?.cancellable) return;
+    const read = pending;
+    pending = null;
+    clearTimeout(read.hint);
+    clearTimeout(read.timeout);
+    read.controller.abort();
+    main.removeAttribute("aria-busy");
+    setStatus("");
+  }
+  cancel.addEventListener("click", cancelRead);
+
+  function recordTiming(read, result) {
+    const elapsed = Math.round(performance.now() - read.start);
+    if (elapsed < 800 && result === "ok") return;
+    // No URLs, query strings, family identifiers, response bodies or form values.
+    console.info("Questly navigation", { id: read.id, result, elapsed,
+      headers: read.headers, body: read.body, server: read.server });
   }
 
   async function navigate(url, restoredEntry, refresh = false, background = false) {
@@ -366,28 +377,36 @@
     // Multiple taps on one destination share its request. A different destination still wins.
     if (pending && pending.href === url.href && pending.entry === restoredEntry) return;
     const local = sameView(url);
-    const duration = !local && !refresh && !reduceMotion.matches && main.animate && window.Animation
-        && "finished" in Animation.prototype
-      ? parseFloat(getComputedStyle(main).getPropertyValue("--questly-page-transition")) || 220 : 0;
-    const opacity = duration && animation ? Number(getComputedStyle(main).opacity) : 1;
+    const cancellable = !restoredEntry && !submitting && !needsRefresh;
+    const interactive = cancellable && !background && !refresh && !local;
     pending?.controller.abort();
     stopTransition();
     if (!restoredEntry || !pending) rememberPosition();
     const controller = new AbortController();
-    pending = { controller, href: url.href, entry: restoredEntry, background, deadline: Date.now() + 12000 };
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const budget = cancellable ? 6500 : 12000;
+    const read = { controller, href: url.href, entry: restoredEntry, background, cancellable,
+      start: performance.now(), deadline: Date.now() + budget };
+    pending = read;
+    read.timeout = setTimeout(() => controller.abort(), budget);
     failedUrl = null;
-    setStatus(background || local ? "" : status.dataset.loading);
+    setStatus(submitting ? status.dataset.loading : "");
+    if (interactive || restoredEntry) {
+      read.hint = setTimeout(() => {
+        if (pending === read && !document.hidden) setStatus(status.dataset.loading, false, interactive);
+      }, 250);
+    }
     main.setAttribute("aria-busy", "true");
-    main.inert = !refresh && !local;
-    const leaving = fade(opacity, 0, duration * 0.4 * opacity, "ease-out");
-
+    let stage = "network";
     try {
       const response = await fetch(url, {
         headers: { "X-Questly-Partial": schema },
         credentials: "same-origin", cache: "no-store", redirect: "manual", signal: controller.signal
       });
       if (pending?.controller !== controller) return;
+      read.id = response.headers.get("X-Questly-Request");
+      read.server = response.headers.get("Server-Timing");
+      read.headers = Math.round(performance.now() - read.start);
+      stage = response.ok ? "body" : "http-" + response.status;
       const isJson = response.headers.get("Content-Type")?.startsWith("application/json");
       if (response.type === "opaqueredirect" || (response.ok && !isJson)) {
         fullNavigation(url, restoredEntry || refresh);
@@ -408,16 +427,23 @@
         fullNavigation(url, restoredEntry || refresh);
         return;
       }
-      if (leaving) await leaving;
-      if (pending?.controller !== controller) return;
-      if (controller.signal.aborted) throw new Error("Navigation timed out");
+      read.body = Math.round(performance.now() - read.start);
       if (background && !canRefresh()) return;
-      main.inert = false;
-      stopTransition();
+      stage = "render";
       commit(payload, url, restoredEntry, refresh, background, local);
-      fade(0, 1, duration * 0.6, "ease-out");
+      recordTiming(read, "ok");
+      if (!local && !refresh && !reduceMotion.matches && !document.hidden && main.animate) {
+        try {
+          const duration = parseFloat(getComputedStyle(main).getPropertyValue("--questly-page-transition")) || 220;
+          animation = main.animate([{ opacity: 0.78 }, { opacity: 1 }], {
+            duration: duration * 0.6, easing: "ease-out"
+          });
+        } catch { /* An optional visual effect must never block navigation. */ }
+      }
     } catch {
-      if (pending?.controller !== controller) return;
+      if (pending !== read) return;
+      recordTiming(read, controller.signal.aborted ? "timeout" : stage);
+      if (background) return;
       if (restoredEntry) {
         fullNavigation(url, restoredEntry);
         return;
@@ -432,10 +458,10 @@
       }
       showFailure(url, refresh);
     } finally {
-      clearTimeout(timeout);
-      if (pending?.controller === controller) {
+      clearTimeout(read.hint);
+      clearTimeout(read.timeout);
+      if (pending === read) {
         pending = null;
-        main.inert = false;
         main.removeAttribute("aria-busy");
         if (!failedUrl) setStatus("");
       }
@@ -451,6 +477,10 @@
     event.preventDefault();
     if (submitting) return;
     link.closest("dialog[open]")?.close();
+    if (url.href === current.href && pending?.cancellable && !link.hasAttribute("data-partial-refresh")) {
+      cancelRead();
+      return;
+    }
     if (url.href !== current.href || pending || walletRequest) navigate(url);
     else if (link.hasAttribute("data-partial-refresh")) navigate(url, null, true);
   });
@@ -471,25 +501,34 @@
       && !document.querySelector('dialog[open], [data-preview-dropdown][aria-expanded="true"]')
       && !document.body.classList.contains("open") && !main.contains(document.activeElement?.closest("form"));
   }
+  // A user working on the still-visible page takes precedence over a delayed read.
+  main.addEventListener("click", event => {
+    if (event.target.closest("button, input, select, textarea, summary, a:not([data-partial-link])")) cancelRead();
+  }, true);
   main.addEventListener("input", event => {
+    cancelRead();
     if (!event.target.matches("[data-preview-submit]")) edited = true;
   });
   function resume() {
     stopTransition();
     if (pending && Date.now() >= pending.deadline) pending.controller.abort();
-    if (!pending) main.inert = false;
     if (!away || document.hidden) return;
     away = false;
     if (canRefresh() && !pending && !failedUrl && routeFor(current.pathname)) {
       navigate(current, null, true, true);
     }
   }
+  function suspend() {
+    away = true;
+    stopTransition();
+    cancelRead();
+    cancelWalletRequest();
+  }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      away = true;
-      stopTransition();
-    } else resume();
+    if (document.hidden) suspend();
+    else resume();
   });
+  window.addEventListener("questly:suspend", suspend);
   window.addEventListener("questly:resume", resume);
   window.addEventListener("questly:before-refresh", event => {
     if (pending || submitting || walletRequest || (edited && !needsRefresh)) event.preventDefault();
@@ -527,10 +566,7 @@
     if (action.origin !== location.origin || form.method !== "post" || form.target
         || button?.hasAttribute("formaction")) return;
     event.preventDefault();
-    if (pending?.background) {
-      pending.controller.abort();
-      pending = null;
-    }
+    cancelRead();
     if (pending || submitting || needsRefresh) return;
     cancelWalletRequest();
     const body = new URLSearchParams(new FormData(form));
@@ -586,6 +622,7 @@
   }, true);
 
   window.addEventListener("pagehide", event => {
+    cancelRead();
     pending?.controller.abort();
     if (event.persisted) document.documentElement.classList.add("questly-revalidating");
   });

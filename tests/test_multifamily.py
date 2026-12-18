@@ -1111,7 +1111,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("family-layout.css?v=55", html)
-            self.assertIn("family-preview.js?v=18", html)
+            self.assertIn("family-preview.js?v=19", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
@@ -1661,6 +1661,11 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn("/parent/news", html.split('id="preview-role"')[1])
         self.assertIn("积分 <strong>20 → 12</strong>", html)
         self.assertIn("生命值 <strong>100 → 92</strong>", html)
+        self.assertEqual(html.count('id="preview-reward-edit"'), 1)
+        self.assertIn("data-checkout", html)
+        response = self.web.get(path, base_url=HOST, headers={"X-Questly-Partial": "main-v1"})
+        self.assertRegex(response.headers["Server-Timing"], r"^app;dur=[0-9.]+$")
+        self.assertRegex(response.headers["X-Questly-Request"], r"^[0-9a-f]{16}$")
         dialog = html.split(f'id="preview-redeem-{reward}"')[1].split("</dialog>")[0]
         action = f"/parent/kid/{b}/rewards/{reward}/redeem"
         self.assertIn(f'action="{action}"', dialog)

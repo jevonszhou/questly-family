@@ -21,7 +21,7 @@ class PublicAssets(unittest.TestCase):
         with client.session_transaction() as sess:
             sess.update(account_session="fake-test-session", huawei_setup="fake-setup")
         with patch("app.families.registry", side_effect=AssertionError("private lookup")):
-            for url in ["/static/js/partial-navigation.js?v=12", "/service-worker.js", "/favicon.ico"]:
+            for url in ["/static/js/partial-navigation.js?v=13", "/service-worker.js", "/favicon.ico"]:
                 with client.get(url) as response:
                     self.assertEqual(response.status_code, 200)
                     self.assertNotIn("Set-Cookie", response.headers)
@@ -54,6 +54,27 @@ class ReadBudget(unittest.TestCase):
         self.db = client["questly_test_budget_" + str(ObjectId())]
         self.addCleanup(client.drop_database, self.db.name)
         ensure_indexes(self.db)
+
+    def test_periodic_stock_batched_with_counter_fallback(self):
+        from app.models import annotate_rewards, stock_bucket, stock_left
+        child = {"_id": ObjectId()}
+        now = datetime(2026, 12, 18, tzinfo=timezone.utc)
+        rewards = [{"_id": ObjectId(), "cost": 1, "stock_mode": "periodic",
+                    "stock_limit": 4, "stock_period": "daily",
+                    "stock_scope": "family" if n % 2 else "child", "stock_generation": n}
+                   for n in range(24)]
+        for n, reward in enumerate(rewards):
+            bucket = stock_bucket(reward, child, now)
+            if n % 3 == 0:
+                self.db.stock_usage.insert_one({**bucket, "used": n % 5})
+            for status in ["approved", "pending", "rejected"]:
+                self.db.redemptions.insert_one({"reward_id": reward["_id"],
+                                                "status": status, "stock_reservation": bucket})
+        expected = [stock_left(self.db, item, child, now) for item in rewards]
+        self.queries.names.clear()
+        actual = annotate_rewards(self.db, rewards, child, now)
+        self.assertEqual([item["left"] for item in actual], expected)
+        self.assertEqual(self.queries.names.count("stock_usage"), 1)
 
     def test_batched_claims_steps_period_and_child_boundaries(self):
         kid, other = {"_id": ObjectId(), "quest_claim_revision": 5}, ObjectId()

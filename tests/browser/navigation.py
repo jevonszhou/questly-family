@@ -77,7 +77,7 @@ def fixture():
 def new_context(browser, harmony, width):
     context = browser.new_context(
         viewport={"width": width, "height": 812}, locale="zh-CN",
-        user_agent="Mozilla/5.0 QuestlyHarmony/1.0.17 QuestlyHuaweiEmbed" if harmony else None,
+        user_agent="Mozilla/5.0 QuestlyHarmony/1.0.25 QuestlyHuaweiEmbed" if harmony else None,
     )
     context.set_default_timeout(10000)
     context.set_default_navigation_timeout(30000)
@@ -114,9 +114,9 @@ CLICK = """([key,taps]) => new Promise((resolve,reject) => {
     const nav=document.querySelector('.preview-bottom');
     const a=document.querySelector('nav [data-preview-key="'+key+'"]');
     const main=document.querySelector("main");
-    const status=document.querySelector("[data-navigation-status]");
+    const previousContent = main.firstElementChild;
     const timer=setTimeout(()=>reject(Error('Navigation timeout: '+key)),5000);
-    let feedback, fadeOut;
+    let feedback;
     main.addEventListener("questly:content",()=>{
         const commit=performance.now()-start;
         requestAnimationFrame(async ()=>{
@@ -124,15 +124,13 @@ CLICK = """([key,taps]) => new Promise((resolve,reject) => {
             clearTimeout(timer);
             if(window.originalBar!==nav || !a.matches('[aria-current=page]')) reject(Error('Wrong navigation'));
             const finish = performance.now()-start;
-            resolve([feedback, commit, Math.min(fadeOut, commit), finish - commit, finish]);
+            resolve([feedback, commit, finish - commit, finish]);
         });
     },{once:true});
     const start=performance.now();
     for(let i=0;i<taps;i++) a.click();
-    const leaving=main.getAnimations()[0];
-    fadeOut=0;
-    leaving?.finished.then(()=>fadeOut=performance.now()-start, ()=>{});
-    if(!status.textContent || !status.getClientRects().length) reject(Error('No loading feedback'));
+    if(main.inert || !main.hasAttribute("aria-busy") || main.firstElementChild!==previousContent)
+        reject(Error("Current page blocked or removed before the response"));
     requestAnimationFrame(()=>requestAnimationFrame(()=>feedback=performance.now()-start));
 })"""
 
@@ -165,7 +163,7 @@ def benchmark(p, timing, options, label):
     for key, values in samples.items():
         metrics = [[percentile(col, q) for q in (.5, .95)] for col in zip(*values)]
         print(label, key, "first" if options.cold else "repeat", "delay", delay, "n", repeats,
-              "feedback/commit/fade-out/fade-in/finish P50,P95 ms", metrics, flush=True)
+              "next-paint/commit/fade-in/finish P50,P95 ms", metrics, flush=True)
         assert metrics[0][1] <= 250
 
 
@@ -244,7 +242,19 @@ def compatibility(p, timing, role, harmony):
     wait_page(p, "tasks")
     p.go_forward()
     wait_page(p, "gift")
-    # Suspend the outgoing animation as the app enters the background.
+    # Suspending aborts an obsolete read and leaves the current page available.
+    timing["delay"] = 1.5
+    try:
+        with p.expect_request(lambda req: req.headers.get("x-questly-partial") == "main-v1"):
+            p.evaluate("document.querySelector('nav [data-preview-key=tasks]').click()")
+        p.wait_for_selector("[data-navigation-cancel]:visible")
+        assert p.evaluate("!document.querySelector('main').inert && getComputedStyle(document.querySelector('main')).opacity === '1'")
+    finally:
+        timing["delay"] = 0
+    resume(p)
+    p.wait_for_selector("[data-navigation-cancel]", state="hidden")
+    wait_page(p, "gift")
+    # An interrupted entrance animation must not delay the next navigation.
     p.evaluate("""() => {
         const main = document.querySelector("main");
         const animate = main.animate.bind(main);
@@ -255,8 +265,8 @@ def compatibility(p, timing, role, harmony):
         };
         document.querySelector('nav [data-preview-key="tasks"]').click();
     }""")
-    resume(p)
     wait_page(p, "tasks")
+    resume(p)
     assert p.evaluate("!document.querySelector('main').inert")
     choose(p, "gift")
     wait_page(p, "gift")
@@ -360,7 +370,7 @@ def devices(browser, origin, password, timing, db, app):
         parent.unroute(fonts)
     parent.wait_for_function("document.querySelector('[data-preview-fonts]').media === 'all'")
     print("Family navigation ready before external font response OK")
-    # Let the real 12s navigation deadline expire, then retry without replacing the shell.
+    # Let the real menu read deadline expire, then retry without replacing the shell.
     timing["delay"] = 13
     try:
         kid.locator(".preview-bottom [data-preview-key=tasks]").click()
@@ -422,7 +432,7 @@ def static_cache(browser, origin):
     p.evaluate("navigator.serviceWorker.register('/service-worker.js')")
     p.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=5000)
-    asset = "/static/js/partial-navigation.js?v=12"
+    asset = "/static/js/partial-navigation.js?v=13"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
     p.evaluate("fetch('/login').then(r=>r.text())")

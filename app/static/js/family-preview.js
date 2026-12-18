@@ -172,6 +172,24 @@
     output.value = valid && !insufficient ? String(projected) : "—";
   }
 
+  function fillRewardEditor(dialog, trigger) {
+    const form = dialog.querySelector("form.formgrid");
+    const tile = trigger.closest(".reward-tile");
+    const values = JSON.parse(trigger.dataset.rewardEdit);
+    form.setAttribute("action", tile.querySelector(".reward-menu form").getAttribute("action"));
+    form.querySelector('[value="delete"]').dataset.confirm = trigger.dataset.deleteLabel;
+    const icons = form.elements.emoji;
+    icons.querySelector("[data-custom]")?.remove();
+    if (!Array.from(icons.options).some(option => option.value === values.emoji)) {
+      const extra = new Option(values.emoji, values.emoji);
+      extra.dataset.custom = "";
+      icons.add(extra);
+    }
+    for (const [name, value] of Object.entries(values)) form.elements.namedItem(name).value = value;
+    form.querySelector('[name="stock_mode"]:checked').dispatchEvent(new Event("change"));
+    dialog.addEventListener("close", () => form.reset(), { once: true });
+  }
+
   body.addEventListener("click", event => {
     const picker = event.target.closest("[data-preview-dropdown]");
     if (picker) {
@@ -186,9 +204,20 @@
     const close = event.target.closest("[data-preview-close]");
     if (close) close.closest("dialog")?.close();
     const trigger = event.target.closest("[data-preview-dialog]");
-    const dialog = trigger && !trigger.disabled && document.getElementById(trigger.dataset.previewDialog);
+    if (!trigger || trigger.disabled) return;
+    const id = trigger.dataset.previewDialog;
+    let dialog = document.getElementById(id);
+    if (!dialog && id.startsWith("preview-redeem-")) {
+      const template = trigger.closest(".reward-tile")?.querySelector("template[data-checkout]");
+      if (template) {
+        dialog = template.content.firstElementChild.cloneNode(true);
+        template.after(dialog);
+        dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      }
+    }
     if (dialog?.showModal && !dialog.open) {
       event.preventDefault();
+      if (trigger.dataset.rewardEdit) fillRewardEditor(dialog, trigger);
       const pointsForm = dialog.querySelector("form[data-points-preview]");
       if (pointsForm) previewBalance(pointsForm);
       // Reuse the new task menu instead of rendering every option for every task.

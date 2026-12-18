@@ -437,17 +437,42 @@ def stock_label(reward):
     return f"{per} {int(reward.get('stock_limit') or 0)} 件，{who}"
 
 
+def _periodic_usage(db, rewards, kid, local_now):
+    """Use counters first, then reconstruct only missing buckets in one aggregate."""
+    buckets = {r["_id"]: stock_bucket(r, kid, local_now)
+               for r in rewards if stock_mode(r) == "periodic"}
+    if not buckets:
+        return {}
+    usage = {row["reward_id"]: max(0, int(row.get("used", 0)))
+             for row in db.stock_usage.find({"$or": list(buckets.values())}, {"reward_id": 1, "used": 1})}
+    missing = [{"reward_id": rid, "stock_reservation.kid_id": bucket["kid_id"],
+                "stock_reservation.period": bucket["period"]}
+               for rid, bucket in buckets.items() if rid not in usage]
+    if missing:
+        totals = db.redemptions.aggregate([
+            {"$match": {"$or": missing, "status": {"$in": ["pending", "approved"]}}},
+            {"$group": {"_id": "$reward_id", "used": {"$sum": 1}}},
+        ])
+        usage.update({row["_id"]: row["used"] for row in totals})
+    return usage
+
+
 def annotate_rewards(db, rewards, kid, local_now):
     """Compute stock and the estimated HP cost once per reward list."""
     from .services.pets import pet_overview, redemption_hp_cost
     pet, rules = pet_overview(db, kid["_id"])
+    rewards = list(rewards)
+    usage = _periodic_usage(db, rewards, kid, local_now)
     out = []
     for r in rewards:
         r = dict(r)
         r["hp_cost"] = redemption_hp_cost(r["cost"], pet, rules)
         if pet and rules["enabled"] and "redeem" in rules["apply_kinds"]:
             r["hp_before"] = pet["hp"]
-        r["left"] = stock_left(db, r, kid, local_now)
+        if stock_mode(r) == "periodic":
+            r["left"] = max(0, int(r.get("stock_limit") or 0) - usage.get(r["_id"], 0))
+        else:
+            r["left"] = stock_left(db, r, kid, local_now)
         r["stock_text"] = stock_label(r)
         r["sold_out"] = r["left"] is not None and r["left"] <= 0
         out.append(r)

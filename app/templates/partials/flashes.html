@@ -18,6 +18,7 @@
       <span class="flash__icon">{{ icon('info', 21) }}{{ icon('error', 21) }}</span>
       <span class="flash__text" role="status" data-navigation-status data-loading="{{ _('正在加载…') }}" data-error="{{ _('页面加载失败，请重试。') }}"
             data-refresh-error="{{ _('提交结果尚未确认，请先刷新状态。') }}"></span>
+      <button type="button" data-navigation-cancel hidden>{{ _('取消') }}</button>
       <button type="button" data-navigation-retry data-retry="{{ _('重试') }}" data-refresh="{{ _('刷新状态') }}" hidden>{{ _('重试') }}</button>
     </div>
   {% endif %}
