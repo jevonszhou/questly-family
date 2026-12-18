@@ -400,6 +400,22 @@ def compatibility(p, timing, role, harmony):
     p.evaluate("dispatchEvent(new Event('online'))")
     wait_page(p, "tasks")
     print(role, "offline and reconnect OK")
+    if role == "parent":
+        choose(p, "pet")
+        p.locator('.pet-rules a[href*="/pet-rules"]').click()
+        p.locator(".rules-panel").wait_for()
+        for width, wide in ((320, False), (768, False), (1024, True), (1111, True), (1440, True)):
+            p.set_viewport_size({"width": width, "height": 800})
+            assert p.evaluate("""wide => {
+                const box = s => document.querySelector(s).getBoundingClientRect();
+                const panel = box(".rules-panel"), rate = box(".rule-numbers"), kinds = box(".rule-choices");
+                const reason = box(".rules-form [name=reason]"), save = box(".rules-form .btn");
+                return Math.abs(panel.width - box("main").width) < 1
+                    && document.documentElement.scrollWidth <= innerWidth + 1
+                    && (wide ? rate.right <= kinds.left : rate.bottom <= kinds.top)
+                    && (innerWidth < 600 ? save.top >= reason.bottom : save.left >= reason.right);
+            }""", wide), width
+        print("Responsive pet rules OK")
 
 
 def submission(p, timing, db):

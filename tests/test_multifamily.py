@@ -1111,7 +1111,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
-            self.assertIn("family-layout.css?v=59", html)
+            self.assertIn("family-layout.css?v=60", html)
             self.assertIn("partial-navigation.js?v=14", html)
             self.assertIn("family-preview.js?v=21", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]

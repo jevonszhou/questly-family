@@ -1319,7 +1319,7 @@ body.preview-ui .blobs { display: none; }
 .plan-options article form { margin-top: auto; }
 .plan-options button { width: 100%; }
 .preview-ui p.order-empty { padding: 26px 0; text-align: center; }
-.rules-panel { max-width: 720px; container-type: inline-size; }
+.rules-panel { container-type: inline-size; }
 .rule-guide summary { cursor: pointer; list-style: none; }
 .rule-guide summary::-webkit-details-marker { display: none; }
 .rule-guide h2 { min-height: 44px; justify-content: space-between; }
@@ -1366,14 +1366,25 @@ body.preview-ui .blobs { display: none; }
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px;
   border: none; padding: 0; margin: 0; min-width: 0;
 }
-.rule-choices legend { font-size: .91rem; font-weight: 600; padding: 0 0 8px; }
+.rule-choices legend { font-size: .89rem; font-weight: 600; padding: 0 0 7px; }
 .rule-choice { border: 1px solid var(--line); border-radius: 10px; padding: 8px clamp(8px,3cqi,14px); }
 .rule-choice:has(:checked) { background: var(--tint); border-color: var(--edge); color: var(--tone); }
 .rule-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); flex-shrink: 0; }
 .rules-form:has(.rule-switch input:not(:checked)) .rule-choice {
   background: transparent; border-color: var(--line); color: #536678;
 }
-.preview-ui .rules-form .btn { justify-self: end; min-height: 44px; }
+.preview-ui .rules-form .btn { align-self: end; min-height: 44px; }
+@container (min-width: 36rem) {
+  .rules-form { grid-template-columns: minmax(0,1fr) auto; }
+  .rule-switch, .rule-numbers, .rule-choices { grid-column: 1 / -1; }
+}
+@container (min-width: 50rem) {
+  /* The conversion and point types share a row. The reason ends at the save button. */
+  .rules-form { grid-template-columns: 48% minmax(0,1fr) auto; gap: var(--gap); align-items: start; }
+  .rule-numbers { grid-column: 1; }
+  .rule-choices { grid-column: 2 / -1; }
+  .rules-form > .field { grid-column: 1 / -2; }
+}
 @container (max-width: 290px) {
   .rule-guide h2 { font-size: 1rem; }
   .rule-choice { gap: 6px; }
@@ -1381,7 +1392,7 @@ body.preview-ui .blobs { display: none; }
 .preview-ui .pet-editor > button { min-height: 44px; }
 @media (max-width: 640px) {
   .preview-ui .account-panel .profile-fields { grid-template-columns: 1fr; gap: 12px; }
-  .rules-form .btn, .profile-fields .btn { width: 100%; }
+  .profile-fields .btn { width: 100%; }
   .preview-ui .profile-summary { padding: 14px; gap: 12px; }
   .preview-ui .pet-editor > .field:first-of-type { grid-column: 1/-1; }
   .provider-row, .order-row { flex-wrap: wrap; gap: 8px; }
