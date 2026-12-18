@@ -592,7 +592,8 @@ body.preview-ui .blobs { display: none; }
   .preview-ui .preview-card-gap { margin-top: var(--gap); }
 
   html.preview-ui {
-    --preview-bottom-offset: calc(var(--preview-safe-bottom) + 8px);
+    /* Browser chrome can change the safe inset as it collapses. */
+    --preview-bottom-offset: 12px;
     --preview-bottom-clearance: calc(100px + var(--preview-bottom-offset));
   }
   .preview-ui .preview-bottom {
@@ -871,7 +872,7 @@ body.preview-ui .blobs { display: none; }
 }
 .preview-ui .reward-actions :is(.redeem-button, .reward-more) { min-width: 44px; min-height: 44px; }
 .preview-ui .reward-actions .redeem-button { font-weight: 600; }
-.preview-ui .reward-actions .reward-more { gap: 2px; color: #536678; font-size: .9rem; }
+.preview-ui .reward-actions .reward-more { gap: 2px; color: #536678; font-size: .9rem; padding: 0 7px; }
 .preview-ui .reward-more:is(:hover, [aria-expanded="true"]) { color: var(--theme-ink, #087557); background: var(--theme-wash, #f1faf6); }
 .preview-ui .preview-dropdown.reward-menu { width: min(166px, calc(100vw - 24px)); }
 .preview-ui .notice-stack .reward-undo {

@@ -293,9 +293,22 @@ def compatibility(p, timing, role, harmony):
             }""")
             overflow, top, bar, gap, inset = dims
             if overflow > 1 or (width <= 680 and (abs(bar-56)>1 or gap < -1 or top < 0)) or (
-                    harmony and (abs(top-44)>1 or inset<23)):
+                    width <= 680 and abs(inset - (24 if harmony else 12)) > 1) or (
+                    harmony and abs(top - 44) > 1):
                 raise AssertionError((role, key, width, dims))
-    print(role, "9 sizes + fast navigation + history OK")
+    # The browser toolbar and full-screen mode can change both viewport height and bottom inset.
+    for height, safe in [(740, 24), (812, 0), (844, 34), (740, 24)]:
+        p.set_viewport_size({"width": 390, "height": height})
+        offset = p.evaluate("""async safe => {
+            document.documentElement.style.setProperty("--preview-safe-bottom", safe + "px");
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return innerHeight - document.querySelector(".preview-bottom").getBoundingClientRect().bottom;
+        }""", safe)
+        expected = max(8, safe) if harmony else 12
+        assert abs(offset - expected) < 1, (role, harmony, height, safe, offset)
+    if not harmony:
+        p.evaluate('document.documentElement.style.removeProperty("--preview-safe-bottom")')
+    print(role, "9 sizes + toolbar and safe insets + fast navigation + history OK")
     p.set_viewport_size({"width": 390, "height": 844})
     for key in (["family", "pending", "data", "settings"] if role == "parent" else ["wallet", "pet"]):
         choose(p, key)
