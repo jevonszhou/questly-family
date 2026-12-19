@@ -2,7 +2,10 @@
 import csv
 import io
 import json
+import re
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 from bson import ObjectId
@@ -101,7 +104,9 @@ class FamilyApiAcceptance(unittest.TestCase):
 
     def login(self, client, *, kid=False):
         bootstrap = self.call(client, "/session/bootstrap").json
-        self.call(client, "/session/login", bootstrap, {"identity": "api-parent", "password": legacy.PASSWORD})
+        destination = self.call(client, "/session/login", bootstrap, {"identity": "api-parent", "password": legacy.PASSWORD}).json
+        self.assertEqual(destination["next_action"], "select_member")
+        self.assertIn("next", destination)
         locked = self.call(client, "/session").json
         self.assertIsNone(locked["member"])
         self.assertEqual(locked["children"], [])
@@ -145,6 +150,8 @@ class FamilyApiAcceptance(unittest.TestCase):
         reward = rewards["玩具"]
         self.assertEqual((reward["cost"], reward["left"], reward["sold_out"]), (5, 1, False))
         task = summary["tasks"][0]
+        self.assertEqual(self.call(kid, "/me/quests").json["items"], summary["tasks"])
+        self.assertEqual(self.call(kid, "/me/rewards").json["items"], summary["rewards"])
         path = f"/me/quests/{task['id']}"
         self.call(kid, path + "/steps/" + task["steps"][0]["id"], k,
                   {"completed": True, "progress_version": task["progress_version"]}, method="PUT")
@@ -152,6 +159,9 @@ class FamilyApiAcceptance(unittest.TestCase):
                             key="test-api-claim-0001", status=201).json["claim"]
         pending = self.call(parent, f"/parent/pending?kid_id={kid_id}").json["items"]
         self.assertEqual(pending[0]["id"], claimed["id"])
+        # Compare the three persisted snapshots. MongoDB timestamps have millisecond precision.
+        self.assertEqual(self.call(parent, f"/parent/claims/{claimed['id']}").json["claim"], pending[0])
+        self.assertEqual(self.call(kid, "/me/claims?status=pending").json["items"], pending)
         self.call(parent, f"/parent/claims/{claimed['id']}/decision", p, {"decision": "approve"})
         adjustment = f"/parent/kids/{kid_id}/adjustments"
         body = {"delta": 2, "reason": "奖励"}
@@ -167,6 +177,8 @@ class FamilyApiAcceptance(unittest.TestCase):
                              if row["id"] == reward["id"])["sold_out"])
         pending = self.call(parent, "/parent/pending?category=redemptions").json["items"][0]
         self.assertEqual(pending["id"], order["id"])
+        self.assertEqual(self.call(parent, f"/parent/redemptions/{order['id']}").json["redemption"], pending)
+        self.assertEqual(self.call(kid, "/me/redemptions?status=pending").json["items"], [pending])
         self.call(parent, f"/parent/redemptions/{order['id']}/decision", p,
                   {"decision": "reject", "quoted_refund": pending["charged_points"]})
         self.assertEqual(self.call(kid, "/ledger").json["items"][0]["balance_after"], 52)
@@ -182,13 +194,199 @@ class FamilyApiAcceptance(unittest.TestCase):
         self.assertEqual(self.db.audit_logs.count_documents({"action": "family_data.exported", "status": "completed",
                                                            "source": "api", "row_count": 5}), 1)
         self.assertFalse(any(check_family(self.db).values()))
+        inbox = self.call(kid, "/notifications").json
+        self.assertGreater(inbox["unread"], 0)
+        self.call(kid, "/notifications/"+inbox["items"][0]["id"]+"/read", k, {})
+        self.call(kid, "/me/records/claim/"+claimed["id"])
+        self.assertTrue(self.call(kid, "/operations/claim", key="test-api-claim-0001").json["recorded"])
+        self.assertEqual(self.call(kid, "/wallet").json["net"], 52)
+        reason = {"reason": "家庭规则调整"}
+        for path in ("/parent/family", "/parent/points-rules"):
+            data = self.call(parent, path).json
+            self.call(parent, path, p, dict(data, **reason), method="PUT")
+        self.call(parent, "/parent/members")
+        member = self.call(parent, "/parent/members", p, dict(reason, name="小晴", pin="0123")).json
+        self.call(parent, "/parent/members/"+member["id"], p,
+                  dict(reason, version=member["version"], name="小雨"), method="PUT")
+        for table, config in (("quests", dict(points=3, repeat="daily", times_per_period=2, assigned_to=[])),
+                              ("rewards", dict(cost=4, stock_mode="fixed", stock=5))):
+            path = "/parent/catalog/"+table
+            data = dict(config, title="测试", **reason)
+            item = self.call(parent, path, p, data).json
+            self.call(parent, path)
+            self.call(parent, path+"/"+item["id"], p, dict(data, version=item["version"]), method="PUT")
+        pet = self.call(kid, "/pet").json
+        self.call(parent, "/parent/kids/"+kid_id+"/pet", p, dict(reason, version=pet["version"],
+                  action="adjust", delta=-2), method="PUT")
         self.call(kid, "/session/lock", k, {}, status=204)
         self.call(kid, "/dashboard", status=403)
         self.call(kid, "/session/logout", k, {}, status=204)
         self.call(kid, "/session", status=401)
         routes = {rule.endpoint for rule in self.app.url_map.iter_rules() if rule.endpoint.startswith("api_v1.")}
-        self.assertEqual(len(routes), 19)
+        self.assertEqual(len(routes), 42)
         self.assertEqual(seen, routes)
+
+    def test_web_and_api_share_only_the_current_session_and_navigation_is_opt_in(self):
+        self.login(self.web)
+        self.app.config.update(MODERN_UI_FAMILIES=None, PARTIAL_NAVIGATION="all",
+                               NATIVE_NAV_FAMILIES={str(self.fid)})
+        app_ua = "QuestlyHarmony/1.0.28 QuestlyBuild/1000028 QuestlyHuaweiEmbed"
+
+        def home(marker):
+            return self.web.get("/parent/", base_url=legacy.HOST, headers={"User-Agent": app_ua + marker})
+
+        for marker in ("", " QuestlyNav/2", " QuestlyNav/10"):
+            self.assertNotIn(b"native-navigation.js", home(marker).data)
+        pilot = home(" QuestlyNav/1")
+        self.assertIn(b"native-navigation.js", pilot.data)
+        self.assertIn(b"preview-bottom", pilot.data)
+        self.app.config["NATIVE_NAV_FAMILIES"] = set()
+        self.assertNotIn(b"native-navigation.js", home(" QuestlyNav/1").data)
+        other = self.app.test_client()
+        self.call(other, "/dashboard", status=401)
+        ctx = self.call(self.web, "/session").json
+        self.call(self.web, "/session/lock", ctx, {}, status=204)
+        self.assertNotEqual(home(" QuestlyNav/1").status_code, 200)
+        self.call(self.web, "/dashboard", status=403)
+        self.call(self.web, "/session/logout", ctx, {}, status=204)
+        self.call(self.web, "/session", status=401)
+
+    def test_overview_is_bound_to_one_active_parent_session_and_pilot(self):
+        ctx = self.login(self.web)
+        app_ua = "QuestlyHarmony/1.0.28 QuestlyBuild/1000028 QuestlyNav/1 QuestlyHuaweiEmbed"
+        self.app.config.update(MODERN_UI_FAMILIES=None, PARTIAL_NAVIGATION="all",
+                               NATIVE_NAV_FAMILIES={str(self.fid)}, NATIVE_HOME_FAMILIES=set())
+
+        def home(marker=" QuestlyHome/1"):
+            return self.web.get("/parent/", base_url=legacy.HOST, headers={"User-Agent": app_ua + marker}).data
+
+        def tag(path, client=None, lang="zh_CN"):
+            client = client or self.web
+            client.set_cookie("questly_locale", lang, domain="questly.test")
+            return client.get(API + path, base_url=legacy.HOST,
+                              headers={"X-Questly-Home": "1"}).headers.get("X-Questly-Home-Binding")
+
+        self.assertNotIn(b"data-home-binding", home())
+        self.assertIsNone(tag("/session"))
+        self.app.config["NATIVE_HOME_FAMILIES"] = {str(self.fid)}
+        for marker in ("", " QuestlyHome/10"):
+            self.assertNotIn(b"data-home-binding", home(marker))
+        page = home().decode()
+        binding = re.search(r'data-home-binding="([a-f0-9]{64})"', page)[1]
+        self.assertIn(f'data-home-child="{self.child}"', page)
+        self.assertIn('data-home-days="7"', page)
+        for path in ("/session", "/dashboard", "/parent/pending?category=redemptions"):
+            self.assertEqual(tag(path), binding)
+        self.assertNotIn("X-Questly-Home-Binding", self.call(self.web, "/session").headers)
+        self.db.quests.insert_one({"title": "每周阅读", "active": True, "points": 5,
+                                   "repeat": "weekly", "subtasks": []})
+        self.assertNotIn("repeat", self.call(self.web, "/dashboard").json["tasks"][0])
+        summary = self.web.get(API + "/dashboard", base_url=legacy.HOST, headers={"X-Questly-Home": "1"})
+        self.assertEqual(summary.json["tasks"][0]["repeat"], "weekly")
+        self.assertTrue(summary.cache_control.no_store)
+        self.app.config["NATIVE_NAV_FAMILIES"] = set()
+        self.assertIsNone(tag("/dashboard"))
+        self.assertNotIn(b"data-home-binding", home())
+        self.app.config["NATIVE_NAV_FAMILIES"] = {str(self.fid)}
+        self.assertNotEqual(tag("/session", lang="en"), binding)
+        other = self.app.test_client()
+        self.login(other)
+        self.assertNotEqual(tag("/session", other), binding)
+        child = self.app.test_client()
+        self.login(child, kid=True)
+        self.assertIsNone(tag("/session", child))
+        self.call(self.web, "/session/lock", ctx, {}, status=204)
+        self.assertIsNone(tag("/session"))
+        self.assertIsNone(tag("/dashboard"))
+
+    def test_concurrent_reviews_have_one_receipt_and_one_pet_change(self):
+        self.db.pets.update_one({"kid_id": self.child, "is_active": True}, {"$set": {"hp": 70}})
+        task = self.db.quests.insert_one({"title": "阅读", "active": True, "points": 10,
+                                          "repeat": "daily", "subtasks": []}).inserted_id
+        kid = self.app.test_client()
+        ctx = self.login(kid, kid=True)
+        claim = self.call(kid, f"/me/quests/{task}/claims", ctx, {},
+                          key="test-concurrent-review-1", status=201).json["claim"]
+        clients = [self.app.test_client(), self.app.test_client()]
+        parents = [(client, self.login(client)) for client in clients]
+        gate = Barrier(2, timeout=10)
+        path = f"/parent/claims/{claim['id']}"
+
+        def approve(pair):
+            client, session = pair
+            gate.wait()
+            result = self.call(client, path + "/decision", session, {"decision": "approve"})
+            return result.json["claim"]["transaction_id"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            receipts = list(pool.map(approve, parents))
+        self.assertTrue(receipts[0])
+        self.assertEqual(receipts[0], receipts[1])
+        self.assertEqual(self.call(clients[0], path).json["claim"]["status"], "approved")
+        self.assertEqual(self.call(kid, "/me/claims").json["items"][0]["transaction_id"], receipts[0])
+        for client in (kid, clients[1]):
+            overview = self.call(client, f"/dashboard?kid_id={self.child}&days=7").json
+            self.assertEqual((overview["child"]["points"], overview["pet"]["hp"]), (50, 80))
+        events = self.call(kid, "/pet-events").json["items"]
+        self.assertEqual(sum(row["transaction_id"] == receipts[0] for row in events), 1)
+        ledger = self.call(kid, "/ledger").json["items"]
+        self.assertEqual([row["delta"] for row in ledger if row["id"] == receipts[0]], [10])
+
+    def test_catalog_version_and_visibility(self):
+        c = self.web
+        ctx = self.login(c, kid=True)
+        self.assertIn("my_claims", ctx["capabilities"])
+        self.assertNotIn("claim_detail", ctx["capabilities"])
+        version = self.call(c, "/dashboard").json["content_version"]
+        self.assertEqual(version, self.call(c, "/dashboard?days=7").json["content_version"])
+        self.assertNotEqual(version, self.call(c, "/dashboard?days=30").json["content_version"])
+        for i in range(4):
+            self.db.quests.insert_one(dict(title=f"task{i}", active=i!=3, repeat="daily", points=1,
+                                           assigned_to=[self.parent] if i==2 else []))
+            self.db.rewards.insert_one(dict(title=f"gift{i}", active=i!=3, cost=1, stock_mode="fixed", stock=i))
+        self.assertNotEqual(version, self.call(c,"/dashboard").json["content_version"])
+        for name, query in [("quests","state=open&q=TASK"),("rewards","availability=available")]:
+            url = f"/me/{name}?limit=1&{query}"
+            first = self.call(c, url).json
+            self.assertEqual(len(first["items"]),1)
+            second = self.call(c, url+"&before="+first["next_cursor"]).json
+            self.assertEqual(len(second["items"]),1)
+            self.assertIsNone(second["next_cursor"])
+            self.assertNotEqual(first["items"][0]["id"],second["items"][0]["id"])
+            self.call(c, url+"&before="+str(self.parent), status=404)
+        self.assertEqual(self.call(c, "/me/rewards?availability=sold_out").json["items"][0]["title"], "gift0")
+        for path in ("quests", "rewards", "claims", "redemptions"):
+            for query in ("limit=0","limit=1&limit=2","before=no","kid_id="+str(self.child)):
+                self.call(c, "/me/"+path+"?"+query, status=422)
+        self.call(c,"/me/quests?state=unknown",status=422)
+        self.call(c,"/me/rewards?availability=unknown",status=422)
+        self.call(c,"/me/claims?status=unknown",status=422)
+        self.call(c,"/me/redemptions?status=unknown",status=422)
+
+    def test_self_history_and_parent_access(self):
+        kid = self.app.test_client()
+        self.login(kid, kid=True)
+        self.login(self.web)
+        from app.models import now
+        for name, table in [("claims", self.db.quest_claims), ("redemptions", self.db.redemptions)]:
+            stamp = now()
+            first, second, foreign = table.insert_many([
+                dict(kid_id=child, created_at=stamp, status="pending", cost=1, points=1, seq=seq)
+                for seq, child in enumerate((self.child, self.child, self.parent))]).inserted_ids
+            url = "/me/"+name
+            page = self.call(kid, url+"?limit=1").json
+            self.assertEqual(page["next_cursor"],str(second))
+            self.assertEqual(self.call(kid,url+"?before="+str(second)).json["items"][0]["id"],str(first))
+            self.assertEqual(self.call(kid,url+"?status=approved").json["items"],[])
+            self.call(kid,url+"?before="+str(foreign),status=404)
+            self.call(self.web,url,status=403)
+            detail="/parent/"+name+"/"
+            self.call(kid,detail+str(first),status=403)
+            self.call(self.web,detail+str(self.child),status=404)
+            self.call(self.web,detail+str(first)+"?kid_id=not-a-user",status=422)
+            self.assertEqual(self.call(self.web,detail+str(first)).json[name[:-1]]["id"],str(first))
+        self.call(self.web, "/me/quests", status=403)
+        self.call(self.web, "/me/rewards", status=403)
 
     def test_periodic_rewards_respect_selected_child_and_shared_stock(self):
         with self.app.app_context():
@@ -319,7 +517,7 @@ class FamilyApiAcceptance(unittest.TestCase):
         command = ["family-api-status", "--expect"]
         result = runner.invoke(args=command + ["pilot"])
         self.assertEqual(result.exit_code, 0, result.output)
-        self.assertEqual(json.loads(result.output), {"mode": "pilot", "configured": 1, "eligible": 1, "routes": 19})
+        self.assertEqual(json.loads(result.output), {"mode": "pilot", "configured": 1, "eligible": 1, "routes": 42})
         self.assertNotEqual(runner.invoke(args=command + ["off"]).exit_code, 0)
         self.root.families.update_one({"_id": self.fid}, {"$set": {"status": "archived"}})
         result = runner.invoke(args=command + ["pilot"])

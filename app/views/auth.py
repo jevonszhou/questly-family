@@ -38,12 +38,18 @@ def _rate_limited(db, role, identity, limit=8, *, global_scope=False):
     return row.get("attempts", 0) > limit
 
 
-def account_destination(account):
+def account_next_action(account):
     if needs_account_setup(account):
-        return url_for("auth.account_setup")
+        return "setup_account"
     if account.get("onboarding_required") and not profile_ready(account):
-        return url_for("parent.account")
-    return url_for("public.who")
+        return "complete_profile"
+    return "select_member"
+
+
+def account_destination(account):
+    endpoint = {"setup_account": "auth.account_setup", "complete_profile": "parent.account",
+                "select_member": "public.who"}[account_next_action(account)]
+    return url_for(endpoint)
 
 
 def normalize_phone(value):

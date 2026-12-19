@@ -9,6 +9,7 @@
       <td>
         {% call editor('account-' ~ user._id, user.username or '管理账号') %}
         {% if role == 'admin' %}
+        <p class="rel-caption">本站账号编号 <code>{{ user._id }}</code></p>
         <form method="post" action="{{ url_for('ops.account_update', account_id=user._id) }}" class="ops-form">
           <label>用户名<input name="username" value="{{ user.username or '' }}" required minlength="3" maxlength="40"></label>
           <label>手机号（留空保留原号码）<input name="phone" type="tel" maxlength="40"></label>

@@ -3,6 +3,19 @@
 {% from 'preview/components.html' import approval_row, task_row, reward_tiles, points_dialog, empty, card_link with context %}
 {% block title %}{{ _(preview_heading) }} · {{ family_name }}{% endblock %}
 {% block content %}
+{% if home_id %}
+  <span hidden data-home-binding="{{ home_id }}" data-home-child="{{ preview_child._id if preview_child else '' }}"
+        data-home-days="{{ preview_chart.period if preview_child else 7 }}">
+    {% if preview_child %}
+      <a data-home-route="pending" data-partial-link="parent.approvals" href="{{ url_for('parent.approvals', show='all') }}"></a>
+      <a data-home-route="review" data-partial-link="parent.approvals" href="{{ url_for('parent.approvals', kid=preview_child._id, show='child') }}"></a>
+      <a data-home-route="gift" data-partial-link="parent.rewards" href="{{ url_for('parent.rewards', kid=preview_child._id, show='child') }}"></a>
+      <a data-home-route="tasks" data-partial-link="parent.quests" href="{{ url_for('parent.quests', kid=preview_child._id, show='child') }}"></a>
+    {% else %}
+      <a data-home-route="family" data-partial-link="parent.family" href="{{ url_for('parent.family') }}"></a>
+    {% endif %}
+  </span>
+{% endif %}
 {% if preview_child %}
   {% set child = preview_child %}
   {% include 'preview/hero.html' %}

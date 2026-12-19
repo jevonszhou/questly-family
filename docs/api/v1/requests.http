@@ -1,0 +1,235 @@
+# 本机模拟服务。仅用合成示例，禁止把模板中的校验值用于线上。
+@base = http://127.0.0.1:48601
+
+### 获取首次校验值
+GET {{base}}/api/v1/session/bootstrap
+
+### 密码登录，保留原 next
+POST {{base}}/api/v1/session/login
+X-CSRF-Token: mock-only
+Content-Type: application/json
+
+{"identity": "demo", "password": "mock-only"}
+
+### 读取会话与可用能力
+GET {{base}}/api/v1/session
+
+### 解锁家庭成员
+POST {{base}}/api/v1/session/unlock
+X-CSRF-Token: mock-only
+Content-Type: application/json
+
+{"member_id": "000000000000000000000002", "pin": "0000"}
+
+### 锁定成员并保留账号
+POST {{base}}/api/v1/session/lock
+X-CSRF-Token: mock-only
+
+### 重新验证并轮换会话
+POST {{base}}/api/v1/session/renew
+X-CSRF-Token: mock-only
+Content-Type: application/json
+
+{"password": "mock-only"}
+
+### 退出当前设备
+POST {{base}}/api/v1/session/logout
+X-CSRF-Token: mock-only
+
+### 按孩子读取总览，家长默认选择首个在用孩子
+GET {{base}}/api/v1/dashboard?kid_id=000000000000000000000002&days=7
+
+### 更新步骤，携带当前进度版本
+PUT {{base}}/api/v1/me/quests/000000000000000000000003/steps/page
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"completed": true, "progress_version": "2026-12-01:0:-"}
+
+### 提交任务申请
+POST {{base}}/api/v1/me/quests/000000000000000000000003/claims
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Idempotency-Key: mock-example-key-0001
+Content-Type: application/json
+
+{"submit_note": ""}
+
+### 按当前报价兑换奖励
+POST {{base}}/api/v1/me/rewards/000000000000000000000004/redemptions
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Idempotency-Key: mock-example-key-0001
+Content-Type: application/json
+
+{"quoted_cost": 3}
+
+### 待审核列表，从最早提交开始
+GET {{base}}/api/v1/parent/pending
+
+### 处理任务申请
+POST {{base}}/api/v1/parent/claims/000000000000000000000005/decision
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"decision": "approve"}
+
+### 确认交付或拒绝，拒绝时建议回传实扣积分
+POST {{base}}/api/v1/parent/redemptions/000000000000000000000006/decision
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"decision": "approve"}
+
+### 家长加扣积分，遵守家庭上下限
+POST {{base}}/api/v1/parent/kids/000000000000000000000002/adjustments
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Idempotency-Key: mock-example-key-0001
+Content-Type: application/json
+
+{"delta": 2, "reason": "朗读"}
+
+### 积分流水，家长须指定 kid_id
+GET {{base}}/api/v1/ledger?kid_id=000000000000000000000002
+
+### 宠物事件，家长须指定 kid_id
+GET {{base}}/api/v1/pet-events?kid_id=000000000000000000000002
+
+### 最近 30 个自然日的分析
+GET {{base}}/api/v1/parent/analysis
+
+### 下载家庭 JSON 或指定表格的 CSV，列从 0 开始，JSON 禁止查询参数
+POST {{base}}/api/v1/parent/exports
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"format": "json"}
+
+### 下载家庭 JSON 或指定表格的 CSV，列从 0 开始，JSON 禁止查询参数 (CSV)
+POST {{base}}/api/v1/parent/exports?column=0&column=4
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"format": "csv", "table": "ledger"}
+
+### 正式可见的版本说明，与家庭 API 开关独立
+GET {{base}}/api/public/v1/releases
+
+### 兼容策略与可用更新，未确认时返回 unknown
+GET {{base}}/api/public/v1/client/config?platform=harmony&app_id=com.questly.family&build=1000029
+
+### 我的任务
+GET {{base}}/api/v1/me/quests?limit=30&state=open
+
+### 我的奖励
+GET {{base}}/api/v1/me/rewards?limit=30&availability=available
+
+### 我的申请
+GET {{base}}/api/v1/me/claims?limit=30&status=pending
+
+### 本家庭申请详情
+GET {{base}}/api/v1/parent/claims/000000000000000000000005
+
+### 我的订单
+GET {{base}}/api/v1/me/redemptions?limit=30&status=pending
+
+### 本家庭订单详情
+GET {{base}}/api/v1/parent/redemptions/000000000000000000000006
+
+### 查看个人通知，读取不改已读状态
+GET {{base}}/api/v1/notifications
+
+### 将一条本人通知设为已读
+POST {{base}}/api/v1/notifications/000000000000000000000001/read
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{}
+
+### 查看孩子本人的申请、订单或流水详情
+GET {{base}}/api/v1/me/records/claim/000000000000000000000001
+
+### 按原请求编号查询写入结果，加扣分必须带 kid_id
+GET {{base}}/api/v1/operations/claim
+Idempotency-Key: example-request-00001
+
+### 查询余额、累计、净变动及有权限查看的趋势
+GET {{base}}/api/v1/wallet
+
+### 读取家庭资料
+GET {{base}}/api/v1/parent/family
+
+### 更新家庭资料
+PUT {{base}}/api/v1/parent/family
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"family_name": "向日葵", "timezone": "Asia/Shanghai", "default_locale": "zh_CN", "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reason": "调整家庭日程"}
+
+### 读取积分与宠物规则
+GET {{base}}/api/v1/parent/points-rules
+
+### 更新积分与宠物规则
+PUT {{base}}/api/v1/parent/points-rules
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"max_manual_delta": 1000, "min_balance": 0, "enabled": true, "max_hp": 100, "ratio_numerator": 1, "ratio_denominator": 1, "apply_kinds": ["quest", "redeem"], "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reason": "调整家庭日程"}
+
+### 查看家庭成员
+GET {{base}}/api/v1/parent/members
+
+### 添加孩子
+POST {{base}}/api/v1/parent/members
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"name": "小林", "avatar": "🐶", "color": "#004cb0", "reason": "调整家庭日程", "pin": "1234", "points": 0}
+
+### 编辑、停用或恢复孩子
+PUT {{base}}/api/v1/parent/members/000000000000000000000001
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"name": "小林", "avatar": "🐶", "color": "#004cb0", "reason": "调整家庭日程", "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "status": "active", "pin": "1234"}
+
+### 读取任务或奖励配置
+GET {{base}}/api/v1/parent/catalog/quests
+
+### 创建任务或奖励
+POST {{base}}/api/v1/parent/catalog/quests
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"title": "阅读", "active": true, "emoji": "📚", "description": "阅读绘本", "points": 3, "repeat": "daily", "times_per_period": 1, "assigned_to": ["000000000000000000000001"], "subtasks": ["选书"], "reason": "调整家庭日程"}
+
+### 修改或停用任务或奖励
+PUT {{base}}/api/v1/parent/catalog/quests/000000000000000000000001
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"title": "阅读", "active": true, "emoji": "📚", "description": "阅读绘本", "points": 3, "repeat": "daily", "times_per_period": 1, "assigned_to": ["000000000000000000000001"], "subtasks": ["选书"], "reason": "调整家庭日程", "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+
+### 查看宠物详情
+GET {{base}}/api/v1/pet
+
+### 调整生命值、更换或装扮宠物
+PUT {{base}}/api/v1/parent/kids/000000000000000000000001/pet
+X-CSRF-Token: mock-only
+X-Questly-Scope: mock-only
+Content-Type: application/json
+
+{"reason": "调整家庭日程", "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "action": "adjust", "delta": 3}

@@ -8,7 +8,15 @@
 .venv
 README.md
 __pycache__
-docs
+docs/*
+!docs/archive/
+docs/archive/*
+!docs/archive/web-release-notes-before-beta.md
+!docs/release-center-acceptance.zh-CN.md
+!docs/api/v1/README.md
+!docs/api/v1/openapi.json
+!docs/api/v1/requests.http
+!docs/api/v1/errors.zh-CN.md
 venv
 # Keep local database files and backup archives out of Docker build context.
 /mongo-data/

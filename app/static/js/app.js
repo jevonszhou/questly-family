@@ -373,6 +373,7 @@
     const value = document.getElementById("pin-value");
     const dots = Array.from(document.querySelectorAll("#pin-dots span"));
     const go = document.getElementById("pin-go");
+    const editKeys = Array.from(pinForm.querySelectorAll('[data-key="clear"], [data-key="backspace"]'));
     const automatic = pinForm.hasAttribute("data-auto-pin");
     go.hidden = automatic;
     let entered = "";
@@ -391,6 +392,7 @@
 
     function render() {
       if (value.value !== entered) value.value = entered;
+      editKeys.forEach(key => { key.disabled = !entered.length; });
       dots.forEach(function (dot, i) {
         dot.classList.toggle("is-on", i < entered.length);
       });
@@ -420,6 +422,7 @@
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target !== document.body && e.target !== document.documentElement && !pinForm.contains(e.target)) return;
       if (e.target.closest("[data-bio-unlock]")) return;
+      if (e.key === "Enter" && editKeys.includes(e.target)) return;
       if (e.key === "Enter" && (value.value.length >= value.minLength || e.target === value || e.target === go)) {
         // Suppress the focused keypad button's native click, including on NumPad Enter.
         e.preventDefault();

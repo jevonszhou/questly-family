@@ -163,7 +163,7 @@ def create_parent(db, name, email, password, username=""):
     return db.users.insert_one(doc).inserted_id
 
 
-def create_kid(db, name, avatar, color, pin=None, points=0, actor=None):
+def create_kid(db, name, avatar, color, pin=None, points=0, actor=None, *, session=None):
     doc = {
         "role": "kid",
         "name": name.strip(),
@@ -196,6 +196,8 @@ def create_kid(db, name, avatar, color, pin=None, points=0, actor=None):
                 raise RuntimeError("无法写入期初积分。")
         return kid_id
 
+    if session is not None:
+        return create(session)
     with db.client.start_session() as session:
         return session.with_transaction(create)
 

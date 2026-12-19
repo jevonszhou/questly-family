@@ -5,6 +5,15 @@ from flask import g
 LANGUAGES = {"zh_CN": "简体中文", "en": "English"}
 
 ENGLISH = {
+    "在“系统设置”的“关于”中，可分别查看 Web 服务和鸿蒙应用的更新日志，确认当前运行的版本。": "In Settings, open About to see separate release notes for the Web service and HarmonyOS app and check which versions you are using.",
+    "验证身份时，若本机没有可用的生物识别方式，数字键盘左下角会显示“清空”。可用左上角的返回键重新选择身份。": "When biometric unlock is unavailable, tap Clear at the bottom left of the PIN keypad to start over. Use the back arrow to choose another profile.",
+    "试点家庭可通过新版家庭 API 查看总览、提交任务、处理审核与通知、调整积分和兑换奖励。": "Pilot families can use the new family API to view the overview, submit tasks, handle reviews and notifications, adjust points and redeem rewards.",
+    "网络中断后，可按原请求编号核对操作结果，减少重复加扣分或重复兑换。家庭、成员、任务、奖励和宠物规则的管理操作会留下审计记录。": "After a connection loss, the original request ID lets you check the outcome and avoid duplicate point changes or redemptions. Changes to families, members, tasks, rewards and pet rules are logged for review.",
+    "管理员可预览中英文更新说明、在两站间核对版本清单。邀请测试资格由各站单独管理。": "Administrators can preview release notes in both languages and compare release lists across sites. Each site manages test invitations separately.",
+    "从屏幕左边或右边向内滑动可以返回上一页。打开弹窗时，优先关闭当前弹窗。": "Swipe inward from either edge of the screen to go back. If a dialog is open, the gesture closes it first.",
+    "“关于”分别显示本机应用和 Web 服务的版本，可检查适用于当前账号的应用更新。": "About shows the installed app version and Web service version separately. You can check for app updates available to your account.",
+    "试点家庭可使用原生底部导航和原生首页，查看任务、积分、奖励和宠物状态。": "Pilot families can use native bottom navigation and a native home screen to view tasks, points, rewards and pet status.",
+    "试点家庭可在应用内完成任务提交、审核与通知处理、积分调整和奖励兑换。结果不明时先核对，确认后才可手动重试。": "Pilot families can submit tasks, review requests, manage notifications, adjust points and redeem rewards in native screens. If the outcome is unclear, check it before retrying manually.",
     "Web 端": "Web",
     "鸿蒙端": "HarmonyOS",
     "“我的账号”按账号安全和第三方账号分组，邮箱默认部分隐藏。可在“生物识别与设备”中查看和移除已绑定设备。": "My account groups security settings and connected accounts separately and masks part of your email address. View or remove linked devices under Biometrics and devices.",
@@ -455,7 +464,7 @@ ENGLISH = {
     "在此设备上保持登录": "Stay signed in on this device", "登录": "Log in",
     "管理家庭、任务、积分和奖励商城。": "Manage your family, quests, points and rewards.",
     "返回成员选择": "Back to who's here", "返回选择": "Back to selection",
-    "请输入你的 PIN": "Enter your PIN", "清除": "Clear", "进入": "Enter",
+    "请输入你的 PIN": "Enter your PIN", "清除": "Clear", "清空": "Clear", "进入": "Enter",
     "请让家长先为你设置 4 至 6 位 PIN。": "Ask a parent to set a 4 to 6 digit PIN first.",
     "完成任务、赚取积分，用积分兑换奖励。": "Complete quests, earn points and redeem rewards.",
     "请选择你的身份": "Who are you?", "还没有添加孩子，请家长登录后添加。": "No children yet. A parent can add them after signing in.",
@@ -608,6 +617,20 @@ ENGLISH = {
     "步骤 <em>（可选，每行一项，全部勾选后才能提交）</em>": "Steps <em>(optional, one per line &mdash; all must be ticked before it can be finished)</em>", "步骤 <em>（每行一项）</em>": "Steps <em>(one per line)</em>", "分配对象": "Who's it for?", 
     "分配对象 <em>（不勾选表示分配给所有孩子）</em>": "Who's it for? <em>(nobody ticked = everyone)</em>",
 }
+
+
+ENGLISH.update({
+    "当前 Web 服务": "Current Web service", "Web 服务": "Web service",
+    "鸿蒙应用": "HarmonyOS app", "本机鸿蒙应用": "Installed HarmonyOS app",
+    "已生效": "Active", "历史版本": "History", "已安装": "Installed",
+    "已发布": "Released", "构建号未知": "Unknown build", "构建号": "Build",
+    "无需安装应用": "No installation needed", "公测前更新日志": "Pre-beta release notes",
+    "检查应用更新": "Check for app updates", "暂时无法确认可用更新": "Unable to confirm availability",
+    "当前已是最新版本": "Your app is up to date", "检查失败，请重试": "Check failed. Please try again.",
+    "前往应用市场": "Open AppGallery", "正在检查…": "Checking…", "有新版本": "Update available",
+    "邀请测试": "Invite only", "本机已安装，生物识别需手动开启": "Installed. Enable biometrics manually.",
+    "暂无可见记录": "No releases to show", "版本筛选": "Filter releases", "全部": "All",
+})
 
 
 def translate(message):

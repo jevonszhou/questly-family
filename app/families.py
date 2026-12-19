@@ -484,7 +484,7 @@ def load_access():
     g.is_family_parent = False
     g.family_unavailable = False
     # Public assets never depend on an account, even when the browser includes a cookie.
-    if request.endpoint in {"static", "public.favicon", "public.service_worker"}:
+    if request.endpoint in {"static", "public.favicon", "public.service_worker", "releases.config", "releases.listing"}:
         return
     if setup_token := session.get("huawei_setup"):
         g.huawei_setup = registry().capabilities.find_one({

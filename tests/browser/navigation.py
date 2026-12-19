@@ -560,7 +560,7 @@ def static_cache(browser, origin):
     p.evaluate("navigator.serviceWorker.register('/service-worker.js')")
     p.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=5000)
-    asset = "/static/js/partial-navigation.js?v=15"
+    asset = "/static/js/partial-navigation.js?v=16"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
     banner = "/static/icons/preview/meadow.avif?v=1"

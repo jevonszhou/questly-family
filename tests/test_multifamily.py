@@ -722,7 +722,7 @@ class MultiFamilyTests(unittest.TestCase):
 
     def test_family_api_off_hides_all_routes_including_writes(self):
         routes = [r for r in self.app.url_map.iter_rules() if r.endpoint.startswith("api_v1.")]
-        self.assertEqual(len(routes), 19)
+        self.assertEqual(len(routes), 42)
         self.app.config["FAMILY_API_V1"] = False
         for rule in routes:
             path = re.sub(r"<[^>]+>", str(ObjectId()), rule.rule)
@@ -869,6 +869,9 @@ class MultiFamilyTests(unittest.TestCase):
                 self.assertIn("docker-compose.yml", archive.namelist())
                 self.assertIn(f"Questly Web {VERSION_LABEL}", archive.read("README.md").decode())
                 self.assertIn("app/views/api_v1/__init__.py", archive.namelist())
+                self.assertIn("docs/archive/web-release-notes-before-beta.md", archive.namelist())
+                self.assertIn("docs/api/v1/openapi.json", archive.namelist())
+                self.assertIn("scripts/mock_api_v1.py", archive.namelist())
                 self.assertIn(b"FAMILY_API_V1=off", archive.read(".env.example"))
                 self.assertNotIn(".env", archive.namelist())
                 self.assertFalse(any("backup" in name or "mongo-data" in name for name in archive.namelist()))
@@ -1126,7 +1129,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
             self.assertIn("family-layout.css?v=65", html)
-            self.assertIn("partial-navigation.js?v=15", html)
+            self.assertIn("partial-navigation.js?v=16", html)
             self.assertIn("family-preview.js?v=23", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
@@ -1307,12 +1310,13 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertGreaterEqual(page.count('class="locale-label"><svg'), 3)
             self.assertNotIn("㊥", page)
             self.assertNotIn("Ⓐ", page)
-        self.assertIn("Web 端", settings)
-        self.assertIn("鸿蒙端 1.0.28", settings)
+        self.assertIn("Web 服务", settings)
+        self.assertIn("鸿蒙应用 1.0.29", settings)
+        self.assertIn("鸿蒙应用 1.0.28", settings)
         for note in RELEASE_NOTES[0][2] + HARMONY_RELEASES[VERSION_LABEL][1]:
             self.assertIn(note, settings)
-        selected = re.findall(r'aria-pressed="true">\s*<span>v([^<]+)</span>', settings)
-        self.assertEqual(selected, [VERSION_LABEL])
+        self.assertIn('data-release-filter="web" aria-pressed="true"', settings)
+        self.assertIn('<strong>' + VERSION_LABEL + '</strong>', settings)
         about_title = f"<h3><span>Questly</span> <strong>{VERSION_LABEL}</strong></h3>"
         self.assertIn(about_title, settings)
         self.assertNotIn("系统版本", settings)
@@ -1321,26 +1325,37 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertNotIn("1.7.6", settings)
         self.web.set_cookie("questly_locale", "en", domain="questly.test")
         english = html("/parent/settings")
-        articles = re.findall(r'<article class="release-notes".*?</article>', english, re.S)
+        articles = re.findall(r'<details data-platform="web".*?</details>', english, re.S)
         self.assertEqual(len(articles), len(RELEASE_NOTES))
         for article, (version, _, notes) in zip(articles, RELEASE_NOTES):
             self.assertIn(version, article)
-            client = HARMONY_RELEASES.get(version)
-            self.assertEqual(article.count("<li>"), len(notes) + (len(client[1]) if client else 0))
-            self.assertEqual('<h4 class="release-platform">HarmonyOS ' in article, client is not None)
+            self.assertEqual(article.count("<li>"), len(notes))
+            self.assertNotRegex(article, r"HarmonyOS app \d+\.\d+\.\d+")
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
         self.assertNotIn("1.23.4", by_version)
         self.assertNotIn("1.7.6", by_version)
-        self.assertEqual(__version__, "1.0.5-beta")
-        self.assertEqual(VERSION_LABEL, "1.0.5 Beta")
+        self.assertEqual(__version__, "1.0.6-beta")
+        self.assertEqual(VERSION_LABEL, "1.0.6 Beta")
         self.assertEqual(RELEASE_NOTES[0][1].isoformat(), "2026-12-19")
         latest = by_version[VERSION_LABEL]
         self.assertIn('datetime="2026-12-19"', latest)
-        self.assertLess(latest.index(">Web<"), latest.index("HarmonyOS 1.0.28"))
-        for phrase in ("My account", "parent PIN", "selected child", "loading message", "external port",
-                       "fingerprint or face", "bottom left", "fingerprint takes priority"):
+        native_logs = re.findall(r'<details data-platform="harmony".*?</details>', english, re.S)
+        self.assertEqual(len(native_logs), len(HARMONY_RELEASES))
+        for article, (version, notes) in zip(native_logs, HARMONY_RELEASES.values()):
+            self.assertIn("HarmonyOS app " + version, article)
+            self.assertNotIn("<time", article)
+            self.assertEqual(article.count("<li>"), len(notes))
+            self.assertNotRegex(article, r"[\u4e00-\u9fff]")
+        for phrase in ("Swipe inward", "installed app version", "native bottom navigation", "retrying manually"):
+            self.assertIn(phrase, native_logs[0])
+        for phrase in ("release notes", "PIN keypad", "family API", "original request ID", "test invitations"):
             self.assertIn(phrase, latest)
+        native_log = native_logs[1]
+        for phrase in ("fingerprint or face", "bottom left", "fingerprint takes priority"):
+            self.assertIn(phrase, native_log)
+        for phrase in ("My account", "parent PIN", "selected child", "loading message", "external port"):
+            self.assertIn(phrase, by_version["1.0.5 Beta"])
         for phrase in ("load older notifications", "confirm delivery", "Manage tasks", "drafts",
                        "savings goal", "arrow keys", "child’s name", "English headings"):
             self.assertIn(phrase, by_version["1.0.4 Beta"])

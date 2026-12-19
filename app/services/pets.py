@@ -187,13 +187,13 @@ def ensure_pet(db, kid, *, name=None, species="cat", actor=None, session=None):
     return db.pets.find_one({"_id": pet_id}, session=session)
 
 
-def adopt_pet(db, kid, name, species, actor):
+def adopt_pet(db, kid, name, species, actor, *, session=None, reason="领养或更换宠物"):
     """Replace the active pet while preserving the former pet and its events."""
     if species not in {"cat", "dog", "rabbit", "dinosaur"}:
         return None, "请选择有效的宠物种类。"
     if not str(name or "").strip():
         return None, "请填写宠物名字。"
-    rules = pet_rules_for(db)
+    rules = pet_rules_for(db, session=session)
     maximum = max(1, int(rules.get("max_hp", 100)))
     stamp = _now()
     actor = actor or {}
@@ -221,11 +221,13 @@ def adopt_pet(db, kid, name, species, actor):
             "target_id": str(kid["_id"]),
             "before": {"active_pet_id": previous["_id"]} if previous else None,
             "after": {"active_pet_id": pet_id, "species": species},
-            "reason": "领养或更换宠物", "created_at": stamp,
+            "reason": reason, "created_at": stamp,
         }, session=session)
         pet["_id"] = pet_id
         return pet
 
+    if session is not None:
+        return commit(session), None
     with db.client.start_session() as session:
         return session.with_transaction(commit), None
 
@@ -243,13 +245,13 @@ def customize_pet(db, kid, name, species):
     return result.modified_count == 1
 
 
-def adjust_pet_hp(db, kid, delta, reason, actor):
+def adjust_pet_hp(db, kid, delta, reason, actor, *, session=None):
     """Manually adjust HP transactionally and leave an audit trail."""
     delta = int(delta)
     if not delta or not str(reason or "").strip():
         return None, "请输入非零生命值变化和原因。"
-    rules = pet_rules_for(db)
-    pet = active_pet(db, kid["_id"])
+    rules = pet_rules_for(db, session=session)
+    pet = active_pet(db, kid["_id"], session=session)
     if not pet:
         return None, "这个孩子还没有启用的宠物。"
     maximum = max(1, int(rules.get("max_hp", pet.get("max_hp", 100))))
@@ -267,7 +269,7 @@ def adjust_pet_hp(db, kid, delta, reason, actor):
 
     def commit(session):
         changed = db.pets.update_one(
-            {"_id": pet["_id"], "version": pet.get("version", 1)},
+            {"_id": pet["_id"], "version": pet.get("version")},
             {"$set": {"hp": after, "max_hp": maximum,
                       "status": status_for(after, rules), "updated_at": stamp},
              "$inc": {"version": 1}}, session=session)
@@ -282,11 +284,13 @@ def adjust_pet_hp(db, kid, delta, reason, actor):
         }, session=session)
         return event
 
+    if session is not None:
+        return commit(session), None
     with client.start_session() as session:
         return session.with_transaction(commit), None
 
 
-def update_pet_rules(db, actor, rules, reason):
+def update_pet_rules(db, actor, rules, reason, *, session=None):
     """Validate and audit an atomic family HP rule update."""
     if not str(reason or "").strip():
         return False, "请填写调整原因。"
@@ -306,7 +310,7 @@ def update_pet_rules(db, actor, rules, reason):
             return False, "健康阈值不能重叠或留空。"
         previous = high
     rules = dict(rules, kinds_version=DEFAULT_PET_RULES["kinds_version"])
-    before_settings = db.family_settings.find_one({"_id": "family"}) or {}
+    before_settings = db.family_settings.find_one({"_id": "family"}, session=session) or {}
     before = before_settings.get("pet_rules", DEFAULT_PET_RULES)
     stamp = _now()
     client = db.client
@@ -345,6 +349,8 @@ def update_pet_rules(db, actor, rules, reason):
                 }, session=session)
         return True
 
+    if session is not None:
+        return commit(session), None
     with client.start_session() as session:
         session.with_transaction(commit)
     return True, None

@@ -12,6 +12,9 @@
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='39') }}">
   {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='65') }}">{% endif %}
+  {% if ops_ui or request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/release-center.css', v='1') }}">
+  {% endif %}
   {% set bio_page = (request.endpoint == 'parent.account' and g.is_family_parent) or
                      ('QuestlyBiometric' in request.user_agent.string and request.endpoint in
                      ('auth.parent_login', 'public.who', 'auth.member_login')) %}
@@ -51,7 +54,7 @@
     {% if show_gate_tools %}
       {% block gate_tools %}<div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div>{% endblock %}
     {% endif %}
-    {% block content %}{% endblock %}
+    {% if flow %}<span hidden data-flow="{{ flow.page }}" data-binding="{{ flow.token }}" data-kid="{{ flow.kid }}"></span>{% endif %}{% block content %}{% endblock %}
     {% if config.WEBSITE_ICP_NUMBER and (auth_entry or request.endpoint in ('public.privacy', 'auth.email_activation')) %}
     <footer class="site-filing" style="text-align:center;font-size:.8125rem;color:var(--ink-3,#586779);overflow-wrap:anywhere">
       <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:inherit">{{ config.WEBSITE_ICP_NUMBER }}</a>
@@ -65,11 +68,12 @@
 
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="{{ url_for('static', filename='js/app.js', v='13') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='14') }}" defer></script>
   {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='23') }}" defer></script>{% endif %}
-  {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='15') }}" defer></script>{% endif %}
+  {% if native_nav %}<script src="{{ url_for('static', filename='js/native-navigation.js', v='4') }}" defer></script>{% endif %}
+  {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='16') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}
-  <script src="{{ url_for('static', filename='js/settings-about.js', v='3') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/settings-about.js', v='4') }}" defer></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>

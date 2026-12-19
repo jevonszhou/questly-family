@@ -1,5 +1,7 @@
 """Opt-in family API, using the existing server-side account and member session."""
 
+import hashlib
+import json
 from hmac import compare_digest
 from re import fullmatch
 
@@ -13,16 +15,17 @@ from ...models import (annotate_rewards, claim_quest, decide_quest_claim, decide
                        check_password, get_quest, get_reward, get_user, list_kids, list_rewards, oid, redeem, quests_for_kid,
                        update_quest_step)
 from ...services.family_data import TABLES
-from ...services.ledger import CursorNotFound, KINDS, PET_EVENTS, records_for, related_records_for
+from ...services.ledger import APPLICATION_STATES, CursorNotFound, KINDS, PET_EVENTS, records_for, related_records_for
 from ...services.pets import active_pet
 from ...services.points import PointsRequestConflict, PointsRuleError, adjust_manual_points
 from ...services.redemptions import RefundUnavailable, display_redemptions
 from ...services.quests import QuestNoteTooLong, normalize_quest_note
-from ..auth import HANDOFF_COOKIE, _rate_limited, account_destination, lock_member, password_sign_in, unlock_member
+from ..auth import (HANDOFF_COOKIE, _rate_limited, account_destination, account_next_action,
+                    lock_member, password_sign_in, unlock_member)
 from ..billing import analysis_data, export_family_data, export_table
 from ..helpers import check_goal_reached, local_now
 from ..kid import notify_claim_waiting, notify_redemption_waiting
-from ..partial import member_scope
+from ..partial import flow_binding, home_binding, member_scope
 from ..preview import _trend
 from . import representations as view
 
@@ -65,6 +68,11 @@ def authorize():
         return None
     if not g.account:
         return problem(401, "sign_in_required")
+    if "X-Questly-Flow" in request.headers:
+        binding = flow_binding(request.headers["X-Questly-Flow"])
+        if not binding or not compare_digest(binding.encode(), request.headers.get("X-Questly-Binding", "").encode()):
+            return problem(409, "member_scope_changed")
+        g.flow_token = binding
     if request.endpoint in {"api_v1.current_session", "api_v1.unlock", "api_v1.lock",
                             "api_v1.renew", "api_v1.sign_out"}:
         return None
@@ -75,6 +83,21 @@ def authorize():
         if not compare_digest(scope, member_scope().encode()):
             return problem(409, "member_scope_changed")
     return None
+
+
+@bp.after_request
+def tag_home_read(response):
+    if getattr(g, "flow_token", None):
+        response.headers["X-Questly-Flow-Binding"] = g.flow_token
+    # Preserve the JSON contract for existing clients. Each
+    # request must independently pass the original authorization checks.
+    if (request.method == "GET" and response.status_code == 200
+            and request.endpoint in {"api_v1.current_session", "api_v1.dashboard", "api_v1.pending"}
+            and request.headers.get("X-Questly-Home") == "1"):
+        binding = home_binding()
+        if binding:
+            response.headers["X-Questly-Home-Binding"] = binding
+    return response
 
 
 @bp.errorhandler(422)
@@ -177,7 +200,7 @@ def sign_in():
     account = password_sign_in(text(data, "identity", 320, required=True), password(data))
     if not account or not can_start_session(account) or not start_account(account, verified=True):
         return problem(401, "sign_in_failed")
-    return jsonify(next=account_destination(account))
+    return jsonify(next=account_destination(account), next_action=account_next_action(account))
 
 
 @bp.post("/session/unlock")
@@ -230,9 +253,17 @@ def sign_out():
 def current_session():
     capabilities = []
     if g.user:
-        capabilities = ["ledger", "pet_events"]
-        capabilities += (["adjust_points", "review"] if g.user["role"] == "parent"
-                         else ["submit_quest", "redeem_reward"])
+        capabilities = ["ledger", "pet_events", "dashboard", "dashboard_content_version",
+                        "notifications", "operation_status", "wallet", "pet_detail"]
+        if g.user["role"] == "parent":
+            capabilities += ["catalog_management", "points_rules"]
+            if g.is_family_parent:
+                capabilities.append("family_management")
+        capabilities += (["adjust_points", "review", "claim_detail", "redemption_detail"]
+                         if g.user["role"] == "parent" else
+                         ["submit_quest", "redeem_reward", "my_quests", "my_rewards", "my_claims", "my_redemptions"])
+        if current_analysis_allowed():
+            capabilities.append("points_trend")
         if family_data_allowed():
             capabilities += ["family_analysis", "family_export"]
     members = get_db().users.find(visible_members(), {"name": 1, "avatar": 1, "role": 1}) if g.family_id and not g.user else []
@@ -247,6 +278,12 @@ def current_session():
     )
 
 
+def dashboard_response(days, **data):
+    # This token identifies only the visible representation for this member and period.
+    material = json.dumps([member_scope(), days, data], sort_keys=True, separators=(",", ":"))
+    return jsonify(**data, content_version=hashlib.sha256(material.encode()).hexdigest())
+
+
 @bp.get("/dashboard")
 def dashboard():
     days = request.args.get("days", "7")
@@ -255,7 +292,7 @@ def dashboard():
     db = get_db()
     child = child_for(db, choose_default=True)
     if child is None:
-        return jsonify(child=None, pet=None, tasks=[], rewards=[], pending=None, trend=None)
+        return dashboard_response(days, child=None, pet=None, tasks=[], rewards=[], pending=None, trend=None)
     local = local_now()
     child_id = child["_id"]
     tasks = quests_for_kid(db, child, local)
@@ -265,18 +302,107 @@ def dashboard():
     trend = None
     if current_analysis_allowed():
         trend = [view.fields(day, "day", "credit", "debit") for day in _trend(db, child_id, local, int(days))["points"]]
-    return jsonify(
+    native = request.headers.get("X-Questly-Home") == "1" and home_binding()
+    return dashboard_response(days,
         child=view.member(child),
-        rewards=[{"id": str(row["_id"]), **view.fields(row, "title", "emoji", "cost", "left", "sold_out")}
-                 for row in rewards],
+        rewards=[view.reward(row) for row in rewards],
         pet={"id": str(pet["_id"]), **view.fields(pet, "name", "species", "hp", "max_hp")} if pet else None,
-        tasks=[{"id": str(task["_id"]), **view.fields(task, "title", "emoji", "points", "period", "state",
-                "limit", "pending_count", "done_count", "progress_version"),
-                "steps": [{**view.fields(step, "id", "text"), "completed": step["id"] in task["ticked"]}
-                          for step in task.get("subtasks") or []]} for task in tasks],
+        tasks=[dict(view.task(task), repeat=task.get("repeat", "daily")) if native else view.task(task)
+               for task in tasks],
         pending={"claims": db.quest_claims.count_documents(pending), "redemptions": db.redemptions.count_documents(pending)},
         trend=trend,
     )
+
+
+def list_filter(key_name, allowed):
+    require_role("kid")
+    if any(k not in (key_name, "q", "limit", "before") or len(values) != 1
+           for k, values in request.args.lists()):
+        abort(422)
+    value = request.args.get(key_name, "")
+    search = request.args.get("q", "")
+    if (value and value not in allowed) or len(search) > 120:
+        abort(422)
+    return value, search.strip()
+
+
+def catalog_page(rows, include, search, representation):
+    # Match the ordering and availability shown by the existing dashboard.
+    size, cursor = limit(), oid(before_id())
+    items = []
+    for row in rows:
+        if not include(row) or search.casefold() not in row["title"].casefold():
+            continue
+        if cursor:
+            if row["_id"] == cursor:
+                cursor = None
+            continue
+        items.append(row)
+        if len(items) > size:
+            break
+    if cursor:
+        abort(404)
+    return page_response({"rows": items[:size], "next_cursor": str(items[size-1]["_id"])
+                          if len(items) > size else None}, representation)
+
+
+@bp.get("/me/quests")
+def my_quests():
+    state, search = list_filter("state", ("open", "pending", "done"))
+    return catalog_page(quests_for_kid(get_db(), g.user, local_now()),
+                        lambda q: not state or q["state"] == state, search, view.task)
+
+
+@bp.get("/me/rewards")
+def my_rewards():
+    availability, search = list_filter("availability", ("available", "sold_out"))
+    db = get_db()
+    return catalog_page(annotate_rewards(db, list_rewards(db), g.user, local_now()),
+                        lambda r: not availability or r["sold_out"] == (availability == "sold_out"),
+                        search, view.reward)
+
+
+def my_history(category):
+    status, search = list_filter("status", APPLICATION_STATES)
+    db = get_db()
+    page = related_records_for(db, g.user["_id"], category, category=status, search=search,
+                               before=before_id(), limit=limit(), strict_cursor=True)
+    if category == "redemptions":
+        page["rows"] = display_redemptions(db, page["rows"])
+        return page_response(page, view.redemption)
+    return page_response(page, view.claim)
+
+
+@bp.get("/me/claims")
+def my_claims():
+    return my_history("claims")
+
+
+@bp.get("/me/redemptions")
+def my_redemptions():
+    return my_history("redemptions")
+
+
+def parent_record(collection, ident):
+    require_role("parent")
+    if request.args:
+        abort(422)
+    record = collection.find_one({"_id": oid(ident)})
+    if not record:
+        abort(404)
+    return record
+
+
+@bp.get("/parent/claims/<claim_id>")
+def claim_detail(claim_id):
+    return jsonify(claim=view.claim(parent_record(get_db().quest_claims, claim_id)))
+
+
+@bp.get("/parent/redemptions/<redemption_id>")
+def redemption_detail(redemption_id):
+    db = get_db()
+    row = parent_record(db.redemptions, redemption_id)
+    return jsonify(redemption=view.redemption(display_redemptions(db, [row])[0]))
 
 
 def accessible_quest(db, quest_id):
@@ -500,3 +626,6 @@ def exports():
     if any(column not in valid for column in request.args.getlist("column")):
         abort(422)
     return export_table(table)
+
+
+from . import actions, management  # noqa: E402,F401  Register after shared guards.

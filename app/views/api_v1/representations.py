@@ -23,6 +23,17 @@ def member(row):
     return {"id": str(row["_id"]), **fields(row, "name", "avatar", "role", "points", "lifetime_points")}
 
 
+def task(row):
+    return {"id": str(row["_id"]), **fields(row, "title", "emoji", "points", "period", "state",
+            "limit", "pending_count", "done_count", "progress_version"),
+            "steps": [{**fields(step, "id", "text"), "completed": step["id"] in row["ticked"]}
+                      for step in row.get("subtasks") or []]}
+
+
+def reward(row):
+    return {"id": str(row["_id"]), **fields(row, "title", "emoji", "cost", "left", "sold_out")}
+
+
 def claim(row):
     return {
         "id": str(row["_id"]), **fields(row, "kid_id", "quest_id", "quest_title", "points", "period",

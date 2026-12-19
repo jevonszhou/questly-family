@@ -35,6 +35,9 @@
   </ul>
 </section>
 
+{% if center %}
+{% include 'parent/_release_center.html' %}
+{% else %}
 <dialog class="about-sheet" id="release-sheet" aria-labelledby="release-sheet-title">
   <div class="about-sheet__frame">
     {{ sheet_header('release-sheet-title', '更新日志') }}
@@ -65,6 +68,7 @@
   </div>
 </dialog>
 
+{% endif %}
 <dialog class="about-sheet" id="about-sheet" aria-labelledby="about-sheet-title">
   <div class="about-sheet__frame">
     {{ sheet_header('about-sheet-title', '关于') }}
@@ -73,9 +77,19 @@
         <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="" width="88" height="88">
         <h3><span>{{ app_name }}</span> <strong>{{ app_version }}</strong></h3>
         {% if harmony_client %}
-        <p>{{ _('鸿蒙客户端版本') }} <strong>{{ harmony_version or _('未上报') }}</strong></p>
+        <p>{{ _('鸿蒙客户端版本') }} <strong>{{ harmony_version or _('未上报') }}</strong>
+          {% if center %} · {{ _('构建号') ~ ' ' ~ center.build if center.build else _('构建号未知') }}{% endif %}</p>
         {% endif %}
       </div>
+      {% if harmony_client and center %}
+      <div class="update-query" data-update-url="{{ url_for('releases.check_update') }}"
+           data-current="{{ _('当前已是最新版本') }}" data-unknown="{{ _('暂时无法确认可用更新') }}"
+           data-failed="{{ _('检查失败，请重试') }}" data-retry="{{ _('重试') }}"
+           data-update="{{ _('有新版本') }}" data-open="{{ _('前往应用市场') }}" data-busy="{{ _('正在检查…') }}">
+        <button type="button" class="update-button">{{ _('检查应用更新') }}</button>
+        <span role="status" aria-live="polite"></span>
+      </div>
+      {% endif %}
       <dl class="about-sheet__contacts">
         <div>
           <dt>{{ icon('group') }}{{ _('QQ群') }}</dt>

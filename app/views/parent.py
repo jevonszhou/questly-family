@@ -203,20 +203,7 @@ def pet_rules():
             denominator = int(request.form.get("ratio_denominator", "1"))
         except (TypeError, ValueError):
             maximum, numerator, denominator = 0, 0, 0
-        if maximum > 0:
-            import math
-            care = max(1, math.ceil(maximum * .2))
-            good = max(care, math.ceil(maximum * .5))
-            healthy = max(good, math.ceil(maximum * .8))
-            ranges = [(1, care - 1, "weak", "虚弱"),
-                      (care, good - 1, "care", "需要照顾"),
-                      (good, healthy - 1, "good", "良好"),
-                      (healthy, maximum, "healthy", "健康")]
-            thresholds = [{"min": 0, "max": 0, "status": "recover", "label_zh": "需要恢复"}]
-            thresholds.extend({"min": low, "max": high, "status": state, "label_zh": label}
-                              for low, high, state, label in ranges if low <= high)
-        else:
-            thresholds = []
+        thresholds = hp_thresholds(maximum)
         updated_rules = {
             "enabled": bool(request.form.get("enabled")),
             "max_hp": maximum, "ratio_numerator": numerator,
@@ -230,6 +217,24 @@ def pet_rules():
         return redirect(url_for("parent.pet_rules", kid=oid(request.args.get("kid"))))
     return render_template("parent/pet_rules.html", rules=rules, rules_child=selected_child(),
                            point_kinds=PET_POINT_KINDS)
+
+
+def hp_thresholds(maximum):
+    if maximum > 0:
+        import math
+        care = max(1, math.ceil(maximum * .2))
+        good = max(care, math.ceil(maximum * .5))
+        healthy = max(good, math.ceil(maximum * .8))
+        ranges = [(1, care - 1, "weak", "虚弱"),
+                  (care, good - 1, "care", "需要照顾"),
+                  (good, healthy - 1, "good", "良好"),
+                  (healthy, maximum, "healthy", "健康")]
+        thresholds = [{"min": 0, "max": 0, "status": "recover", "label_zh": "需要恢复"}]
+        thresholds.extend({"min": low, "max": high, "status": state, "label_zh": label}
+                          for low, high, state, label in ranges if low <= high)
+    else:
+        thresholds = []
+    return thresholds
 
 
 @lru_cache(maxsize=1)
@@ -281,8 +286,10 @@ def settings():
     doc.setdefault("family_name", "我们的家")
     doc.setdefault("default_locale", "zh_CN")
     doc.setdefault("timezone", "Asia/Shanghai")
+    from .releases import family_releases
     return render_navigation_page(
-        "parent/settings.html", settings=doc, timezones=_timezone_options(), app_version=VERSION_LABEL, releases=RELEASE_NOTES,
+        "parent/settings.html", settings=doc, timezones=_timezone_options(), app_version=VERSION_LABEL,
+        center=family_releases(), releases=RELEASE_NOTES,
         harmony_releases=HARMONY_RELEASES,
     )
 

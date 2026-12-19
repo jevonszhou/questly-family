@@ -4,7 +4,7 @@
 {% block form_heading %}{{ family_title }}{% endblock %}
 {% block styles %}
   {{ super() }}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/family-gate.css', v='3') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/family-gate.css', v='4') }}">
 {% endblock %}
 {% block auth_footer %}
   <a class="family-action family-back" href="{{ url_for('public.who') }}">{{ icon('next', 17) }}{{ _('返回选择') }}</a>

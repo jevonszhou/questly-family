@@ -44,6 +44,7 @@
   let submitting = false;
   let needsRefresh = false;
   let edited = false;
+  let editedDialog = null;
   let away = false;
   let walletRequest;
 
@@ -71,6 +72,54 @@
 
   history.replaceState({ ...history.state, questlyEntry: entry }, "");
   history.scrollRestoration = "manual";
+
+  // Keep view preferences in memory for this document and member only.
+  const visits = new Map();
+  const dock = window.initQuestlyDock?.(shell, chooseMenu);
+  let failedMenu = null;
+  function mayLeave() {
+    return !edited || window.confirm(document.documentElement.lang.startsWith("en")
+      ? "Discard your unsaved changes?" : "有尚未保存的修改，确定放弃吗？");
+  }
+  function rememberMenu() {
+    if (!dock?.active || dock.key === "menu") return;
+    const anchor = document.querySelector('.preview-bottom a.is-active');
+    if (!anchor || current.pathname !== anchor.pathname) return;
+    visits.set(dock.key, { anchor:anchor.href, url:current.href, x:window.scrollX, y:window.scrollY });
+  }
+  function chooseMenu(intent, button) {
+    if (submitting || needsRefresh || (pending && !pending.cancellable)) return dock.result(intent, "cancel");
+    if (intent.type === "refresh") {
+      if (pending || edited || walletRequest) return dock.result(intent, "cancel");
+      return navigate(current, null, { refresh:true, intent });
+    }
+    if (failedMenu) {
+      failedMenu = failedUrl = null;
+      setStatus("");
+    }
+    if (intent.key === "menu") {
+      cancelRead();
+      button.click();
+      return dock.result(intent, "cancel");
+    }
+    if (intent.key === dock.key) {
+      cancelRead();
+      return dock.result(intent, "cancel");
+    }
+    if (!intent.back && !mayLeave()) return dock.result(intent, "cancel");
+    const prior = visits.get(intent.key);
+    const restore = prior?.anchor === button.href ? prior : null;
+    const target = new URL(restore?.url || button.href);
+    if (target.origin !== location.origin || routeFor(target.pathname) !== button.dataset.partialLink)
+      return dock.result(intent, "cancel");
+    navigate(target, null, { intent, restore });
+  }
+  window.addEventListener("questly:before-back", event => {
+    if (submitting || needsRefresh || pending || !mayLeave()) {
+      event.preventDefault();
+      cancelRead();
+    }
+  });
 
   function rememberPosition() {
     positions.set(entry, { x: window.scrollX, y: window.scrollY, focus: document.activeElement?.id });
@@ -146,12 +195,20 @@
     for (const form of main.querySelectorAll("form[data-preview-get]")) form.reset();
   }
 
-  function commit(payload, url, restoredEntry, refresh, background, local) {
+  function commit(payload, url, restoredEntry, refresh, background, local, read) {
+    if (dock?.active && !payload.nativeNav) dock.reset();
+    if (!refresh) rememberMenu();
     if (restoredEntry) {
       entry = restoredEntry;
     } else if (!refresh) {
       entry = newEntry();
-      history.pushState({ questlyEntry: entry }, "", url);
+      // Filters belong to this tab. Web detail screens keep their own entry
+      // above the native stack, including pages opened via the More drawer.
+      if (dock?.active && (local || (read.intent && dock.key !== "menu" && !history.state?.questlyInner))) {
+        history.replaceState({ questlyEntry:entry, questlyInner:!!history.state?.questlyInner }, "", url);
+      } else {
+        history.pushState({ questlyEntry: entry, questlyInner: !!dock?.active }, "", url);
+      }
     }
     current = url;
     needsRefresh = false;
@@ -207,7 +264,7 @@
 
     // Don't move focus or jump back to an earlier scroll offset during an idle refresh.
     if (background || (local && !restoredEntry)) return;
-    const position = positions.get(entry);
+    const position = read.restore || positions.get(entry);
     const focus = (position?.focus && document.getElementById(position.focus))
       || main.querySelector(".section__head--page h2")
       || main.querySelector("h2") || main;
@@ -357,6 +414,7 @@
   }
 
   function abortRead(read) {
+    if (read.intent) dock?.result(read.intent, "cancel");
     // Keep the picker aligned with the rendered results, unless a newer selection is underway.
     if (read.filter && read.filter.value === read.filterValue) restorePicker(read.filter);
     read.controller.abort();
@@ -378,16 +436,25 @@
 
   function recordTiming(read, result) {
     const elapsed = Math.round(performance.now() - read.start);
+    if (read.intent || (result === "ok" && !read.background)) {
+      dock?.result(read.intent, result === "ok" ? "commit" : "fail", {
+        elapsed, headers:read.headers || 0, timeout:result === "timeout"
+      });
+    }
     if (elapsed < 800 && result === "ok") return;
     // No URLs, query strings, family identifiers, response bodies or form values.
     console.info("Questly navigation", { id: read.id, result, elapsed,
       headers: read.headers, body: read.body, server: read.server });
   }
 
-  async function navigate(url, restoredEntry, { refresh = false, background = false, filter = null } = {}) {
+  async function navigate(url, restoredEntry, { refresh = false, background = false, filter = null,
+                                               intent = null, restore = null } = {}) {
     cancelWalletRequest();
     // Multiple taps on one destination share its request. A different destination still wins.
-    if (pending && pending.href === url.href && pending.entry === restoredEntry) return;
+    if (pending && pending.href === url.href && pending.entry === restoredEntry) {
+      if (intent) pending.intent = intent;
+      return;
+    }
     const local = sameView(url);
     const cancellable = !restoredEntry && !submitting && !needsRefresh;
     const interactive = cancellable && !background && !refresh && !local;
@@ -395,15 +462,16 @@
     stopTransition();
     if (!restoredEntry || !pending) rememberPosition();
     const controller = new AbortController();
-    const budget = cancellable ? 6500 : 12000;
-    const read = { controller, href: url.href, entry: restoredEntry, background, cancellable,
+    const budget = cancellable || restoredEntry ? 6500 : 12000;
+    const read = { controller, href: url.href, entry: restoredEntry, background, cancellable, intent, restore,
       filter, filterValue: filter?.value,
       start: performance.now(), deadline: Date.now() + budget };
     pending = read;
+    failedMenu = null;
     read.timeout = setTimeout(() => controller.abort(), budget);
     failedUrl = null;
     setStatus(submitting ? status.dataset.loading : "");
-    if (interactive || restoredEntry) {
+    if ((interactive || restoredEntry) && !intent) {
       read.hint = setTimeout(() => {
         if (pending === read && !document.hidden) setStatus(status.dataset.loading, false, interactive);
       }, 250);
@@ -443,7 +511,7 @@
       read.body = Math.round(performance.now() - read.start);
       if (background && !canRefresh()) return;
       stage = "render";
-      commit(payload, url, restoredEntry, refresh, background, local);
+      commit(payload, url, restoredEntry, refresh, background, local, read);
       recordTiming(read, "ok");
       if (!local && !refresh && !reduceMotion.matches && !document.hidden && main.animate) {
         try {
@@ -468,6 +536,7 @@
           else field.value = field.defaultValue;
         }
       }
+      if (read.intent) failedMenu = { intent:read.intent, restore:read.restore };
       showFailure(url, refresh);
     } finally {
       clearTimeout(read.hint);
@@ -488,6 +557,7 @@
     if (url.origin !== location.origin || url.hash || !routeFor(url.pathname)) return;
     event.preventDefault();
     if (submitting) return;
+    if (dock?.active && edited && !mayLeave()) return;
     link.closest("dialog[open]")?.close();
     if (url.href === current.href && pending?.cancellable && !link.hasAttribute("data-partial-refresh")) {
       cancelRead();
@@ -498,13 +568,13 @@
   });
 
   retry.addEventListener("click", () => {
-    if (failedUrl && !submitting) navigate(failedUrl, null, { refresh: failedRefresh });
+    if (failedUrl && !submitting) navigate(failedUrl, null, { refresh: failedRefresh, ...failedMenu });
   });
 
   // Only read back the current state on reconnect. Never replay a write.
   window.addEventListener("online", () => {
     if (failedUrl && !pending && !submitting && (needsRefresh || !edited)) {
-      navigate(failedUrl, null, { refresh: failedRefresh });
+      navigate(failedUrl, null, { refresh: failedRefresh, ...failedMenu });
     }
   });
 
@@ -522,8 +592,17 @@
   }, true);
   main.addEventListener("input", event => {
     cancelRead();
-    if (!event.target.matches("[data-preview-submit]")) edited = true;
+    if (!event.target.matches("[data-preview-submit]")) {
+      edited = true;
+      editedDialog = event.target.closest("dialog");
+    }
   });
+  main.addEventListener("close", event => {
+    if (dock?.active && event.target === editedDialog) {
+      edited = false;
+      editedDialog = null;
+    }
+  }, true);
   function resume() {
     stopTransition();
     if (pending && Date.now() >= pending.deadline) pending.controller.abort();

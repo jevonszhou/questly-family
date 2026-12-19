@@ -1,7 +1,8 @@
-{% set main_html %}{% include 'partials/flashes.html' %}{% block content %}{% endblock %}{% endset %}
+{% set main_html %}{% include 'partials/flashes.html' %}{% if flow %}<span hidden data-flow="{{ flow.page }}" data-binding="{{ flow.token }}" data-kid="{{ flow.kid }}"></span>{% endif %}{% block content %}{% endblock %}{% endset %}
 {% set page_title %}{% block title %}{% endblock %}{% endset %}
 {{ {
   'schema': pilot_schema,
+  'nativeNav': native_nav|default(false),
   'shell': 'ops' if ops_ui else current_user.role,
   'scope': pilot_scope,
   'title': page_title|striptags,

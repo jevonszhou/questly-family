@@ -107,14 +107,19 @@ class BiometricTest(unittest.TestCase):
         path = "/hi/" + self.uid
         browser = self.client.get(path, base_url=HOST).get_data(as_text=True)
         self.assertNotIn("data-bio-unlock", browser)
-        self.assertIn('data-key="0"', browser)
         headers = {"User-Agent": "QuestlyHarmony/1.0.28 QuestlyBiometric"}
         mobile = self.client.get(path, base_url=HOST, headers=headers).get_data(as_text=True)
+        for html in (browser, mobile):
+            self.assertIn('href="/who" aria-label=', html)
+            self.assertNotIn("family-back", html)
+            self.assertIn('data-key="clear" disabled', html)
+            self.assertIn('data-key="backspace" disabled', html)
+            self.assertEqual(re.findall(r'data-key="([^"]+)"', html),
+                             [*'123456789', 'clear', '0', 'backspace'])
         keys = mobile.split('class="pinpad__keys"', 1)[1]
         self.assertIn(f'data-bio-unlock="{self.uid}" hidden', keys)
         self.assertLess(keys.index('data-key="9"'), keys.index("data-bio-unlock"))
-        self.assertLess(keys.index("data-bio-unlock"), keys.index('data-key="0"'))
-        self.assertLess(keys.index('data-key="0"'), keys.index('data-key="backspace"'))
+        self.assertLess(keys.index("data-bio-unlock"), keys.index('data-key="clear"'))
 
     def test_scope_and_switch(self):
         self.run_flow()

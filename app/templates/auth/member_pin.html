@@ -1,13 +1,18 @@
 {% extends 'auth/_family_layout.html' %}
 {% from 'auth/_fields.html' import password, pin with context %}
 {% from 'partials/preview_icons.html' import portrait, icon %}
-{% set verify_parent = member.pin_hash and not setup and member.role == 'parent' %}
+{% set verifying = member.pin_hash and not setup %}
+{% set verify_parent = verifying and member.role == 'parent' %}
 {% block body_class %}{{ super() }}{% if verify_parent %} verify-parent{% endif %}{% endblock %}
 {% block gate_tools %}
-  {% if verify_parent %}
+  {% if verifying %}
     <header class="auth-bar verify-bar">
       <a href="{{ url_for('public.who') }}" aria-label="{{ _('返回选择身份') }}">{{ icon('next', 22) }}</a>
-      <h1>{{ _('验证身份') }}</h1>
+      {% if verify_parent %}
+        <h1>{{ _('验证身份') }}</h1>
+      {% else %}
+        <div class="auth-language"><div class="language-picker--gate">{% include 'partials/language_picker.html' %}</div></div>
+      {% endif %}
     </header>
   {% else %}{{ super() }}{% endif %}
 {% endblock %}
@@ -24,14 +29,12 @@
   <div class="family-pin-header">
     <span class="family-face" aria-hidden="true">{{ portrait(member.avatar) }}</span>
     <h1>{{ _('你好，{0}！').format(member.name) }}</h1>
-    {% if not setup and member.pin_hash %}<p>{{ _('请输入你的 PIN') }}</p>{% endif %}
+    {% if verifying %}<p>{{ _('请输入你的 PIN') }}</p>{% endif %}
   </div>
   {% endif %}
 {% endblock %}
 {% block auth_footer %}
-  {% if verify_parent %}
-    <a class="family-action family-back" href="{{ url_for('public.who') }}">{{ _('返回选择身份') }}</a>
-  {% else %}{{ super() }}{% endif %}
+  {% if not verifying %}{{ super() }}{% endif %}
 {% endblock %}
 {% block auth_form %}
   {% if setup %}
@@ -55,16 +58,12 @@
         {% for n in '123456789' %}
           <button type="button" class="key" data-key="{{ n }}">{{ n }}</button>
         {% endfor %}
-        {% if verify_parent %}
-          {% if bio_page and member._id == g.membership.user_id %}
+        {% if verify_parent and bio_page and member._id == g.membership.user_id %}
           <div data-bio-unlock="{{ member._id }}" hidden></div>
-          {% endif %}
-        <button type="button" class="key key-zero" data-key="0">0</button>
-        <button type="button" class="key" data-key="backspace" aria-label="{{ _('退格') }}">{{ icon('backspace', 22) }}</button>
-        {% else %}
-        <button type="button" class="key key--soft" data-key="clear">{{ _('清除') }}</button>
-        <button type="button" class="key" data-key="0">0</button>
         {% endif %}
+        <button type="button" class="key key--clear" data-key="clear" disabled>{{ _('清空') }}</button>
+        <button type="button" class="key key-zero" data-key="0">0</button>
+        <button type="button" class="key" data-key="backspace" disabled aria-label="{{ _('退格') }}">{{ icon('backspace', 22) }}</button>
         <button type="submit" class="key key--go" id="pin-go">{{ _('进入') }}</button>
       </div>
     </form>

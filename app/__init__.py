@@ -87,6 +87,9 @@ def create_app(overrides=None):
         REQUIRE_VERIFIED_EMAIL=False,
         ACCOUNT_ONBOARDING_V2=os.environ.get("ACCOUNT_ONBOARDING_V2", "false").lower() == "true",
         MODERN_UI_FAMILIES=os.environ.get("MODERN_UI_FAMILIES", "all"),
+        NATIVE_NAV_FAMILIES=os.environ.get("NATIVE_NAV_FAMILIES", ""),
+        NATIVE_HOME_FAMILIES=os.environ.get("NATIVE_HOME_FAMILIES", ""),
+        RELEASE_CENTER=os.environ.get("RELEASE_CENTER", "on").strip().lower() == "on",
         FAMILY_API_V1=os.environ.get("FAMILY_API_V1", "off").strip().lower(),
         FAMILY_API_V1_FAMILIES=os.environ.get("FAMILY_API_V1_FAMILIES", ""),
         PARTIAL_NAVIGATION=os.environ.get("PARTIAL_NAVIGATION", "off").strip().lower(),
@@ -118,6 +121,16 @@ def create_app(overrides=None):
         app.config.update(overrides)
     if isinstance(app.config["MODERN_UI_FAMILIES"], str):
         app.config["MODERN_UI_FAMILIES"] = _modern_ui_families(app.config["MODERN_UI_FAMILIES"])
+    for module in ("TASKS", "REVIEWS", "POINTS", "REWARDS"):
+        name = f"NATIVE_{module}_FAMILIES"
+        app.config.setdefault(name, os.environ.get(name, ""))
+    for rollout in ("NATIVE_NAV_FAMILIES", "NATIVE_HOME_FAMILIES", "NATIVE_TASKS_FAMILIES",
+                    "NATIVE_REVIEWS_FAMILIES", "NATIVE_POINTS_FAMILIES", "NATIVE_REWARDS_FAMILIES"):
+        if not isinstance(app.config[rollout], str):
+            continue
+        from bson import ObjectId
+        pilots = [item.strip() for item in app.config[rollout].split(",")]
+        app.config[rollout] = frozenset(pilots) if all(ObjectId.is_valid(i) for i in pilots) else frozenset()
     _configure_family_api(app.config)
     if not app.config.get("SECRET_KEY"):
         raise RuntimeError("Set SECRET_KEY in the environment before starting Questly.")
@@ -164,6 +177,8 @@ def create_app(overrides=None):
     app.register_blueprint(kid.bp)
     app.register_blueprint(parent.bp)
     app.register_blueprint(api_v1.bp)
+    from .views import releases
+    app.register_blueprint(releases.bp)
 
     from . import cli
     cli.register(app)

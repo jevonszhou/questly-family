@@ -1,6 +1,39 @@
 # Questly 家庭 API v1
 
-接口前缀为 `/api/v1`，共 19 个接口。Web 1.18.0 默认关闭，网页和鸿蒙 WebView 继续使用现有导航入口。
+## 四期操作与管理接口
+
+四个模块独立配置，默认都用网页。先开启家庭 API、新版界面、对应角色的局部导航和 NATIVE_NAV_FAMILIES，再给以下开关填写本站家庭 ID，多个 ID 用逗号分隔。两站分别管理。应用须支持 QuestlyFlow/1。单个页面可点「网页版」退出，服务端可清空单项并重启，已入账的数据不变。
+
+| 配置项 | 覆盖范围 |
+| --- | --- |
+| NATIVE_TASKS_FAMILIES | 孩子查看任务、完成步骤、申请及查看记录 |
+| NATIVE_REVIEWS_FAMILIES | 家长审核、交付、退款和双方的通知详情 |
+| NATIVE_POINTS_FAMILIES | 积分账户、家长加扣分与已启用的原生首页加扣分入口 |
+| NATIVE_REWARDS_FAMILIES | 孩子浏览和兑换奖励、查看订单 |
+
+网页只传页面标识、选中孩子和不可用于登录的绑定值。原生请求带 X-Questly-Flow 和 X-Questly-Binding，先重读 session，再检查能力、语言、成员和响应头 X-Questly-Flow-Binding。写入仍须同站 Cookie、CSRF 和当前成员 scope。关闭试点或身份不一致时旧绑定失效，重新打开网页。既有客户端无需发送试点头。
+
+GET /notifications 只读当前成员的通知。POST /notifications/{notice_id}/read 提交空对象，只标该条已读。按 target_type 和 target_id 进入家长的申请或订单详情，孩子使用 GET /me/records/{kind}/{item_id}。目标不可访问时不展示快照，不使用通知中存储的网址。
+
+GET /operations/{kind} 使用原 Idempotency-Key 请求头。claim、redemption 只查询本人创建的记录。adjustment 要带 kid_id，只查询该家长对该孩子的手工调整。recorded 为 true 时回到最新数据，false 仅表示当前未查到，可能仍有在途事务。核对后手动重试必须复用原编号和原始内容。禁止自动重发。GET /wallet 按家庭时区提供 7 天或 30 天的净变动、余额和累计获得，按权限附趋势，家长另获单笔限额与余额下限。
+
+管理类继续用 Web 表单。移动客户端可按 OpenAPI 调用 parent/family、parent/members、parent/catalog/{table}、pet、parent/kids/{kid_id}/pet 和 parent/points-rules。成员新增与资料编辑面向孩子，停用保留历史。家长管理沿用家庭页权限。已绑定的家长可以停用其他非创建者家长，也可以重置受管理家长的 PIN，相关未使用邀请同时撤销。本人凭据仍在「我的账号」管理。家庭加入、账号凭据、设备和推送登记仍按计划另行评审。新增任务须明确选择 assigned_to，空数组才代表所有孩子。更新前先读当前 version，将原值及 reason 与修改一起提交。409 version_changed 要求重读并重新确认，不能覆盖。对象版本涵盖业务字段与变更序号，库存实际变化也会使旧配置失效。变更在同一事务写入家庭审计记录，PIN 不进入响应或审计。
+
+## 三期家庭总览试点
+
+仅在已启用新版布局、家庭 API 和鸿蒙局部导航的家庭中，将同一家庭 ID 加入
+`NATIVE_NAV_FAMILIES` 和 `NATIVE_HOME_FAMILIES`。两项都按逗号分隔的明确 ID 配置。
+后者默认留空。清空后重新加载服务即可单独退回 Web 首页，保留底部导航和其余 API。
+
+仅家长总览支持 `QuestlyHome/1`。原生网络层在同一 HTTPS 站点请求
+`GET /session`、`GET /dashboard?kid_id=…&days=7` 和分类型的 `GET /parent/pending`。
+请求附带 `X-Questly-Home: 1`，符合试点条件时响应头 `X-Questly-Home-Binding`
+必须与当前网页上的身份标识相同。该标识只用于比较，不能用于登录或授权。
+试点总览任务另含 `repeat`（重复规则），`period` 仍表示当前周期。
+撤销、锁定或身份不匹配时丢弃内存数据并重新核实网页身份。客户端禁用重定向和 HTTP 缓存。
+写操作仍经 Web 表单提交，客户端不重放。
+
+家庭接口前缀为 `/api/v1`，共 42 个操作，默认关闭。另有两个不依赖家庭开关的公开版本查询，使用 `/api/public/v1`。参阅 [OpenAPI 3.1.1 契约、请求集合与本机模拟服务](../docs/api/v1/README.md)。
 
 ## 开放范围
 
@@ -26,13 +59,17 @@
 | 方法和路径 | 参数与结果 |
 | --- | --- |
 | GET `/session/bootstrap` | 为当前设备取得登录所需的 CSRF 值。 |
-| POST `/session/login` | `identity`、`password`，设置该设备的 Cookie，并返回既有账号流程的下一页。 |
-| GET `/session` | 会话、成员、家庭和能力。 |
+| POST `/session/login` | `identity`、`password`。保留原有 `next`，增加 `next_action`。只有 `select_member` 继续选人，`complete_profile` 与 `setup_account` 转到受信站点现有流程，未知值停止并返回。 |
+| GET `/session` | 会话、可选成员、家庭和能力。解锁后按 `capabilities` 选择可用功能，不识别的能力忽略。切换账号、站点或家庭及锁定后清空旧成员缓存。 |
 | POST `/session/unlock` | `member_id`、`pin`。原账号未设置过家长 PIN 时沿用现有密码校验，可传 `password`。 |
 | POST `/session/lock` | 锁定成员身份，保留账号登录。 |
 | POST `/session/renew` | `password`。重新验证密码后轮换当前设备会话。用返回的新 `scope` 更新业务写入请求头。未解锁时该值为 `null`。 |
 | POST `/session/logout` | 撤销当前设备会话。 |
-| GET `/dashboard` | 可选 `kid_id`。家长默认选取首个在用孩子，孩子仅可查询本人。`days` 可选 7 或 30，默认 7。返回余额、宠物、本期任务、上架奖励、申请计数和获授权的趋势。 |
+| GET `/dashboard` | 可选 `kid_id`。家长默认选取首个在用孩子，孩子仅可查询本人。`days` 可选 7 或 30，默认 7。返回余额、宠物、本期任务、上架奖励、申请计数和获授权的趋势。`content_version` 仅用于同站点、同身份、同孩子、同天数下判断内容是否变化，不作为写入版本。 |
+| GET `/me/quests` | 当前孩子的可见任务，可选 `state=open,pending,done` 中的一种。 |
+| GET `/me/rewards` | 上架奖励，可选 `availability=available` 或 `sold_out`，沿用库存规则。 |
+| GET `/me/claims`、`/me/redemptions` | 当前孩子的申请或兑换，按 `status` 选择 pending、approved 或 rejected。写入结果不明时先核对记录。 |
+| GET `/parent/claims/{claim_id}`、`/parent/redemptions/{redemption_id}` | 仅本家庭家长，传入申请或订单 ID。未找到或其他家庭记录返回 404。 |
 | PUT `/me/quests/{id}/steps/{step_id}` | `completed` 是布尔值，`progress_version` 取自最近一次总览或步骤响应。跟随版本写入目标状态，冲突后刷新。 |
 | POST `/me/quests/{id}/claims` | 可选 `submit_note`。返回申请编号及当前状态。 |
 | GET `/parent/pending` | `category=claims` 或 `redemptions`，可选 `kid_id`。使用 `before` 传入上一页的 `next_cursor`。 |

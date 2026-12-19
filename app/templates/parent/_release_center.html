@@ -1,0 +1,57 @@
+{% set initial = 'all' if harmony_client else 'web' %}
+{% set labels = {'web':'Web 服务', 'harmony':'鸿蒙应用'} %}
+{% set states = {'active':'已生效', 'history':'历史版本', 'installed':'已安装', 'available':'已发布'} %}
+{% set first = namespace(seen=[]) %}
+<dialog id="release-sheet" class="about-sheet release-center" aria-labelledby="release-sheet-title">
+  <div class="about-sheet__frame">
+    <header class="about-sheet__head">
+      <img src="{{ url_for('static',filename='icons/icon.svg') }}" alt="" width="30" height="30">
+      <h2 id="release-sheet-title">{{ _('更新日志') }}</h2>
+      <button class="about-sheet__close" type="button" data-close-sheet aria-label="{{ _('关闭') }}" autofocus>&times;</button>
+    </header>
+    <div class="about-sheet__body">
+      <div class="release-summary">
+        <div>{{ _('当前 Web 服务') }}<strong>{{ center.web_version }}</strong></div>
+        {% if harmony_client %}
+        <div>{{ _('本机鸿蒙应用') }}<strong>{{ harmony_version or _('未上报') }}</strong>
+          <small>{{ _('构建号') ~ ' ' ~ center.build if center.build else _('构建号未知') }}</small>
+        </div>
+        {% endif %}
+      </div>
+      <div class="release-tabs" role="group" aria-label="{{ _('版本筛选') }}">
+        {% for value, label in [('all','全部'), ('web','Web 服务'), ('harmony','鸿蒙应用')] if harmony_client or value != 'all' %}
+        <button type="button" data-release-filter="{{ value }}" aria-pressed="{{ 'true' if value == initial else 'false' }}">{{ _(label) }}</button>
+        {% endfor %}
+      </div>
+      {% for item in center.releases %}
+      <details data-platform="{{ item.platform }}"{% if item.platform not in first.seen %} open{% set first.seen = first.seen + [item.platform] %}{% endif %}{% if initial != 'all' and item.platform != initial %} hidden{% endif %}>
+        <summary>
+          <span>{{ _(labels[item.platform]) }} {{ item.version }}
+            {% if item.build and center.releases|selectattr('version','equalto',item.version)|selectattr('platform','equalto',item.platform)|list|length > 1 %}
+            <small>({{ item.build }})</small>{% endif %}
+          </span>
+          <small class="release-state" data-state="{{ item.status }}">{{ _(states[item.status]) }}</small>
+        </summary>
+        <div class="release-meta">
+          {% if item.date %}
+            {% set parts = item.date.split('-')|map('int')|list %}
+            {% set local_day = _('{0}年{1}月{2}日').format(*parts) %}
+            <time datetime="{{ item.date }}" title="{{ local_day }}">{{ item.date if locale == 'en' else local_day }}</time>
+          {% endif %}
+          {% if item.platform == 'web' %} · {{ _('无需安装应用') }}
+          {% else %}
+            {% if item.date %} · {% endif %}{{ _('构建号') }} {{ item.build }}
+            {% if item.channel == 'invite' %} · {{ _('邀请测试') }}{% endif %}
+            {% if item.status == 'installed' and item.build == 1000028 %} · {{ _('本机已安装，生物识别需手动开启') }}{% endif %}
+          {% endif %}
+        </div>
+        <ul>{% for note in item.notes %}
+          <li>{% if note.scope != 'all' %}{{ _('家长模式') if note.scope == 'parent' else _('孩子模式') }} · {% endif %}{{ note.text }}{% if note.requires %} ({{ note.requires }}){% endif %}</li>
+        {% endfor %}</ul>
+      </details>
+      {% endfor %}
+      <p class="release-empty" hidden>{{ _('暂无可见记录') }}</p>
+      <a class="release-archive" href="{{ url_for('releases.archive') }}" download>{{ _('公测前更新日志') }}</a>
+    </div>
+  </div>
+</dialog>

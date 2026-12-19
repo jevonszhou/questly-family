@@ -61,7 +61,10 @@ def render_news(db, template, localize, **context):
     if preview_layout():
         _news_targets(db, displayed)
     purpose = request.headers.get("Sec-Purpose", request.headers.get("Purpose", ""))
-    if request.method == "GET" and "prefetch" not in purpose.lower():
+    from .partial import flow_marker, navigation_enabled
+    native = (preview_layout() and navigation_enabled() and "QuestlyNav/1" in request.user_agent.string.split()
+              and harmony_client() and flow_marker())
+    if request.method == "GET" and "prefetch" not in purpose.lower() and not native:
         mark_read(db, user_id, items)
     return render_navigation_page(
         template, items=displayed, news_page_args=page_args, news_scope=member_scope(), news_child=child,

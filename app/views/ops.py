@@ -162,6 +162,7 @@ SECTIONS = {
     "membership": ("会员管理", "wallet", ("admin", "billing")),
     "refunds": ("退款与对账", "tasks", ("admin", "billing")),
     "audit": ("近期操作", "history", ("admin",)),
+    "releases": ("版本与更新日志", "download", ("admin",)),
     "configuration": ("功能配置", "settings", ("admin",)),
     "development": ("开发与自托管", "download", ("admin",)),
 }
@@ -214,7 +215,7 @@ def _invitations(root):
     return rows
 
 
-@bp.get("")
+@bp.route("", methods=["GET", "POST"])
 @require_ops()
 def home():
     root = registry()
@@ -233,6 +234,11 @@ def home():
                 heading=SECTIONS[section][0], amount=billing.amount_text, mask=_mask,
                 day=day)
     ids = set()
+    if request.method == "POST" and section != "releases":
+        abort(405)
+    if section == "releases":
+        from .releases import workspace
+        data.update(workspace(root))
     if section in ("overview", "families"):
         limit = 5 if section == "overview" else 50
         match = {}
@@ -323,6 +329,9 @@ def self_hosted_release():
     runtime_files = (
         ".dockerignore", ".env.example", "Dockerfile", "docker-compose.yml", "requirements.txt",
         "wsgi.py", "LICENSE", "scripts/init-replica-set.js", "app/api-v1.zh-CN.md",
+        "docs/archive/web-release-notes-before-beta.md", "docs/release-center-acceptance.zh-CN.md",
+        "docs/api/v1/README.md", "docs/api/v1/openapi.json", "docs/api/v1/requests.http",
+        "docs/api/v1/errors.zh-CN.md", "scripts/mock_api_v1.py", "requirements-contract.txt",
         "app/templates/billing/self_hosting_readme.md",
     )
     with ZipFile(package, "w", ZIP_DEFLATED) as archive:

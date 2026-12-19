@@ -28,6 +28,7 @@
   </form>
 {% endmacro %}
 {% block content %}
+{% if section == 'releases' %}{% include 'ops/_releases.html' %}{% endif %}
 {% if section == 'overview' %}{% include 'ops/_overview.html' %}{% endif %}
 {% if section == 'accounts' %}{% include 'ops/_accounts.html' %}{% endif %}
 {% if section in ('families', 'overview') %}{% include 'ops/_families.html' %}{% endif %}

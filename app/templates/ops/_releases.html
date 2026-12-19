@@ -1,0 +1,142 @@
+{% set hub = url_for('ops.home', section='releases') %}
+{% set editor = release_edit %}
+{% set save = url_for('releases.apply') %}
+{% macro identity(name) %}
+  <input type="hidden" name="base" value="{{ signature }}">
+  <input type="hidden" name="ident" value="{{ name }}">
+{% endmacro %}
+{% macro changes(row) %}
+  <ol>{% for item in row.notes %}<li><b>{{ kinds[item.kind] }} · {{ {'all':'全部','parent':'家长','kid':'孩子'}[item.scope] }}{% if item.requires %} · {{ item.requires }}{% endif %}</b>
+    <p>{{ item.zh_CN or '缺少中文' }}</p><p lang="en">{{ item.en or 'Missing English' }}</p></li>{% endfor %}</ol>
+{% endmacro %}
+{% macro fields(item) %}
+  <fieldset class="rel-note">
+    <legend>变更条目</legend>
+    <div class="rel-fields">
+      <label>分类<select name="kind">{% for k,v in kinds.items() %}<option value="{{ k }}" {% if k == item.kind %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>适用范围<select name="scope">{% for k,v in [('all','全部'),('parent','家长'),('kid','孩子')] %}<option value="{{ k }}" {% if k == item.scope %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>前置条件（可选）<input name="requires" maxlength="100" value="{{ item.requires }}" placeholder="Web ≥ 1.0.5"></label>
+    </div>
+    <div class="rel-pair">
+      <label>简体中文<textarea name="zh_CN" maxlength="800" rows="3">{{ item.zh_CN }}</textarea></label>
+      <label>English<textarea name="en" lang="en" maxlength="800" rows="3">{{ item.en }}</textarea></label>
+    </div>
+    <button class="link" type="button" data-drop-note>删除条目</button>
+  </fieldset>
+{% endmacro %}
+<div class="rel-admin">
+{% if delta is defined %}
+<section class="card" id="inspect">
+  <div class="head"><h2>发布预览 · {{ delta|length }} 项差异</h2><a class="link" href="{{ hub }}">返回清单</a></div>
+  <p>合并后摘要 <code>{{ result_digest }}</code></p>
+  {% if not delta %}<p>当前内容一致。再次导入不会新建重复记录。</p>{% endif %}
+  {% for name,row in inspection %}
+  {% set matched = delta|selectattr('0','equalto',name)|first %}
+  <details {% if matched or loop.first %}open{% endif %}>
+    <summary>{{ name }} · {{ row.version }} · {{ '修订' if matched and matched[1] else '新增' if matched else '相同' }}</summary>
+    <div class="rel-pair">
+      {% for label,r in [('本站',matched[1] if matched else row),('拟导入',row)] %}
+      <div><h3>{{ label }}</h3>
+        {% if r %}
+        <p>{{ {'history':'历史说明','published':'已发布','withdrawn':'已撤回'}[r.stage] }} · {{ r.date or '未核实日期' }} · R{{ r.ancestors|length + 1 }}</p>
+        {% if r.starts %}<p>{{ r.starts }} — {{ r.ends or '长期' }}</p><p>{{ r.url }}</p>{% endif %}
+        {{ changes(r) }}
+        {% else %}本站尚无此记录{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endfor %}
+  <form method="post" action="{{ save }}" class="rel-actions">{{ reason('确认原因') }}
+    <input type="hidden" name="manifest" value="{{ raw }}"><input type="hidden" name="ticket" value="{{ ticket }}">
+    <input type="hidden" name="action" value="{{ action }}">
+    <button class="primary">确认{{ '撤回' if action == 'withdraw' else '保存' if action == 'save' else '导入' }}</button>
+  </form>
+</section>
+{% else %}
+<section class="card">
+  <div class="head"><h2>发布清单</h2>
+    <a class="link" href="{{ url_for('releases.export') }}" download>导出清单 {{ icon('download',17) }}</a>
+  </div>
+  <div class="rel-caption"><b>修订 {{ revision }}</b> · {{ '仓库基线，尚未导入' if initial else '已保存' }} · 摘要 <code>{{ signature }}</code></div>
+  <div class="rel-tools">
+    <form method="post" action="{{ hub }}">{{ csrf_field() }}<button class="outline" name="action" value="migrate">预览仓库日志</button></form>
+    <form method="post" action="{{ hub }}" enctype="multipart/form-data">{{ csrf_field() }}
+      <input type="file" name="manifest" accept=".json,application/json" required aria-label="选择清单">
+      <button class="outline" name="action" value="import">预览导入差异</button>
+    </form>
+  </div>
+  <p>仅同步发布元数据。Web 记录随本站代码生效。邀请资格仅保留在本站，渠道修订后需重新确认。</p>
+</section>
+<section class="card">
+  <div class="head"><h2>版本记录</h2><a class="link" href="{{ hub }}&amp;edit=new#editor">{{ icon('plus',16) }} 新增应用版本</a></div>
+  {% for r in rows %}
+  <details>
+    <summary><span>{{ platforms.get(r.platform,'Web 服务') }} {{ r.version }}</span>
+      <span>{{ '随服务部署' if r.platform == 'web' else '未核实渠道' if r.stage == 'history' else channels[r.channel] }}</span>
+      <span>{{ r.date if r.saved and r.date else '—' }}</span>
+      <span>{{ {'history':'历史说明','published':'已登记','withdrawn':'已撤回'}[r.stage] if r.saved else '' }}{{ ' · 草稿' if r.draft else '' }}</span>
+    </summary>
+    {% if r.build %}<p>{{ r.app_id }} · 构建号 {{ r.build }} · R{{ r.revision }}</p>{% endif %}
+    {% if r.starts %}<p>{{ r.starts }} — {{ r.ends or '长期' }} · {{ r.url }}</p>{% endif %}
+    {{ changes(r) }}
+    {% if r.platform != 'web' %}
+    <form method="post" action="{{ hub }}" class="rel-tools">{{ csrf_field() }}{{ identity(r.ident) }}
+      <a href="{{ url_for('ops.home',section='releases',edit=r.ident) }}#editor" class="link">编辑{{ '与受邀资格' if r.channel == 'invite' else '' }}</a>
+      {% if r.saved and r.stage != 'withdrawn' %}<button name="action" value="withdraw" class="outline small">预览撤回</button>{% endif %}
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
+</section>
+{% if editing and (not editor or editor.platform != 'web') %}
+<section class="card" id="editor">
+  <div class="head"><h2>{{ '修订应用说明' if editor else '新增应用版本' }}</h2><a class="link" href="{{ hub }}">关闭编辑</a></div>
+  <form method="post" action="{{ hub }}">
+    {{ csrf_field() }}{{ identity(editing if editor and editing != 'new' else '') }}
+    <input type="hidden" name="draft_base" value="{{ draft_base }}">
+    {% if editor and editor.stage == 'history' %}
+    <label>渠道核实状态<select name="stage"><option value="history">仅保留历史说明</option><option value="published">已核实正式渠道</option></select></label>
+    {% endif %}
+    <div class="rel-fields">
+      <label>平台<select name="platform">{% for k,v in platforms.items() %}<option value="{{ k }}" {% if editor and editor.platform == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>应用标识<input name="app_id" required value="{{ editor.app_id if editor else 'com.questly.family' }}"></label>
+      <label>渠道<select name="channel">{% for k,v in channels.items() %}<option value="{{ k }}" {% if editor and editor.channel == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>版本名<input required name="version" value="{{ editor.version if editor else '' }}"></label>
+      <label>构建号<input name="build" required type="number" min="1" max="2147483647" value="{{ editor.build if editor else '' }}"></label>
+      <label>实际发布日期<input type="date" name="date" value="{{ editor.date if editor else '' }}"></label>
+      <label>生效时间（北京时间）<input type="datetime-local" name="starts" value="{{ stamp_local(editor.starts) if editor else '' }}"></label>
+      <label>结束时间（可选）<input type="datetime-local" name="ends" value="{{ stamp_local(editor.ends) if editor else '' }}"></label>
+      <label>官方商店链接<input type="url" name="url" value="{{ editor.url if editor else '' }}" placeholder="https://appgallery.huawei.com/…"></label>
+    </div>
+    {% for item in editor.notes if editor %}{{ fields(item) }}{% else %}{{ fields({}) }}{% endfor %}
+    <template id="note-template">{{ fields({}) }}</template>
+    <button type="button" class="link" data-add-note>＋ 添加变更</button>
+    <p>一条变更需同时填写两种语言。确认渠道可用后再发布，未核实请保存草稿。</p>
+    <div class="rel-actions">
+      <label>保存草稿的原因<input name="reason" maxlength="200"></label>
+      <button class="outline" name="action" value="draft" formaction="{{ save }}">保存草稿</button>
+      <button class="primary" name="action" value="save">双语预览</button>
+    </div>
+  </form>
+</section>
+{% if grants is defined %}
+<section class="card"><h2>本站受邀资格</h2>
+  <form method="post" action="{{ save }}" class="rel-actions">
+    {{ identity(editing) }}{{ reason('核实依据') }}
+    <label>本站账号编号<input required name="account" pattern="[a-fA-F0-9]{24}"></label>
+    <label><input type="checkbox" name="verified" value="yes" required> 已核实邀请</label>
+    <button class="primary" name="action" value="grant">确认资格</button>
+  </form>
+  {% for grant in grants %}
+  <form method="post" action="{{ save }}" class="rel-actions">{{ identity(editing) }}{{ reason('撤销原因') }}
+    <input name="account" type="hidden" value="{{ grant.account }}"><span>{{ grant.account }}</span>
+    <button class="outline" name="action" value="revoke">撤销资格</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+<script src="{{ url_for('static',filename='js/release-editor.js',v='1') }}" defer></script>
+{% endif %}
+{% endif %}
+</div>

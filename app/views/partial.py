@@ -58,6 +58,56 @@ def member_scope():
     return digest(current_app.secret_key.encode(), identity.encode(), "sha256").hex()
 
 
+def home_binding():
+    """Compare a rendered Web identity with an independently authenticated read.
+
+    This value grants no access, is never accepted as a credential and is
+    deliberately unrelated to the scope used by forms and write APIs.
+    """
+    config = current_app.config
+    family = str(g.family_id)
+    allowed = config["FAMILY_API_V1_FAMILIES"]
+    modern = config["MODERN_UI_FAMILIES"]
+    if (not g.user or g.user.get("role") != "parent" or not config["FAMILY_API_V1"]
+            or family not in config["NATIVE_HOME_FAMILIES"] or family not in config["NATIVE_NAV_FAMILIES"]
+            or (allowed is not None and family not in allowed) or (modern is not None and family not in modern)
+            or config["PARTIAL_NAVIGATION"] not in ("all", "harmony")):
+        return ""
+    key = f'home-v1:{config["PUBLIC_ORIGIN"]}:{g.account_session["_id"]}:{g.account["_id"]}:{family}:{g.user["_id"]}:{g.locale}'
+    return digest(current_app.secret_key.encode(), key.encode(), "sha256").hex()
+
+
+def flow_binding(module):
+    config = current_app.config
+    family = str(g.family_id)
+    if module not in ("tasks", "reviews", "points", "rewards") or not g.user or not config["FAMILY_API_V1"]:
+        return ""
+    for name in ("NATIVE_NAV_FAMILIES", f"NATIVE_{module.upper()}_FAMILIES",
+                 "FAMILY_API_V1_FAMILIES", "MODERN_UI_FAMILIES"):
+        if config[name] is not None and family not in config[name]:
+            return ""
+    setting = "KID_PARTIAL_NAVIGATION" if g.user["role"] == "kid" else "PARTIAL_NAVIGATION"
+    if config[setting] not in ("all", "harmony"):
+        return ""
+    key = f'flow-v1:{module}:{config["PUBLIC_ORIGIN"]}:{g.account_session["_id"]}:{family}:{g.user["_id"]}:{g.locale}'
+    return digest(current_app.secret_key.encode(), key.encode(), "sha256").hex()
+
+
+def flow_marker():
+    from .preview import selected_child
+    page = {"kid.tasks": "tasks", "kid.shop": "rewards", "kid.stuff": "points",
+            "parent.kid_detail": "points", "parent.approvals": "reviews",
+            "parent.news": "news", "kid.news": "news", "parent.dashboard": "adjust"}.get(request.endpoint)
+    if (not page or "QuestlyFlow/1" not in request.user_agent.string.split()
+            or request.args.get("tab") == "history"
+            or any(k not in {"kid", "show", "days"} for k in request.args)):
+        return None
+    binding = flow_binding({"adjust": "points", "news": "reviews"}.get(page, page))
+    if binding:
+        child = None if page == "reviews" and request.args.get("show") != "child" else selected_child()
+        return dict(page=page, token=binding, kid=str(child["_id"]) if child else "")
+
+
 def access_redirect(location, status):
     if _form_requested():
         return jsonify(schema=FORM_SCHEMA, location=location), status
@@ -75,12 +125,18 @@ def vary_navigation(response):
 
 def render_navigation_page(template, **data):
     enabled = navigation_enabled()
+    markers = request.user_agent.string.split()
+    native_nav = (enabled and preview_layout() and str(g.family_id) in current_app.config["NATIVE_NAV_FAMILIES"]
+                  and "QuestlyNav/1" in markers and any(m.startswith("QuestlyHarmony/") for m in markers))
     partial = enabled and request.headers.get(PARTIAL_HEADER) == MAIN_SCHEMA
     # Chart requests do not opt a device into page navigation or form interception.
     period_only = (not enabled and request.endpoint in {"kid.home", "kid.stuff"}
                    and not (request.endpoint == "kid.stuff" and request.args.get("tab") == "history")
                    and preview_layout())
-    html = render_template(template, **data, partial=partial,
+    home_id = (home_binding() if native_nav and request.endpoint == "parent.dashboard"
+               and "QuestlyHome/1" in markers else "")
+    html = render_template(template, **data, partial=partial, native_nav=native_nav,
+                           flow=flow_marker() if native_nav else None, home_id=home_id,
                            period_scope=member_scope() if period_only else "",
                            pilot_scope=member_scope() if enabled else "",
                            pilot_schema=MAIN_SCHEMA,
