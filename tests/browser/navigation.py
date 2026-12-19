@@ -336,6 +336,11 @@ def compatibility(p, timing, role, harmony):
         with p.expect_request(lambda req: req.headers.get("x-questly-partial") == "main-v1"):
             p.evaluate("document.querySelector('nav [data-preview-key=tasks]').click()")
         p.wait_for_selector("[data-navigation-cancel]:visible")
+        assert p.locator(".partial-navigation-status.is-reading").evaluate("""panel => {
+            const rect = panel.getBoundingClientRect();
+            return Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 1
+                && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) < 1;
+        }"""), "Loading prompt must be centered in the viewport"
         assert p.evaluate("!document.querySelector('main').inert && getComputedStyle(document.querySelector('main')).opacity === '1'")
     finally:
         timing["delay"] = 0
