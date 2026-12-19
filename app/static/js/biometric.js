@@ -366,4 +366,3 @@
     if (event.persisted) location.reload();
   });
 })();
-

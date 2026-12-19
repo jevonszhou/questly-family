@@ -114,6 +114,24 @@ class BiometricTest(unittest.TestCase):
                                          "Origin": "https://other.test"})
         self.assertEqual(resp.status_code, 403)
 
+    def test_external_port_is_required_on_origin_but_proxy_can_strip_it_from_host(self):
+        external = HOST + ":8000"
+        self.app.config["PUBLIC_ORIGIN"] = external
+        token = self.csrf(self.client, "/parent/account")
+        for upstream, origin, expected in (
+            (HOST, external, 200),
+            (external, external, 200),
+            (HOST, HOST, 403),
+            (HOST, HOST + ":8001", 403),
+            (HOST + ":8001", external, 403),
+        ):
+            with self.subTest(upstream=upstream, origin=origin):
+                response = self.client.post(
+                    "/biometric/status", base_url=upstream, json={"device": self.device},
+                    headers={"X-CSRF-Token": token, "Origin": origin},
+                )
+                self.assertEqual(response.status_code, expected)
+
     def test_session_expiry_replay_and_bad_signature(self):
         self.run_flow()
         c = self.guest()
@@ -213,4 +231,3 @@ class BiometricTest(unittest.TestCase):
         self.run_flow()
         self.client.post("/logout", base_url=HOST, data={"_csrf": self.csrf(self.client, "/parent/account")})
         self.assertTrue(self.api("status", self.guest())["clear"])
-

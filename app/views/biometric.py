@@ -4,6 +4,7 @@ import base64
 import binascii
 import secrets
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from bson import ObjectId
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -24,7 +25,15 @@ METHODS = ("fingerprint", "face")
 @bp.before_request
 def protect():
     origin = current_app.config["PUBLIC_ORIGIN"]
-    if not origin or request.headers.get("Origin") != origin or request.host_url.rstrip("/") != origin:
+    if not origin or request.headers.get("Origin") != origin:
+        abort(403)
+    # Some TLS proxies forward only the hostname. The browser Origin above
+    # must still include the exact configured external port.
+    public = urlsplit(origin)
+    upstream = request.host_url.rstrip("/")
+    if upstream != origin and not (
+        public.scheme == "https" and public.port and upstream == f"https://{public.hostname}"
+    ):
         abort(403)
     if (request.content_length or 0) > 4096 or not request.is_json:
         abort(400)
@@ -358,4 +367,3 @@ def disable():
     if not result.matched_count:
         abort(409)
     return {"ok": True}
-
