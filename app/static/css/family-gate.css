@@ -150,3 +150,37 @@
   .family-gate .pinpad { gap: 16px; }
   .family-gate .pinpad__keys { gap: 8px; }
 }
+
+/* Keep the parent's PIN and the optional device action in the same verification view. */
+.verify-parent .verify-bar { justify-content:flex-start; margin-top:0; gap:4px; }
+.verify-bar a {
+  display:grid; place-items:center; width:44px; height:44px; flex:none;
+  color:var(--ink); margin-inline-start:-12px; transform:rotate(180deg);
+}
+.verify-bar h1 { font-size:1.35rem; line-height:1.35; }
+.verify-parent .card--form {
+  background:transparent; border:none; box-shadow:none; overflow:visible;
+}
+.verify-profile { text-align:center; overflow-wrap:anywhere; }
+.verify-profile .family-face {
+  width:60px; height:60px; color:#945117; background:#ffedbf; font-size:1.25rem;
+  margin:0 auto 8px; font-weight:700;
+}
+.verify-profile strong { display:block; font-size:1.4rem; }
+.verify-profile small { display:block; color:var(--ink-2); font-size:.94rem; margin-top:3px; }
+.verify-profile p { margin:16px 0 0; font-size:1.05rem; }
+.verify-parent .auth-fields { padding:14px 0 0; }
+.verify-parent .pinpad { gap:clamp(12px, 2.25svh, 20px); }
+.verify-parent .pinpad__dots span { background:transparent; border:1px solid #879caf; width:17px; height:17px; }
+.verify-parent .pinpad__dots span.is-on { background:var(--green); border-color:var(--green); }
+.verify-parent .key:not(.key--go) { background:white; border:1px solid var(--line); font-size:1.35rem; font-weight:500; }
+.verify-parent .key-zero { grid-column:2; }
+.verify-parent .key--go { grid-column:1/-1; }
+.verify-parent .key--go[hidden] { display:none; }
+.verify-parent .family-back { font-weight:650; color:var(--green); }
+@media (max-height:720px) {
+  .verify-parent .page { gap:10px; }
+  .verify-profile .family-face { width:46px; height:46px; margin-bottom:3px; }
+  .verify-profile p { margin-top:8px; }
+  .verify-parent .auth-fields { padding-top:6px; }
+}

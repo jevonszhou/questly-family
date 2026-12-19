@@ -1,16 +1,37 @@
-<details class="account-item bio" id="biometric"
-         data-family="{{ family_name }}" data-parent="{{ me.name }}"
-         data-password="{{ 'yes' if account.password_hash else 'no' }}">
-  <summary>{{ _('生物识别与设备') }}</summary>
-  <div class="bio-local" hidden>
-    <h3>{{ _('本机快捷登录') }}</h3>
-    <div data-bio-methods></div>
-    <h3>{{ _('家长身份解锁') }}</h3>
-    <div data-bio-parent></div>
-    <p class="bio-warning">{{ _('仅在本人专用手机上开启。其他已录入的指纹或人脸也可能通过认证。') }}</p>
+<div class="bio" id="biometric" data-view="{{ account_view }}"
+     data-family="{{ family_name }}" data-parent="{{ me.name }}" data-uid="{{ me._id }}"
+     data-password="{{ 'yes' if account.password_hash else 'no' }}" data-pin="{{ 'yes' if me.pin_hash else 'no' }}"
+     data-settings-url="{{ url_for('parent.account', view='biometric') }}">
+  {% if account_view == 'biometric' %}
+  <div class="account-layout bio-layout">
+    {% if 'QuestlyBiometric' in request.user_agent.string %}
+    <section class="account-card bio-local" hidden>
+      <h2>{{ _('本机快捷登录') }}</h2>
+      <div data-bio-methods></div>
+    </section>
+    <section class="account-card bio-local" hidden>
+      <h2>{{ _('家长身份') }}</h2>
+      <div data-bio-parent></div>
+      <p class="bio-info" data-bio-explainer></p>
+    </section>
+    {% endif %}
+    <section class="account-card bio-link">
+      {{ account_row('devices', 'phone', _('正在加载')) }}
+    </section>
   </div>
-  <h3>{{ _('已绑定设备') }}</h3>
-  <div data-bio-devices></div>
+  {% if 'QuestlyBiometric' in request.user_agent.string %}
+  <p class="account-note bio-personal-note" hidden>{{ _('仅在本人专用的手机上开启。') }}</p>
+  {% endif %}
+  {% elif account_view == 'devices' %}
+  <div data-bio-devices aria-live="polite"><p class="account-note">{{ _('正在加载') }}</p></div>
+  <p class="account-note">{{ _('找不到手机时，可从另一台设备登录「我的账号」移除绑定。') }}</p>
+  {% else %}
+  <section class="account-card bio-binding">
+    {{ profile_card(family_name ~ ' · ' ~ _('家长')) }}
+    <div data-bio-bind><p class="account-note">{{ _('正在加载') }}</p></div>
+  </section>
+  <p class="account-note" data-bio-privacy></p>
+  {% endif %}
   <p class="bio-message" role="status"></p>
   <button type="button" class="btn btn--ghost" data-bio-retry hidden>{{ _('重新加载') }}</button>
-</details>
+</div>

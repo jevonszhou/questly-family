@@ -372,13 +372,29 @@
   if (pinForm) {
     const value = document.getElementById("pin-value");
     const dots = Array.from(document.querySelectorAll("#pin-dots span"));
+    const go = document.getElementById("pin-go");
+    const automatic = pinForm.hasAttribute("data-auto-pin");
+    go.hidden = automatic;
     let entered = "";
+    let submitted = false;
+    pinForm.addEventListener("submit", event => {
+      if (submitted) event.preventDefault();
+      if (!event.defaultPrevented) submitted = true;
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        submitted = false;
+        entered = "";
+        render();
+      }
+    });
 
     function render() {
       if (value.value !== entered) value.value = entered;
       dots.forEach(function (dot, i) {
         dot.classList.toggle("is-on", i < entered.length);
       });
+      if (automatic && !submitted && entered.length === dots.length) pinForm.requestSubmit(go);
     }
 
     function push(digit) {
@@ -391,6 +407,7 @@
       key.addEventListener("click", function () {
         const k = key.getAttribute("data-key");
         if (k === "clear") { entered = ""; render(); }
+        else if (k === "backspace") { entered = entered.slice(0, -1); render(); }
         else push(k);
       });
     });
@@ -399,10 +416,10 @@
       entered = value.value.replace(/[^0-9]/g, "").slice(0, dots.length);
       render();
     });
-    const go = document.getElementById("pin-go");
     document.addEventListener("keydown", function (e) {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target !== document.body && e.target !== document.documentElement && !pinForm.contains(e.target)) return;
+      if (e.target.closest("[data-bio-unlock]")) return;
       if (e.key === "Enter" && (value.value.length >= value.minLength || e.target === value || e.target === go)) {
         // Suppress the focused keypad button's native click, including on NumPad Enter.
         e.preventDefault();

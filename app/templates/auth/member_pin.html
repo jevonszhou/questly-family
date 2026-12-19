@@ -1,13 +1,37 @@
 {% extends 'auth/_family_layout.html' %}
 {% from 'auth/_fields.html' import password, pin with context %}
-{% from 'partials/preview_icons.html' import portrait %}
+{% from 'partials/preview_icons.html' import portrait, icon %}
+{% set verify_parent = member.pin_hash and not setup and member.role == 'parent' %}
+{% block body_class %}{{ super() }}{% if verify_parent %} verify-parent{% endif %}{% endblock %}
+{% block gate_tools %}
+  {% if verify_parent %}
+    <header class="auth-bar verify-bar">
+      <a href="{{ url_for('public.who') }}" aria-label="{{ _('返回选择身份') }}">{{ icon('next', 22) }}</a>
+      <h1>{{ _('验证身份') }}</h1>
+    </header>
+  {% else %}{{ super() }}{% endif %}
+{% endblock %}
 {% block title %}{{ member.name }} · {{ family_name }}{% endblock %}
 {% block auth_banner %}
+  {% if verify_parent %}
+  <div class="verify-profile">
+    <span class="family-face" aria-hidden="true">{{ member.name[-1:] }}</span>
+    <strong>{{ member.name }}</strong>
+    <small>{{ family_name }} · {{ _('家长') }}</small>
+    <p>{{ _('请输入你的 PIN') }}</p>
+  </div>
+  {% else %}
   <div class="family-pin-header">
     <span class="family-face" aria-hidden="true">{{ portrait(member.avatar) }}</span>
     <h1>{{ _('你好，{0}！').format(member.name) }}</h1>
     {% if not setup and member.pin_hash %}<p>{{ _('请输入你的 PIN') }}</p>{% endif %}
   </div>
+  {% endif %}
+{% endblock %}
+{% block auth_footer %}
+  {% if verify_parent %}
+    <a class="family-action family-back" href="{{ url_for('public.who') }}">{{ _('返回选择身份') }}</a>
+  {% else %}{{ super() }}{% endif %}
 {% endblock %}
 {% block auth_form %}
   {% if setup %}
@@ -18,7 +42,7 @@
       <button type="submit" class="btn btn--primary">{{ _('保存并进入') }}</button>
     </form>
   {% elif member.pin_hash %}
-    <form class="pinpad" method="post" id="pinform" aria-label="{{ _('请输入你的 PIN') }}">
+    <form class="pinpad" method="post" id="pinform"{% if verify_parent and member.pin_length in (4, 5, 6) %} data-auto-pin{% endif %} aria-label="{{ _('请输入你的 PIN') }}">
       {{ csrf_field() }}
       <label class="pin-entry">
         <input type="password" inputmode="numeric" autocomplete="off" enterkeyhint="go" name="pin" id="pin-value"
@@ -27,15 +51,20 @@
           {% for digit in range(member.pin_length or 6) %}<span></span>{% endfor %}
         </span>
       </label>
-      {% if bio_page and member.role == 'parent' and member._id == g.membership.user_id %}
-        <div data-bio-unlock="{{ member._id }}" hidden></div>
-      {% endif %}
       <div class="pinpad__keys">
         {% for n in '123456789' %}
           <button type="button" class="key" data-key="{{ n }}">{{ n }}</button>
         {% endfor %}
+        {% if verify_parent %}
+          {% if bio_page and member._id == g.membership.user_id %}
+          <div data-bio-unlock="{{ member._id }}" hidden></div>
+          {% endif %}
+        <button type="button" class="key key-zero" data-key="0">0</button>
+        <button type="button" class="key" data-key="backspace" aria-label="{{ _('退格') }}">{{ icon('backspace', 22) }}</button>
+        {% else %}
         <button type="button" class="key key--soft" data-key="clear">{{ _('清除') }}</button>
         <button type="button" class="key" data-key="0">0</button>
+        {% endif %}
         <button type="submit" class="key key--go" id="pin-go">{{ _('进入') }}</button>
       </div>
     </form>

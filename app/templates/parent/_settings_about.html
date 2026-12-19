@@ -52,7 +52,13 @@
       <article class="release-notes" id="release-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
         <h3>{{ app_name }} {{ version }}</h3>
         <h4><time datetime="{{ released_on.isoformat() }}" title="{{ _('{0}年{1}月{2}日').format(released_on.year, released_on.month, released_on.day) }}">{{ released_on|datetime }}</time></h4>
+        {% set harmony = harmony_releases.get(version) %}
+        {% if harmony %}<h4 class="release-platform">{{ _('Web 端') }}</h4>{% endif %}
         <ul>{% for note in notes %}<li>{{ _(note) }}</li>{% endfor %}</ul>
+        {% if harmony %}
+        <h4 class="release-platform">{{ _('鸿蒙端') }} {{ harmony[0] }}</h4>
+        <ul>{% for note in harmony[1] %}<li>{{ _(note) }}</li>{% endfor %}</ul>
+        {% endif %}
       </article>
       {% endfor %}
     </div>

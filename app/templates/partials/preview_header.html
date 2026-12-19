@@ -1,6 +1,9 @@
 {% from 'partials/preview_icons.html' import header_clock, icon %}
 <header class="preview-header">
   <button type="button" class="bare mobile preview-menu-toggle" data-preview-menu aria-label="{{ _('菜单') }}" aria-controls="preview-sidebar" aria-expanded="false">{{ icon('menu', 24) }}</button>
+  {% if account_back is defined %}
+  <a class="account-back" href="{{ account_back }}" aria-label="{{ _('返回') }}">{{ icon('next', 22) }}</a>
+  {% endif %}
   <h1 class="preview-title" data-preview-heading>{{ _(preview_heading) }}</h1>
   {{ header_clock(preview_day, locale) }}
   <div class="right">

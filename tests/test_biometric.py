@@ -84,6 +84,38 @@ class BiometricTest(unittest.TestCase):
         self.csrf(c, "/login")
         return c
 
+    def test_account_views_separate_device_management_and_native_enrollment(self):
+        def screen(view, native=False):
+            headers = {"User-Agent": "QuestlyHarmony/1.0.28 QuestlyBiometric"} if native else {}
+            return self.client.get("/parent/account?view=" + view, base_url=HOST,
+                                   headers=headers).get_data(as_text=True)
+
+        self.assertNotIn("data-bio-methods", screen("overview", True))
+        self.assertIn('href="/parent/account?view=devices"', screen("biometric"))
+        self.assertNotIn("data-bio-methods", screen("biometric"))
+        self.assertIn("data-bio-methods", screen("biometric", True))
+        self.assertIn('data-bio-parent', screen("biometric", True))
+        self.assertNotIn("data-bio-bind", screen("devices"))
+        for method in ("fingerprint", "face"):
+            html = screen(method, True)
+            self.assertIn('data-view="' + method + '"', html)
+            self.assertIn("data-bio-bind", html)
+            self.assertNotIn("data-bio-devices", html)
+
+    def test_parent_pin_device_key_occupies_the_slot_before_zero(self):
+        self.client.post("/switch", base_url=HOST, data={"_csrf": self.csrf(self.client, "/parent/")})
+        path = "/hi/" + self.uid
+        browser = self.client.get(path, base_url=HOST).get_data(as_text=True)
+        self.assertNotIn("data-bio-unlock", browser)
+        self.assertIn('data-key="0"', browser)
+        headers = {"User-Agent": "QuestlyHarmony/1.0.28 QuestlyBiometric"}
+        mobile = self.client.get(path, base_url=HOST, headers=headers).get_data(as_text=True)
+        keys = mobile.split('class="pinpad__keys"', 1)[1]
+        self.assertIn(f'data-bio-unlock="{self.uid}" hidden', keys)
+        self.assertLess(keys.index('data-key="9"'), keys.index("data-bio-unlock"))
+        self.assertLess(keys.index("data-bio-unlock"), keys.index('data-key="0"'))
+        self.assertLess(keys.index('data-key="0"'), keys.index('data-key="backspace"'))
+
     def test_scope_and_switch(self):
         self.run_flow()
         c = self.guest()

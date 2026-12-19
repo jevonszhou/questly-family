@@ -11,14 +11,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"{% if preview_ui %} media="print" data-preview-fonts{% endif %}>
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='39') }}">
-  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='64') }}">{% endif %}
+  {% if preview_ui %}<link rel="stylesheet" href="{{ url_for('static', filename='css/family-layout.css', v='65') }}">{% endif %}
   {% set bio_page = (request.endpoint == 'parent.account' and g.is_family_parent) or
                      ('QuestlyBiometric' in request.user_agent.string and request.endpoint in
                      ('auth.parent_login', 'public.who', 'auth.member_login')) %}
   {% if bio_page %}
   <meta name="bio-csrf" content="{{ csrf_token() }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/biometric.css', v='1') }}">
-  <script defer src="{{ url_for('static', filename='js/biometric.js', v='1') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/biometric.css', v='3') }}">
+  <script defer src="{{ url_for('static', filename='js/biometric.js', v='3') }}"></script>
   {% endif %}
   {% block styles %}{% endblock %}
   {% if pilot_scope %}<link rel="stylesheet" href="{{ url_for('static', filename='css/partial-navigation.css', v='7') }}">{% endif %}
@@ -65,7 +65,7 @@
 
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="{{ url_for('static', filename='js/app.js', v='12') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='13') }}" defer></script>
   {% if preview_ui %}<script src="{{ url_for('static', filename='js/family-preview.js', v='23') }}" defer></script>{% endif %}
   {% if pilot_scope or period_scope %}<script src="{{ url_for('static', filename='js/partial-navigation.js', v='15') }}" defer></script>{% endif %}
   {% if request.endpoint == 'parent.settings' or (pilot_scope and current_user.role == 'parent') %}

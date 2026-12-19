@@ -2,12 +2,28 @@
 
 from datetime import date
 
-__version__ = "1.0.4-beta"
+__version__ = "1.0.5-beta"
 VERSION_LABEL = __version__.replace("-beta", " Beta")
+
+# Optional client notes, keyed by the accompanying Web release.
+HARMONY_RELEASES = {
+    "1.0.5 Beta": ("1.0.28", (
+        "可在“我的账号”中为本机开启指纹或人脸登录。验证由手机系统完成。",
+        "验证家长 PIN 后，可另行开启家长身份解锁。点数字键盘左下角的图标，验证通过后直接进入家长模式。",
+        "指纹和人脸同时开启时优先使用指纹。指纹不可用时，可用已开启的人脸识别，或继续输入家长 PIN。",
+    )),
+}
 
 # Earlier development builds are archived in docs/archive/web-release-notes-before-beta.md.
 RELEASE_NOTES = (
     (VERSION_LABEL, date(2026, 12, 19), (
+        "“我的账号”按账号安全和第三方账号分组，邮箱默认部分隐藏。可在“生物识别与设备”中查看和移除已绑定设备。",
+        "家长 PIN 位数已知时，输满后自动验证。位数未知时，仍可点“进入”确认。",
+        "手动调整积分、分配任务和查看数据时，修复了切换页面后所选孩子不一致的问题。",
+        "页面加载提示改在屏幕中央显示。",
+        "修复了部分反向代理未传递外部端口时，快捷登录请求被拒绝的问题。",
+    )),
+    ("1.0.4 Beta", date(2026, 12, 19), (
         "打开通知时，只有当前页的消息会标为已读。你可以加载更早的通知，也可以一键全部标为已读。",
         "从新通知可直接打开对应的任务申请或奖励订单，家长可以审核或确认交付，孩子可以查看处理结果。",
         "家长可在“本期任务”和“管理任务”之间切换，点任务名称即可编辑。审核列表会显示孩子填写的申请说明摘要。",

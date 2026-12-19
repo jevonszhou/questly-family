@@ -32,7 +32,7 @@ from ..services.redemptions import RefundUnavailable, display_redemptions, redee
 from .kid import notify_claim_waiting, notify_redemption_waiting
 from .auth import _rate_limited, account_contacts, password_matches
 from .identities import identity_context, may_update_identity, update_identity
-from ..version import RELEASE_NOTES, VERSION_LABEL
+from ..version import HARMONY_RELEASES, RELEASE_NOTES, VERSION_LABEL
 from ..services.pets import (PET_POINT_KINDS, active_pet, adjust_pet_hp,
                              adopt_pet, pet_history, pet_overview, pet_rules_for,
                              update_pet_rules)
@@ -283,6 +283,7 @@ def settings():
     doc.setdefault("timezone", "Asia/Shanghai")
     return render_navigation_page(
         "parent/settings.html", settings=doc, timezones=_timezone_options(), app_version=VERSION_LABEL, releases=RELEASE_NOTES,
+        harmony_releases=HARMONY_RELEASES,
     )
 
 
@@ -926,7 +927,7 @@ def update_parent_access(user_id):
         return redirect(url_for("parent.family"))
     if not (parent.get("managed_parent") or parent["_id"] == g.user["_id"]):
         abort(404)
-    destination = (url_for("parent.account", _anchor="parent-pin") if action == "pin"
+    destination = (url_for("parent.account", view="pin", _anchor="parent-pin") if action == "pin"
                    else url_for("parent.family"))
     if action == "remove" and parent.get("managed_parent"):
         changes = {"status": "inactive"}
@@ -1049,16 +1050,29 @@ def account():
         if not system_account:
             abort(403)
         update_identity()
+        if g.user and request.args.get("view") in ("profile", "wechat", "huawei"):
+            return redirect(url_for("parent.account", view=request.args["view"]))
         return redirect(url_for("parent.account"))
 
+    view = request.args.get("view", "overview") if g.user else "identity"
+    if view not in {"overview", "profile", "pin", "password", "huawei", "wechat",
+                     "biometric", "devices", "fingerprint", "face", "identity"}:
+        abort(404)
+    if g.user and view not in {"overview", "profile"} and not g.is_family_parent:
+        abort(403)
+    if g.user and view == "identity":
+        abort(404)
+    if view in {"fingerprint", "face"} and "QuestlyBiometric" not in request.user_agent.string:
+        return redirect(url_for("parent.account", view="biometric"))
+
     managed_parents = []
-    if g.is_family_parent:
+    if g.is_family_parent and view == "pin":
         managed_parents = get_db().users.find(
             {"role": "parent", "managed_parent": True, "status": {"$ne": "inactive"},
              "_id": {"$ne": g.user["_id"]}}, {"name": 1},
         ).sort("name", 1)
     return render_template("parent/account.html",
-                           me=g.user, managed_parents=managed_parents,
+                           me=g.user, managed_parents=managed_parents, account_view=view,
                            avatars=PARENT_AVATARS,
                            account=system_account,
                            **(identity_context() if system_account else {}))
@@ -1144,7 +1158,7 @@ def change_password():
             flash("密码已修改，请重新登录。", "success")
             return redirect(url_for("auth.parent_login"))
         flash("密码已更改，请重新登录。", "error")
-    return redirect(url_for("parent.account"))
+    return redirect(url_for("parent.account", view="password"))
 
 
 @bp.route("/theme", methods=["GET", "POST"])

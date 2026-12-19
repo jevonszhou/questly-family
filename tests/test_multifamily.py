@@ -17,7 +17,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app import huawei
-from app.version import RELEASE_NOTES, VERSION_LABEL, __version__
+from app.version import HARMONY_RELEASES, RELEASE_NOTES, VERSION_LABEL, __version__
 from app.db import family_db, registry
 from app.families import pin_fields, token_key
 from app.models import now, period_key
@@ -1125,7 +1125,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
-            self.assertIn("family-layout.css?v=64", html)
+            self.assertIn("family-layout.css?v=65", html)
             self.assertIn("partial-navigation.js?v=15", html)
             self.assertIn("family-preview.js?v=23", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
@@ -1307,7 +1307,9 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertGreaterEqual(page.count('class="locale-label"><svg'), 3)
             self.assertNotIn("㊥", page)
             self.assertNotIn("Ⓐ", page)
-        for note in RELEASE_NOTES[0][2]:
+        self.assertIn("Web 端", settings)
+        self.assertIn("鸿蒙端 1.0.28", settings)
+        for note in RELEASE_NOTES[0][2] + HARMONY_RELEASES[VERSION_LABEL][1]:
             self.assertIn(note, settings)
         selected = re.findall(r'aria-pressed="true">\s*<span>v([^<]+)</span>', settings)
         self.assertEqual(selected, [VERSION_LABEL])
@@ -1323,19 +1325,25 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertEqual(len(articles), len(RELEASE_NOTES))
         for article, (version, _, notes) in zip(articles, RELEASE_NOTES):
             self.assertIn(version, article)
-            self.assertEqual(article.count("<li>"), len(notes))
+            client = HARMONY_RELEASES.get(version)
+            self.assertEqual(article.count("<li>"), len(notes) + (len(client[1]) if client else 0))
+            self.assertEqual('<h4 class="release-platform">HarmonyOS ' in article, client is not None)
             self.assertNotRegex(article, r"[\u4e00-\u9fff]")
         by_version = {release[0]: article for release, article in zip(RELEASE_NOTES, articles)}
         self.assertNotIn("1.23.4", by_version)
         self.assertNotIn("1.7.6", by_version)
-        self.assertEqual(__version__, "1.0.4-beta")
-        self.assertEqual(VERSION_LABEL, "1.0.4 Beta")
+        self.assertEqual(__version__, "1.0.5-beta")
+        self.assertEqual(VERSION_LABEL, "1.0.5 Beta")
         self.assertEqual(RELEASE_NOTES[0][1].isoformat(), "2026-12-19")
         latest = by_version[VERSION_LABEL]
         self.assertIn('datetime="2026-12-19"', latest)
+        self.assertLess(latest.index(">Web<"), latest.index("HarmonyOS 1.0.28"))
+        for phrase in ("My account", "parent PIN", "selected child", "loading message", "external port",
+                       "fingerprint or face", "bottom left", "fingerprint takes priority"):
+            self.assertIn(phrase, latest)
         for phrase in ("load older notifications", "confirm delivery", "Manage tasks", "drafts",
                        "savings goal", "arrow keys", "child’s name", "English headings"):
-            self.assertIn(phrase, latest)
+            self.assertIn(phrase, by_version["1.0.4 Beta"])
         prior = by_version["1.0.3 Beta"]
         self.assertIn('datetime="2026-12-18"', prior)
         for phrase in ("unread messages", "older task and reward notifications", "points-to-HP conversion"):
@@ -2069,7 +2077,10 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn("家庭甲家长", self.get(client, "/who").get_data(as_text=True))
             self.assertEqual(self.get(client, "/parent/").location, "/")
         self.unlock(self.web, member["user_id"], "904321")
-        self.assertIn("native-user", self.get(self.web, "/parent/account").get_data(as_text=True))
+        overview = self.get(self.web, "/parent/account").get_data(as_text=True)
+        self.assertIn("fa***@example.test", overview)
+        self.assertNotIn("family@example.test", overview)
+        self.assertIn("native-user", self.get(self.web, "/parent/account?view=profile").get_data(as_text=True))
         old_cookie = self.web.get_cookie("session", domain="questly.test")
         self.assertEqual(self.post(self.web, "/logout", "/parent/family").location, "/login")
         other.set_cookie("session", old_cookie.value, domain="questly.test", secure=True)
@@ -2140,7 +2151,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.post(self.web, "/switch", "/parent/family")
         self.unlock(self.web, first["user_id"], "904321")
         update = f"/parent/family/parents/{parent['_id']}"
-        self.assertIn("重置「家长甲」的 PIN", self.get(self.web, "/parent/account").get_data(as_text=True))
+        self.assertIn("重置「家长甲」的 PIN", self.get(self.web, "/parent/account?view=pin").get_data(as_text=True))
         self.post(self.web, update, "/parent/account", action="pin", pin="54321")
         self.post(self.web, "/switch", "/parent/family")
         self.assertTrue(self.unlock(self.web, parent["_id"], "3456").location.startswith("/hi/"))
@@ -2247,7 +2258,7 @@ class MultiFamilyTests(unittest.TestCase):
         self.assertIn('action="/family/leave"', html)
         self.assertNotIn('name="current_pin"', html)
         self.assertNotIn('href="/parent/account#parent-pin"', self.get(self.web, "/parent/settings").get_data(as_text=True))
-        profile = self.get(self.web, account).get_data(as_text=True).split('id="account-info"')[1].split("</section>")[0]
+        profile = self.get(self.web, account + "?view=pin").get_data(as_text=True).split('id="account-info"')[1].split("</section>")[0]
         self.assertIn('id="parent-pin"', profile)
         self.assertIn('name="current_pin"', profile)
         self.assertIn(f'action="{update}"', profile)
@@ -2265,7 +2276,7 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertEqual(registry().family_invitations.find_one({"_id": token_key(code)})["status"], "revoked")
         self.assertEqual(self.post(self.web, "/family/leave", page).status_code, 403)
         wrong = self.post(self.web, update, account, action="pin", current_pin="1111", pin="7654")
-        self.assertEqual(wrong.location, account + "#parent-pin")
+        self.assertEqual(wrong.location, account + "?view=pin#parent-pin")
         valid = self.post(self.web, update, account, action="pin", current_pin="904321", pin="7654")
         self.assertEqual(valid.location, "/who")
         self.assertEqual(self.unlock(self.web, uid, "7654").location, "/parent/")
@@ -2836,16 +2847,26 @@ class MultiFamilyTests(unittest.TestCase):
         self.unlock(self.web, owner["user_id"], "904321")
         page = "/parent/account"
         html = self.get(self.web, page).get_data(as_text=True)
-        self.assertIn('class="account-readonly">profile-owner</strong>', html)
-        account_info = re.search(r'<section[^>]*id="account-info"[^>]*>(.*?)</section>', html, re.DOTALL)[1]
+        self.assertIn("账号安全", html)
+        self.assertIn("第三方账号", html)
+        self.assertNotIn("通知渠道", html)
+        self.assertNotIn('name="username"', html)
+        self.assertNotIn('id="parent-pin"', html)
+        links = [html.index(f'href="{page}?view={key}"') for key in ("profile", "pin", "biometric", "password", "huawei")]
+        self.assertEqual(links, sorted(links))
+        profile = self.get(self.web, page + "?view=profile").get_data(as_text=True)
+        self.assertIn('class="account-readonly">profile-owner</strong>', profile)
+        account_info = re.search(r'<section[^>]*id="account-info"[^>]*>(.*?)</section>', profile, re.DOTALL)[1]
         self.assertIn('name="username"', account_info)
         self.assertIn("联系方式", account_info)
-        self.assertIn("登录方式", account_info)
         self.assertNotIn("修改密码", account_info)
         self.assertEqual(self.get(self.web, "/account/identity").location, page)
-        self.assertNotIn("通知渠道", html)
-        self.assertIn("修改密码", html)
-        self.assertIn('id="parent-pin"', account_info)
+        self.assertIn("登录方式", self.get(self.web, page + "?view=huawei").get_data(as_text=True))
+        self.assertIn('id="parent-pin"', self.get(self.web, page + "?view=pin").get_data(as_text=True))
+        self.assertIn('action="/parent/account/password"', self.get(self.web, page + "?view=password").get_data(as_text=True))
+        self.assertEqual(self.get(self.web, page + "?view=face").location, page + "?view=biometric")
+        self.assertIn('data-bio-devices', self.get(self.web, page + "?view=devices").get_data(as_text=True))
+        self.assertEqual(self.get(self.web, page + "?view=invalid").status_code, 404)
         for path in ("/parent/signal/groups", f"/parent/channels/{owner['user_id']}"):
             self.assertEqual(self.post(self.web, path, page).status_code, 404)
         from app.models import PARENT_AVATARS

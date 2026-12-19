@@ -1039,6 +1039,8 @@ body.preview-ui .blobs { display: none; }
 .preview-ui .release-notes { overflow-wrap: anywhere; }
 .preview-ui .release-notes h3 { font-size: 1.18rem; line-height: 1.4; }
 .preview-ui .release-notes h4 { font-size: .86rem; color: #607282; font-weight: 500; }
+.preview-ui .release-notes .release-platform { margin-top: 18px; color: inherit; font-size: 1rem; font-weight: 700; }
+.preview-ui .release-notes .release-platform + ul { margin-top: 8px; }
 .preview-ui .release-notes ul { margin: 14px 0 0; padding: 16px 16px 16px 34px; background: var(--theme-wash, #f4faf7); border-radius: 14px; }
 .preview-ui .release-notes li { padding-inline-start: 2px; font-size: .95rem; color: #334b50; line-height: 1.75; }
 .preview-ui .release-notes li::marker { color: var(--green); }

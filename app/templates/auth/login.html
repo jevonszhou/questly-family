@@ -23,7 +23,7 @@
   {% set huawei_web = huawei_web_enabled and not harmony_client %}
   {% set wechat_web = wechat_web_enabled and not harmony_client %}
   {% if embedded or huawei_web or sms_enabled or wechat_web %}
-    <div class="auth-divider">{{ _('快速登录') }}</div>
+    <div class="auth-divider">{{ _('快捷登录') }}</div>
     <div class="auth-providers">
       {% if embedded %}
         <embed id="questly-huawei-login" type="native/questly-huawei-login"
