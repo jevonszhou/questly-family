@@ -297,13 +297,24 @@
       <input type="hidden" name="member_scope" value="{{ manual_scope }}">
       <input type="hidden" name="next" value="{{ url_for('parent.kid_detail', kid_id=child._id, days=wallet_days) if wallet_days is defined else url_for('parent.kid_pet', kid_id=child._id) if request.endpoint == 'parent.kid_pet' else url_for('parent.dashboard', kid=child._id) }}">
       {% if deduct %}<input type="hidden" name="negate" value="1">{% endif %}
-      <label>{{ _('孩子') }}<select name="kid_id">{% for member in preview_children %}<option value="{{ member._id }}" data-balance="{{ member.points }}"{% if wallet_days is defined %} data-wallet-url="{{ url_for('parent.kid_detail', kid_id=member._id, days=wallet_days) }}"{% elif request.endpoint == 'parent.kid_pet' %} data-wallet-url="{{ url_for('parent.kid_pet', kid_id=member._id) }}"{% endif %}{% if member._id == child._id %} selected{% endif %}>{{ member.name }}</option>{% endfor %}</select></label>
+      <label>{{ _('孩子') }}<select name="kid_id">
+        {%- for member in preview_children -%}
+          {%- if wallet_days is defined -%}
+            {%- set target = url_for('parent.kid_detail', kid_id=member._id, days=wallet_days) -%}
+          {%- elif request.endpoint == 'parent.kid_pet' -%}
+            {%- set target = url_for('parent.kid_pet', kid_id=member._id) -%}
+          {%- else -%}
+            {%- set target = url_for('parent.dashboard', kid=member._id, days=preview_chart.period) -%}
+          {%- endif -%}
+          <option value="{{ member._id }}" data-balance="{{ member.points }}" data-wallet-url="{{ target }}"{% if member._id == child._id %} selected{% endif %}>{{ member.name }}</option>
+        {%- endfor -%}
+      </select></label>
       <label>{{ _('积分数量') }}<input type="number" required name="amount" value="{{ amount }}" min="1" max="{{ limit }}" inputmode="numeric"></label>
       <small>{{ _('单次上限') }} {{ limit }}{% if deduct and manual_rules.min_balance %} · {{ _('最低保留积分') }} {{ manual_rules.min_balance }}{% endif %}</small>
       <label>{{ _('原因') }}<input type="text" required name="reason" maxlength="240"></label>
       <p>{{ _('预计余额') }} <output name="projected_balance" aria-live="polite">{{ '—' if insufficient else projected }}</output></p>
       <p data-balance-warning role="status"{% if not insufficient %} hidden{% endif %}>{{ _('当前余额不足。') }}</p>
-      <div class="actions"><button class="outline" type="button" data-preview-close>{{ _('取消') }}</button><button type="submit" class="primary">{{ _('确认扣分') if deduct else _('确认加分') }}</button></div>
+      <div class="actions"><button class="outline" type="button" data-preview-close>{{ _('取消') }}</button><button type="submit" class="primary" data-confirm-points="{{ _('给{0}扣 {1} 分') if deduct else _('给{0}加 {1} 分') }}">{{ _('确认扣分') if deduct else _('确认加分') }}</button></div>
     </form>
     {% endif %}
   </dialog>

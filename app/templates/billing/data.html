@@ -3,6 +3,10 @@
 {% from 'preview/components.html' import card_link with context %}
 {% block title %}{{ _('数据视图') }} · {{ family_name }}{% endblock %}
 {% block content %}
+{% set return_kid = preview_child._id|string if preview_ui and preview_child else none %}
+{% if preview_ui and request.args.get('kid') and request.args.get('kid') != return_kid %}
+  <p class="flash flash--warn" role="status">{{ _('之前选择的孩子已不可用，请返回家庭总览重新选择。') }}</p>
+{% endif %}
 <section class="card">
   <div class="head">
     <h2>{{ _('结构化数据') }}</h2>
@@ -11,6 +15,7 @@
   </div>
   <div class="data-toolbar">
     <form class="data-table-filter" method="get" action="{{ url_for('billing.data_view') }}" data-preview-get>
+      {% if return_kid %}<input type="hidden" name="kid" value="{{ return_kid }}">{% endif %}
       <select name="table" aria-label="{{ _('选择数据表') }}" data-preview-submit>
         {% for key, (label, columns) in tables.items() %}
           <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ _(label) }}</option>
@@ -25,6 +30,7 @@
         {{ icon('down', 16) }}
       </summary>
       <form class="formgrid" method="get" action="{{ url_for('billing.data_view') }}" data-preview-get>
+        {% if return_kid %}<input type="hidden" name="kid" value="{{ return_kid }}">{% endif %}
         <input type="hidden" name="table" value="{{ selected }}">
         {% for i in order %}
           <label><input type="checkbox" name="column" value="{{ i }}" {% if i in indexes %}checked{% endif %}><span>{{ _(fields[i]) }}</span></label>
@@ -67,9 +73,9 @@
   </div>
   {% if pages > 1 %}
     <div class="filters">
-      {% if page > 1 %}{{ card_link(url_for('billing.data_view', table=selected, page=page-1, **column_args), 'billing.data_view', '上一页') }}{% endif %}
+      {% if page > 1 %}{{ card_link(url_for('billing.data_view', kid=return_kid, table=selected, page=page-1, **column_args), 'billing.data_view', '上一页') }}{% endif %}
       <span>{{ page }} / {{ pages }}</span>
-      {% if page < pages %}{{ card_link(url_for('billing.data_view', table=selected, page=page+1, **column_args), 'billing.data_view', '下一页') }}{% endif %}
+      {% if page < pages %}{{ card_link(url_for('billing.data_view', kid=return_kid, table=selected, page=page+1, **column_args), 'billing.data_view', '下一页') }}{% endif %}
     </div>
   {% endif %}
 </section>

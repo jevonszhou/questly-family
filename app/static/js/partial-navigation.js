@@ -324,7 +324,9 @@
         link.search = target.search;
       }
       for (const option of main.querySelectorAll("option[data-wallet-url]")) {
-        option.dataset.walletUrl = new URL(option.dataset.walletUrl, location.href).pathname + url.search;
+        const target = new URL(option.dataset.walletUrl, location.href);
+        target.searchParams.set("days", days);
+        option.dataset.walletUrl = target.pathname + target.search;
       }
       for (const next of main.querySelectorAll('form[data-points-preview] input[name="next"]')) {
         next.value = url.pathname + url.search;
@@ -622,7 +624,11 @@
         return;
       }
       if (response.ok && form.isConnected) form.reset();
-      if (destination.pathname !== current.pathname) {
+      // Dashboard children share a pathname. Follow the selected child only on success.
+      const followTarget = form.hasAttribute("data-points-preview")
+        ? response.ok && destination.href !== current.href
+        : destination.pathname !== current.pathname;
+      if (followTarget) {
         await navigate(destination);
       } else {
         await navigate(current, null, { refresh: true });

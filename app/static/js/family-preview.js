@@ -231,9 +231,11 @@
       for (const input of chosen) input.checked = false;
       chosen.length = 0;
     }
-    all.checked = chosen.length === 0;
+    if (chosen.length) all.checked = false;
+    const missing = !all.checked && !chosen.length;
+    form.querySelector("button.btn--primary").disabled = missing;
     const labels = summary.dataset;
-    const audience = all.checked ? labels.all : chosen.length === 1
+    const audience = missing ? labels.none : all.checked ? labels.all : chosen.length === 1
       ? labels.one.replace("{0}", () => chosen[0].dataset.name) : labels.many.replace("{0}", chosen.length);
     const { repeat, times_per_period: times, points } = form.elements;
     form.querySelector("[data-times-title]").textContent = repeat.selectedOptions[0].dataset.timesLabel;
@@ -268,6 +270,52 @@
     }, { once: true });
   }
 
+  // Keep only editable values. A fresh form supplies the CSRF and idempotency tokens.
+  const draftKey = "questly:points-pending";
+  const editable = ["kid_id", "amount", "reason"];
+  let pendingPoints;
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    if (event.defaultPrevented || !form.matches("form[data-points-preview]")) return;
+    pendingPoints = {
+      dialog: form.closest("dialog").id, scope: form.elements.member_scope.value,
+      token: form.elements.idempotency_key.value,
+      fields: Object.fromEntries(editable.map(name => [name, form.elements[name].value]))
+    };
+    if (!form.hasAttribute("data-partial-form")) {
+      try { sessionStorage.setItem(draftKey, JSON.stringify(pendingPoints)); } catch { /* Optional storage. */ }
+    }
+  }, true);
+
+  function restorePoints() {
+    const draft = pendingPoints;
+    pendingPoints = null;
+    if (!draft?.token || !draft.fields) return;
+    const error = [...document.querySelectorAll("[data-rejected-points]")]
+      .find(node => node.dataset.rejectedPoints === draft.token);
+    const dialog = document.getElementById(draft.dialog);
+    const form = dialog?.querySelector("form[data-points-preview]");
+    if (!error || !form || form.elements.member_scope.value !== draft.scope) return;
+    if (![...form.elements.kid_id.options].some(option => option.value === draft.fields.kid_id)) return;
+    for (const name of editable) form.elements[name].value = draft.fields[name];
+    previewBalance(form);
+    const message = document.createElement("p");
+    message.setAttribute("role", "alert");
+    message.dataset.pointsError = "";
+    message.className = "flash flash--warn";
+    message.textContent = error.querySelector(".flash__text").textContent;
+    error.remove();
+    form.prepend(message);
+    dialog.showModal();
+  }
+  try {
+    const saved = sessionStorage.getItem(draftKey);
+    sessionStorage.removeItem(draftKey);
+    if (saved) pendingPoints = JSON.parse(saved);
+  } catch { /* A private browser can disable session storage. */ }
+  restorePoints();
+  document.addEventListener("questly:content", restorePoints);
+
   function previewBalance(form) {
     const child = form.elements.kid_id;
     const amount = form.elements.amount;
@@ -280,7 +328,10 @@
     const projected = initial + (form.elements.negate ? -delta : delta);
     const insufficient = valid && form.elements.negate && projected < Number(form.dataset.floor);
     form.querySelector("[data-balance-warning]").hidden = !insufficient;
-    form.querySelector('button[type="submit"]').disabled = !valid || !!insufficient;
+    const confirm = form.querySelector("[data-confirm-points]");
+    confirm.disabled = !valid || !!insufficient;
+    confirm.textContent = confirm.dataset.confirmPoints.replace(/\{([01])\}/g,
+      (_, index) => index === "0" ? selected?.textContent || "—" : valid ? String(delta) : "—");
     output.value = valid && !insufficient ? String(projected) : "—";
   }
 
@@ -331,7 +382,11 @@
       event.preventDefault();
       if (trigger.dataset.rewardEdit) fillRewardEditor(dialog, trigger);
       const pointsForm = dialog.querySelector("form[data-points-preview]");
-      if (pointsForm) previewBalance(pointsForm);
+      if (pointsForm) {
+        pointsForm.reset();
+        pointsForm.querySelector("[data-points-error]")?.remove();
+        previewBalance(pointsForm);
+      }
       // Reuse the new task menu instead of rendering every option for every task.
       const icon = dialog.querySelector("select[data-task-icon]");
       const choices = icon && document.querySelector("#preview-quest-new select[name=emoji]");

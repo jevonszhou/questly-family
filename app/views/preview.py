@@ -70,7 +70,7 @@ def preview_context():
         ])
     if not is_child:
         if family_data_allowed():
-            items.append(link("data", "数据视图", "billing.data_view", partial=True))
+            items.append(link("data", "数据视图", "billing.data_view", partial=True, **kid_param))
         items.append(link("settings", "系统设置", "parent.settings", partial=True, **kid_param))
     labels = {"home": "首页", "tasks": "任务", "pending": "审核", "wallet": "积分", "gift": "奖励"}
     mobile = [dict(item, text=labels[item["key"]]) for item in items if item["key"] in labels]

@@ -2,9 +2,10 @@
   <legend>{{ _('分配对象') }}{% if not preview_ui %} · {{ _('不勾选表示分配给所有孩子') }}{% endif %}</legend>
   <div class="whochips">
     {% if preview_ui %}
+      <input type="hidden" name="audience_required" value="1">
       <label class="whochip">
         {# An empty assigned_to list is the server's family-wide scope, including future children. #}
-        <input type="checkbox" data-all-children{% if not chosen %} checked{% endif %}>
+        <input type="checkbox" name="all_children" value="1" data-all-children{% if not chosen %} checked{% endif %}>
         <span>{{ _('所有孩子') }}</span>
       </label>
     {% endif %}

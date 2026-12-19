@@ -101,7 +101,10 @@ def award():
         kid, entry = adjust_manual_points(
             db, kid_id, amount, reason, g.user, idempotency_key=key,
         )
-    except (PointsRequestConflict, PointsRuleError) as error:
+    except PointsRuleError as error:
+        flash({"token": key, "text": str(error)}, "points-rejected")
+        return form_result(destination, accepted=False)
+    except PointsRequestConflict as error:
         flash(str(error), "warn")
         return form_result(destination, accepted=False)
     if not kid:
@@ -109,14 +112,15 @@ def award():
         if target and target.get("role") == "kid" and target.get("status") == "inactive":
             flash("此儿童账号已停用。", "error")
         elif amount < 0 and target and target.get("role") == "kid":
-            flash(f"积分不足。当前余额为 {target.get('points', 0)}，不能扣除 {abs(amount)}。", "error")
+            message = translate("积分不足。当前余额为 {0}，不能扣除 {1}。").format(target.get("points", 0), abs(amount))
+            flash({"token": key, "text": message}, "points-rejected")
         else:
             flash("找不到这个孩子。", "error")
     else:
         if amount > 0 and not entry.get("replayed"):
             check_goal_reached(db, kid["_id"])
-        verb = "奖励" if amount > 0 else "扣除"
-        flash(f"已为 {kid['name']}{verb} {abs(amount)} 积分。", "success")
+        message = "已为{0}加 {1} 分，当前余额 {2} 分。" if amount > 0 else "已为{0}扣 {1} 分，当前余额 {2} 分。"
+        flash(translate(message).format(kid["name"], abs(amount), kid["points"]), "success")
     return form_result(destination, accepted=bool(kid))
 
 
@@ -626,6 +630,23 @@ def submit_for_child(quest_id):
     return form_result(destination, accepted=not error)
 
 
+def _quest_audience(db, quest=None):
+    """Only an explicit all-children selection may clear the preview form's audience."""
+    assigned = [oid(value) for value in request.form.getlist("assigned_to")]
+    everyone = request.form.get("all_children") == "1"
+    if everyone and assigned:
+        return None
+    if not assigned:
+        # The classic form and older clients have no explicit all-children control.
+        return [] if everyone or "audience_required" not in request.form else None
+    allowed = {kid["_id"] for kid in list_kids(db)}
+    if quest:
+        allowed.update(quest.get("assigned_to") or [])
+    if any(not kid or kid not in allowed for kid in assigned):
+        return None
+    return list(dict.fromkeys(assigned))
+
+
 @bp.post("/quests")
 @parent_required
 def create_quest():
@@ -639,7 +660,10 @@ def create_quest():
         return form_result(destination, accepted=False)
 
     repeat = request.form.get("repeat", "daily")
-    assigned = [oid(v) for v in request.form.getlist("assigned_to")]
+    assigned = _quest_audience(db)
+    if assigned is None:
+        flash(translate("请选择分配对象"), "error")
+        return form_result(destination, accepted=False)
     db.quests.insert_one({
         "title": title,
         "emoji": (request.form.get("emoji", "").strip() or "⭐")[:4],
@@ -649,7 +673,7 @@ def create_quest():
                                    default=1, low=1, high=20),
         "description": request.form.get("description", "").strip()[:240],
         "subtasks": parse_subtasks(request.form.get("subtasks", "")),
-        "assigned_to": [a for a in assigned if a],
+        "assigned_to": assigned,
         "active": True,
     })
     flash(f"已添加任务「{title}」。", "success")
@@ -680,7 +704,10 @@ def update_quest(quest_id):
         flash(f"Removed '{quest['title']}'.", "info")
     else:
         repeat = request.form.get("repeat", quest.get("repeat", "daily"))
-        assigned = [oid(v) for v in request.form.getlist("assigned_to")]
+        assigned = _quest_audience(db, quest)
+        if assigned is None:
+            flash(translate("请选择分配对象"), "error")
+            return form_result(destination, accepted=False)
         db.quests.update_one({"_id": quest["_id"]}, {"$set": {
             "title": request.form.get("title", quest["title"]).strip()[:80] or quest["title"],
             "emoji": (request.form.get("emoji", "").strip() or "⭐")[:4],
@@ -692,7 +719,7 @@ def update_quest(quest_id):
             "description": request.form.get("description", "").strip()[:240],
             "subtasks": parse_subtasks(request.form.get("subtasks", ""),
                                        quest.get("subtasks")),
-            "assigned_to": [a for a in assigned if a],
+            "assigned_to": assigned,
         }})
         flash(f"Updated '{quest['title']}'.", "success")
     return form_result(destination, accepted=True)

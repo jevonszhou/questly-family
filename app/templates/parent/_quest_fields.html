@@ -1,5 +1,5 @@
 {% set period = task.repeat if task else 'daily' %}
-{% set chosen = (task.assigned_to or []) if task else [] %}
+{% set chosen = (task.assigned_to or []) if task else ([preview_child._id] if preview_ui and preview_child and not all_children else []) %}
 {% set times_labels = {'daily': _('每日次数'), 'weekly': _('每周次数'), 'once': _('总次数')} %}
 {% if preview_ui %}<div class="task-fields">
   <div class="task-name">{% endif %}
@@ -55,7 +55,7 @@
   </details>
 </div>
 <output class="quest-summary" aria-live="polite"
-          data-all="{{ _('分给所有孩子') }}" data-one="{{ _('分给 {0}') }}" data-many="{{ _('分给 {0} 个孩子') }}"
+          data-none="{{ _('请选择分配对象') }}" data-all="{{ _('分给所有孩子') }}" data-one="{{ _('分给 {0}') }}" data-many="{{ _('分给 {0} 个孩子') }}"
           data-daily="{{ _('每天 {0} 次') }}" data-weekly="{{ _('每周 {0} 次') }}" data-once="{{ _('总计 {0} 次') }}"
           data-daily-one="{{ _('每天 1 次') }}" data-weekly-one="{{ _('每周 1 次') }}" data-once-one="{{ _('仅一次') }}"
           data-points="{{ _('每次 {0} 分') }}" data-point="{{ _('每次 1 分') }}"></output>

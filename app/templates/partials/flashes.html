@@ -1,8 +1,8 @@
 {% from 'partials/preview_icons.html' import icon %}
-{% macro notice(category, message, celebration=false, undo_form='') -%}
+{% macro notice(category, message, celebration=false, undo_form='', rejected_points='') -%}
   {% set tone = {'warning': 'warn', 'danger': 'error'}.get(category, category) %}
   {% if tone not in ('info', 'success', 'warn', 'error') %}{% set tone = 'info' %}{% endif %}
-  <div class="flash flash--{{ tone }}" role="{{ 'alert' if tone in ('warn', 'error') else 'status' }}"{% if celebration %} data-celebrate{% endif %}>
+  <div class="flash flash--{{ tone }}"{% if rejected_points %} data-rejected-points="{{ rejected_points }}"{% endif %} role="{{ 'alert' if tone in ('warn', 'error') else 'status' }}"{% if celebration %} data-celebrate{% endif %}>
     <span class="flash__icon">{{ icon(tone, 21) }}</span>
     <span class="flash__text">{{ message }}</span>
     {% if undo_form %}
@@ -34,6 +34,8 @@
           {% if request.endpoint in ('kid.home', 'kid.shop') and (g.user.goal_undo or {}).get('token') == message.token %}
             {{ notice('info', message.text, undo_form='undo-goal-' ~ message.token) }}
           {% endif %}
+        {% elif category == 'points-rejected' %}
+          {{ notice('warn', _(message.text), rejected_points=message.token) }}
         {% elif category == 'reward-visibility' %}
           {{ notice('info', message.text, undo_form=message.undo_form if preview_ui and request.endpoint == 'parent.rewards' else '') }}
         {% else %}{{ notice(category, _(message)) }}{% endif %}

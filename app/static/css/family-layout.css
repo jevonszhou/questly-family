@@ -521,6 +521,7 @@ body.preview-ui .blobs { display: none; }
 .preview-ui .preview-steps { padding: 6px 12px; }
 .preview-ui .preview-steps summary { cursor: pointer; }
 .preview-ui .preview-dialog .head h2 { flex: 1; }
+.preview-ui [data-confirm-points] { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .preview-ui .preview-dialog .head button.bare {
   width: 44px; height: 44px; flex-shrink: 0; justify-content: center; border-radius: 8px;
 }
@@ -848,7 +849,8 @@ body.preview-ui .blobs { display: none; }
 .news-actions { justify-content: space-between; align-items: center; flex-wrap: wrap; margin: 0 0 12px; color: #566b7d; font-size: .9rem; }
 .news-pages .link { min-height: 44px; }
 .news-pages .link + .link { margin-left: auto; }
-.child-records { container: records / inline-size; }
+/* Keep sticky column headers below the column picker. */
+.child-records { container: records / inline-size; isolation: isolate; }
 .record-child { display: inline-flex; gap: 9px; align-items: center; vertical-align: middle; font-weight: 700; }
 .record-child .portrait { display: grid; place-items: center; width: 30px; height: 30px; font-size: 1.1rem; }
 .child-records.with-child :is(th,td):first-child {

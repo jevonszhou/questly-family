@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from flask import request
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from werkzeug.security import generate_password_hash
 from werkzeug.serving import make_server
 
@@ -555,7 +555,7 @@ def static_cache(browser, origin):
     p.evaluate("navigator.serviceWorker.register('/service-worker.js')")
     p.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=5000)
-    asset = "/static/js/partial-navigation.js?v=14"
+    asset = "/static/js/partial-navigation.js?v=15"
     p.evaluate("url=>fetch(url).then(r=>r.text())", asset)
     p.wait_for_function("async url=>!!(await caches.match(url))", arg=asset)
     banner = "/static/icons/preview/meadow.avif?v=1"
@@ -572,6 +572,71 @@ def static_cache(browser, origin):
     assert not errors, errors
     p.context.close()
     print("Static cache available offline, no login page in cache")
+
+
+def parent_child_context(browser, origin, password, db, app, harmony, width):
+    """After the single-child checks, exercise cross-child actions in the same family."""
+    with app.app_context():
+        first = db.users.find_one({"role": "kid"})["_id"]
+        sibling = create_kid(db, "妹妹", "🐰", "#fed324", pin="2310", points=12,
+                             actor=db.users.find_one({"role": "parent"}))
+    p = login(browser, origin, password, "parent", harmony, width)
+    p.goto(f"{origin}/parent/?kid={sibling}")
+    add = p.locator('[data-preview-dialog="preview-points-add"]')
+    form = p.locator("#preview-points-add form[data-points-preview]")
+    add.click()
+    form.locator("[name=kid_id]").select_option(str(first))
+    form.locator("[name=amount]").fill("7")
+    form.locator("[name=reason]").fill("旧原因")
+    p.keyboard.press("Escape")
+    add.click()
+    expect(form.locator("[name=kid_id]")).to_have_value(str(sibling))
+    expect(form.locator("[name=amount]")).to_have_value("10")
+    expect(form.locator("[name=reason]")).to_have_value("")
+    form.locator("[name=kid_id]").select_option(str(first))
+    form.locator("[name=amount]").fill("7")
+    form.locator("[name=reason]").fill("   ")
+    confirm = form.locator("[data-confirm-points]")
+    expect(confirm).to_have_text("给测试儿童加 7 分")
+    before = db.users.find_one({"_id": first})["points"]
+    confirm.click()
+    expect(form.locator("[data-points-error]")).to_contain_text("原因")
+    expect(form.locator("[name=amount]")).to_have_value("7")
+    form.locator("[name=reason]").fill("主动帮忙")
+    confirm.click()
+    expect(p.locator(".hero button.kid b")).to_have_text("测试儿童")
+    expect(p.locator(".hero .total strong")).to_have_text(str(before + 7))
+    assert db.users.find_one({"_id": first})["points"] == before + 7
+    assert db.users.find_one({"_id": sibling})["points"] == 12
+
+    if p.locator(".preview-bottom").is_visible():
+        p.locator(".preview-bottom [data-preview-menu]").click()
+    p.locator("aside [data-preview-key=data]").click()
+    expect(p.locator("tbody tr")).to_have_count(2)
+    p.locator(".data-table-filter select").select_option("ledger")
+    p.wait_for_url("**/membership/data?*table=ledger*")
+    p.locator(".data-columns summary").click()
+    p.locator(".data-columns input:checked").first.click()
+    p.locator(".data-columns button[type=submit]").click()
+    p.wait_for_url("**/membership/data?*column=*")
+    bar = ".preview-bottom" if p.locator(".preview-bottom").is_visible() else "aside"
+    p.locator(bar + " [data-preview-key=home]").click()
+    add.click()
+    expect(form.locator("[name=kid_id]")).to_have_value(str(first))
+    p.keyboard.press("Escape")
+
+    p.goto(f"{origin}/parent/quests?kid={sibling}&show=child&view=manage")
+    p.locator("[data-preview-dialog=preview-quest-new]").click()
+    task = p.locator("#preview-quest-new")
+    choice = task.locator(f'[name=assigned_to][value="{sibling}"]')
+    expect(choice).to_be_checked()
+    choice.locator("..").click()
+    expect(task.locator("[data-all-children]")).not_to_be_checked()
+    expect(task.locator("button.btn--primary")).to_be_disabled()
+    task.locator("[data-all-children]").locator("..").click()
+    expect(task.locator("button.btn--primary")).to_be_enabled()
+    p.context.close()
+    print("Parent points, data navigation and task audience OK")
 
 
 def run():
@@ -608,6 +673,8 @@ def run():
                 if role == "kid":
                     submission(p, timing, db)
             p.context.close()
+        if options.compat:
+            parent_child_context(browser, origin, password, db, app, options.harmony, options.width)
         browser.close()
 
 

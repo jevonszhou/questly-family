@@ -1125,9 +1125,9 @@ class MultiFamilyTests(unittest.TestCase):
             self.assertIn('class="preview-ui"', html)
             self.assertEqual("maximum-scale=1, user-scalable=no" in html, agent == "QuestlyHarmony")
             self.assertIn("style.css?v=39", html)
-            self.assertIn("family-layout.css?v=63", html)
-            self.assertIn("partial-navigation.js?v=14", html)
-            self.assertIn("family-preview.js?v=22", html)
+            self.assertIn("family-layout.css?v=64", html)
+            self.assertIn("partial-navigation.js?v=15", html)
+            self.assertIn("family-preview.js?v=23", html)
             dock = html.split('<nav class="bottom preview-bottom"', 1)[1].split("</nav>", 1)[0]
             self.assertEqual(dock.count('class="dock-outline"'), 5)
             self.assertEqual(dock.count('class="dock-solid"'), 5)
@@ -1483,6 +1483,43 @@ class MultiFamilyTests(unittest.TestCase):
         trend = self.web.get(path + "?days=30", base_url=HOST, headers={"X-Questly-Partial": "wallet-v1"}).json
         self.assertIn('class="card trend"', trend["trend"])
         self.assertNotIn('class="hero"', trend["trend"])
+
+        for view in ("current", "manage"):
+            child_tasks = page(f"/parent/quests?kid={b}&show=child&view={view}")
+            new = child_tasks.split('id="preview-quest-new"')[1].split('</dialog>')[0]
+            self.assertIn(f'value="{b}" data-name="小乙" checked', new)
+            self.assertNotIn("data-all-children checked", new)
+            self.assertIn('name="audience_required"', new)
+            shared = child_tasks.split(f'id="preview-quest-{quest_id}"')[1].split("</dialog>")[0]
+            self.assertIn("data-all-children checked", shared)
+
+        path = "/parent/quests"
+        for fields in ({}, {"assigned_to": "bad-id"}, {"assigned_to": str(a), "all_children": "1"},
+                       {"assigned_to": str(ObjectId())}):
+            self.post(self.web, path, path, title="无效分配", audience_required="1", **fields)
+        self.post(self.web, path, path, title="明确全家", audience_required="1", all_children="1")
+        self.post(self.web, path, path, title="仅乙", audience_required="1", assigned_to=str(b))
+        with self.app.app_context():
+            db = family_db(owner["family_id"])
+            self.assertIsNone(db.quests.find_one({"title": "无效分配"}))
+            self.assertEqual(db.quests.find_one({"title": "明确全家"})["assigned_to"], [])
+            saved = db.quests.find_one({"title": "仅乙"})
+            self.assertEqual(saved["assigned_to"], [b])
+        self.post(self.web, f"/parent/quests/{saved['_id']}", path, audience_required="1", action="save")
+        with self.app.app_context():
+            self.assertEqual(family_db(owner["family_id"]).quests.find_one({"_id": saved["_id"]})["assigned_to"], [b])
+
+        home = self.get(self.web, f"/parent/?kid={b}&days=30").get_data(as_text=True)
+        self.assertIn(f'href="/membership/data?kid={b}"', home)
+        self.assertIn(f'data-wallet-url="/parent/?kid={a}&amp;days=30"', home)
+        table = page(f"/membership/data?kid={b}")
+        self.assertEqual(table.count(f'name="kid" value="{b}"'), 2)
+        self.assertIn("小甲", table)
+        self.assertIn("小乙", table)
+        unknown = str(ObjectId())
+        stale = page(f"/membership/data?kid={unknown}")
+        self.assertIn("之前选择的孩子已不可用", stale)
+        self.assertNotIn(unknown, stale)
 
     def test_parent_submits_for_assigned_child_once_and_waits_for_approval(self):
         from app.models import create_kid
