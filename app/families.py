@@ -36,6 +36,9 @@ def prepare_registry(db):
     db.membership_prices.create_index([("online", 1), ("effective_at", -1)])
     db.family_entitlements.create_index([("family_id", 1), ("expires_at", -1)])
     db.capabilities.create_index("expires_at", expireAfterSeconds=0)
+    db.biometric_devices.create_index("device", unique=True)
+    db.biometric_devices.create_index([("account", 1), ("origin", 1)])
+    db.account_sessions.create_index("bio_device", sparse=True)
     db.auth_attempts.create_index("expires_at", expireAfterSeconds=0)
     db.account_sessions.create_index("expires_at", expireAfterSeconds=0)
 

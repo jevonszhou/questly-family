@@ -418,6 +418,8 @@ def switch_identity():
 
 @bp.post("/logout")
 def logout():
+    from .biometric import revoke_on_logout
+    revoke_on_logout()
     take_handoff(request.cookies.get(HANDOFF_COOKIE))
     end_account()
     response = redirect(url_for("auth.parent_login"))

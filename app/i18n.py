@@ -5,6 +5,13 @@ from flask import g
 LANGUAGES = {"zh_CN": "简体中文", "en": "English"}
 
 ENGLISH = {
+    "退出后将解除本机快捷登录和家长解锁，确认退出？": "Signing out removes quick login and parent unlock on this device. Continue?",
+    "生物识别与设备": "Biometrics and devices",
+    "已绑定设备": "Linked devices",
+    "本机快捷登录": "Quick login on this device",
+    "家长身份解锁": "Parent unlock",
+    "仅在本人专用手机上开启。其他已录入的指纹或人脸也可能通过认证。": "For personal phones only. Other enrolled fingerprints or faces can also authenticate.",
+    "重新加载": "Reload",
     "复制": "Copy",
     "复制邀请码": "Copy invitation code",
     "已复制": "Copied",

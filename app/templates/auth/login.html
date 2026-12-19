@@ -42,5 +42,6 @@
       {% endif %}
     </div>
   {% endif %}
+  {% if bio_page %}<div data-bio-login hidden></div>{% endif %}
   <p class="form-link">{{ _('没有账号？') }} <a href="{{ url_for('auth.register') }}">{{ _('点击注册') }}</a></p>
 {% endblock %}

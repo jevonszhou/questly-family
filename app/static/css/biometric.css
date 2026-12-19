@@ -1,0 +1,69 @@
+/* Use the current Questly theme on both the classic and family layouts. */
+.bio, .bio-sheet, .bio-action, [data-bio-hint] {
+  --bio-accent: var(--tone, var(--theme-ink, #087c5d));
+  --bio-wash: var(--theme-wash, #e7f8f0);
+  --bio-line: var(--line, #dce5ea);
+  color: var(--ink, #192d3f);
+  overflow-wrap: anywhere;
+}
+.bio [hidden], [data-bio-login][hidden], [data-bio-unlock][hidden], [data-bio-hint][hidden] {
+  display: none !important;
+}
+.bio h3 { font-size: 1rem; margin: 18px 0 6px; }
+.bio-action, [data-bio-login], [data-bio-unlock] { width: 100%; min-width: 0; }
+[data-bio-login] { margin-top: 10px; }
+[data-bio-hint] { display:block; font-weight: 500; font-size:.78rem; color:var(--bio-accent); }
+.bio-row, .bio-action, .bio-outline, .bio-submit, .bio-cancel, .bio-remove {
+  display:flex; align-items:center; justify-content:center; font:inherit; font-weight:700;
+  cursor:pointer; min-height:46px; padding:10px 14px; border-radius:12px;
+  color:var(--bio-accent); background:white; border:1px solid var(--bio-line); gap:9px;
+  white-space:normal; overflow-wrap:anywhere; line-height:1.45; width:100%; box-sizing:border-box;
+}
+.bio-action:hover, .bio-row:hover:not(:disabled), .bio-outline:hover { background:var(--bio-wash); }
+.bio-row { text-align:left; border:none; justify-content:flex-start; padding:12px 4px; }
+.bio-row + .bio-row { border-top:1px solid var(--bio-line); border-radius:0; }
+.bio-row span { color:var(--ink,#192d3f); min-width:0; }
+.bio-row small, .bio-device small, .bio-note {
+  display:block; color:#53687a; margin:4px 0 0; font-size:.86rem; font-weight:400; line-height:1.55;
+}
+.bio-row svg, .bio-action svg { flex:none; width:22px; height:22px; }
+.bio-row::after {
+  content:""; flex:none; width:40px; height:24px; border-radius:16px; margin-left:auto;
+  background:radial-gradient(circle at 12px center,white 9px,transparent 10px) #9cabb6;
+}
+.bio-row[aria-checked="true"]::after {
+  background:radial-gradient(circle at 28px center,white 9px,transparent 10px) var(--bio-accent);
+}
+.bio-row:disabled,.bio-sheet button:disabled,.bio-action:disabled { cursor:default; opacity:.68; }
+dialog.bio-sheet .bio-warning, .account-panel .bio p.bio-warning { background:#fff4df; color:#7c470e; border-radius:12px; padding:12px; font-size:.9rem; line-height:1.6; margin:10px 0; }
+[data-bio-devices] { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:12px; }
+.bio-device { display:flex; flex-direction:column; border:1px solid var(--bio-line); border-radius:14px; padding:14px; min-width:0; }
+.bio-device strong { font-size:1rem; margin:0 0 5px; }
+.bio .bio-remove { color:#b33142; border:none; justify-content:flex-end; margin:auto 0 -6px; padding:10px 0 0; font-size:.9rem; }
+.bio-sheet {
+  inset:0; margin:auto; width:min(440px,calc(100% - 32px)); max-width:none;
+  max-height:calc(100dvh - 48px - env(safe-area-inset-top, 0px)); box-sizing:border-box;
+  padding:24px; border:0; border-radius:22px; background:white; text-align:left;
+  box-shadow:0 18px 68px #13263829; overflow:auto; overscroll-behavior:contain;
+}
+.bio-sheet::backdrop { background:rgba(16,36,51,.42); }
+.bio-sheet h2 { font-size:1.18rem; line-height:1.45; margin:0 0 12px; }
+.bio-sheet label { display:block; font-weight:600; font-size:.92rem; margin:12px 0; }
+.bio-sheet input:is([type=password],[type=text]) {
+  display:block; margin-top:6px; width:100%; min-height:46px; padding:10px 12px;
+  font-size:1rem; color:#192d3f; border:1px solid var(--bio-line); border-radius:11px; box-sizing:border-box;
+}
+dialog.bio-sheet form label.bio-personal { display:flex; flex-direction:row; gap:9px; align-items:flex-start; font-weight:400; line-height:1.55; }
+.bio-sheet input[type=checkbox] { flex:0 0 20px; width:20px; height:20px; margin:2px 0; accent-color:var(--bio-accent); }
+.bio-submit { margin-top:14px; color:white; background:var(--bio-accent); border:0; }
+.bio-submit.danger { background:#b33142; }
+.bio-cancel { border:0; margin-top:6px; }
+.bio-outline { margin:8px 0; }
+.bio .bio-message, .bio-message { font-size:.9rem; color:var(--bio-accent); margin:9px 0; line-height:1.55; overflow-wrap:anywhere; }
+.bio-message:empty { display:none; }
+.bio .bio-message.error, .bio-message.error { color:#ac3041; }
+.bio button:focus-visible,.bio-sheet :focus-visible,.bio-action:focus-visible { outline:3px solid var(--bio-accent); outline-offset:3px; }
+@media (max-width:560px) {
+  .bio-sheet { width:100%; margin:auto auto 0; border-radius:24px 24px 0 0;
+    padding:20px 18px calc(14px + max(env(safe-area-inset-bottom, 0px),var(--preview-safe-bottom,0px))); }
+}

@@ -154,7 +154,9 @@ def create_app(overrides=None):
     from .views import api_v1, auth, billing, cloud, identities, kid, ops, parent, public
 
     app.register_blueprint(public.bp)
+    from .views import biometric
     app.register_blueprint(auth.bp)
+    app.register_blueprint(biometric.bp)
     app.register_blueprint(cloud.bp)
     app.register_blueprint(identities.bp)
     app.register_blueprint(billing.bp)

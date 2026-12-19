@@ -1,0 +1,16 @@
+<details class="account-item bio" id="biometric"
+         data-family="{{ family_name }}" data-parent="{{ me.name }}"
+         data-password="{{ 'yes' if account.password_hash else 'no' }}">
+  <summary>{{ _('生物识别与设备') }}</summary>
+  <div class="bio-local" hidden>
+    <h3>{{ _('本机快捷登录') }}</h3>
+    <div data-bio-methods></div>
+    <h3>{{ _('家长身份解锁') }}</h3>
+    <div data-bio-parent></div>
+    <p class="bio-warning">{{ _('仅在本人专用手机上开启。其他已录入的指纹或人脸也可能通过认证。') }}</p>
+  </div>
+  <h3>{{ _('已绑定设备') }}</h3>
+  <div data-bio-devices></div>
+  <p class="bio-message" role="status"></p>
+  <button type="button" class="btn btn--ghost" data-bio-retry hidden>{{ _('重新加载') }}</button>
+</details>

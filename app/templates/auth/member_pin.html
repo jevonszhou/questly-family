@@ -27,6 +27,9 @@
           {% for digit in range(member.pin_length or 6) %}<span></span>{% endfor %}
         </span>
       </label>
+      {% if bio_page and member.role == 'parent' and member._id == g.membership.user_id %}
+        <div data-bio-unlock="{{ member._id }}" hidden></div>
+      {% endif %}
       <div class="pinpad__keys">
         {% for n in '123456789' %}
           <button type="button" class="key" data-key="{{ n }}">{{ n }}</button>

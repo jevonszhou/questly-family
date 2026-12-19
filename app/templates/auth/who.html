@@ -18,7 +18,7 @@
         <a class="picker family-row {{ 'is-parent' if parent else 'is-kid' }}"
            href="{{ url_for('auth.member_login', user_id=member._id) }}">
           <span class="family-face" aria-hidden="true">{{ portrait(member.avatar) }}</span>
-          <strong class="family-name">{{ member.name }}</strong>
+          <strong class="family-name">{{ member.name }}{% if bio_page and parent and member._id == g.membership.user_id %}<small data-bio-hint="{{ member._id }}" hidden></small>{% endif %}</strong>
           <span class="family-role">{{ icon('user' if parent else 'pet', 15) }}{{ _('家长') if parent else _('孩子') }}</span>
           {{ icon('next', 18) }}
         </a>
@@ -35,6 +35,6 @@
 {% block auth_footer %}
   <form class="family-logout" method="post" action="{{ url_for('auth.logout') }}">
     {{ csrf_field() }}
-    <button type="submit" class="family-action">{{ symbol('logout', 17) }}{{ _('退出系统') }}</button>
+    <button type="submit" class="family-action" {% if g.account_session and g.account_session.bio_device %}data-confirm="{{ _('退出后将解除本机快捷登录和家长解锁，确认退出？') }}"{% endif %}>{{ symbol('logout', 17) }}{{ _('退出系统') }}</button>
   </form>
 {% endblock %}

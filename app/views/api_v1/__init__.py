@@ -217,6 +217,8 @@ def renew():
 
 @bp.post("/session/logout")
 def sign_out():
+    from ..biometric import revoke_on_logout
+    revoke_on_logout()
     take_handoff(request.cookies.get(HANDOFF_COOKIE))
     end_account()
     response = current_app.make_response(("", 204))
